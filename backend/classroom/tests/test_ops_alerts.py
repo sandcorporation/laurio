@@ -118,16 +118,32 @@ def test_timeout_ratio_above_a_fifth_fires_after_five_consecutive_checks(db, sen
     for minute in range(6, 10):
         assert _firing(T0 + minute * 60 + 30) == set(), minute
     assert _firing(T0 + 10 * 60 + 30) == {"LLMTimeoutRatioHigh"}
-    assert sent == ["🔥 [Codemit] LLMTimeoutRatioHigh 발생 — 33% (2/6) · 기준 > 20% / 15분, 5분 지속 · https://console.example/ops"]
+    assert sent == ["🔥 [Codemit] LLMTimeoutRatioHigh 발생 — 33% (2/6) · 기준 timeout ≥ 2회 그리고 > 20% / 15분, 5분 지속 · https://console.example/ops"]
+
+
+def test_a_single_timeout_never_fires_even_above_a_fifth(db, sent):
+    _calls("ok", 2, T0)
+    _calls("timeout", 1, T0)  # 1/3 = 33% 이지만 timeout 은 1건
+    for minute in range(10):
+        assert _firing(T0 + minute * 60 + 30) == set(), minute
+    assert sent == []
+
+
+def test_two_timeouts_at_or_below_a_fifth_never_fire(db, sent):
+    _calls("ok", 8, T0)
+    _calls("timeout", 2, T0)  # 2/10 = 20% — 넘지 않는다
+    for minute in range(10):
+        assert _firing(T0 + minute * 60 + 30) == set(), minute
+    assert sent == []
 
 
 def test_a_false_check_resets_the_streak(db, sent):
-    _calls("timeout", 1, T0)
+    _calls("timeout", 2, T0)  # 2/2 — 참
     for minute in range(4):
         assert _firing(T0 + minute * 60 + 30) == set()
-    _calls("ok", 10, T0 + 4 * 60)  # 1/11 — 한 번 거짓
+    _calls("ok", 10, T0 + 4 * 60)  # 2/12 = 17% — 한 번 거짓
     assert _firing(T0 + 4 * 60 + 30) == set()
-    _calls("timeout", 10, T0 + 5 * 60)  # 11/21 — 다시 처음부터 다섯 번
+    _calls("timeout", 10, T0 + 5 * 60)  # 12/22 — 다시 처음부터 다섯 번
     for minute in range(5, 9):
         assert _firing(T0 + minute * 60 + 30) == set()
     assert _firing(T0 + 9 * 60 + 30) == {"LLMTimeoutRatioHigh"}
