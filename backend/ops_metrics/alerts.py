@@ -110,7 +110,7 @@ def _timeout_ratio(inputs: Inputs) -> Reading:
     total = sum(calls.values())
     timeouts = calls["timeout"]
     ratio = timeouts / total if total else 0.0
-    return Reading(total > 0 and ratio > 0.2, f"{ratio:.0%} ({timeouts}/{total})", "> 20% / 15분, 5분 지속")
+    return Reading(timeouts >= 2 and ratio > 0.2, f"{ratio:.0%} ({timeouts}/{total})", "timeout ≥ 2회 그리고 > 20% / 15분, 5분 지속")
 
 
 def _queue_slow(inputs: Inputs) -> Reading:

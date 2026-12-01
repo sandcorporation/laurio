@@ -326,7 +326,7 @@ prod 는 `core.json_logging.JsonFormatter`(`time`·`level`·`logger`·`message`�
          expr: |
            sum(increase(codemit_llm_calls_total{result="timeout"}[15m]))
              / sum(increase(codemit_llm_calls_total[15m])) > 0.2
-           and sum(increase(codemit_llm_calls_total[15m])) >= 10
+           and sum(increase(codemit_llm_calls_total{result="timeout"}[15m])) >= 2
          for: 5m
          labels: { severity: warning }
          annotations: { summary: "LLM 채점 호출의 20% 이상이 타임아웃 (15분)" }
@@ -356,7 +356,7 @@ prod 는 `core.json_logging.JsonFormatter`(`time`·`level`·`logger`·`message`�
          annotations: { summary: "grader 지표를 못 긁는다 — grader 가 죽었으면 강의실 채점이 멈춘다" }
    ```
 
-   **임계값 근거.** 타임아웃은 한 건이 180초라 몇 건만 겹쳐도 비율이 튀므로 표본 10건 이상일 때만, 15분
+   **임계값 근거.** 타임아웃은 한 건이 180초라 호출이 적으면 낱개 하나로도 비율이 튀므로(12-01 1/3 경보, #1548) timeout 2건 이상일 때만, 15분
    창에서 20% 와 5분 지속을 둔다(#581 의 타임아웃 몰림이 이 모양이었다). 크레딧 소진은 **한 건도 정상이
    아니다** — 그 클래스는 확인 간격(`QUOTA_RECHECK_INTERVAL`)마다 한 건씩만 다시 쳐서 경보가 반복돼도 시끄럽지
    않다. 빈도 제한은 `RATE_LIMIT_UNCOUNTED_ATTEMPTS`(60)번까지 실패에 세지 않아 조용히 쌓이므로 10분 5건에서
@@ -399,7 +399,7 @@ prod 는 `core.json_logging.JsonFormatter`(`time`·`level`·`logger`·`message`�
 
   | 규칙 | 조건 | 지속 |
   | --- | --- | --- |
-  | `LLMTimeoutRatioHigh` | 15분 timeout ÷ 전체 > 20%(호출이 있을 때) | 5회 |
+  | `LLMTimeoutRatioHigh` | 15분 timeout 2건 이상 그리고 timeout ÷ 전체 > 20% | 5회 |
   | `LLMQuotaExhausted` | 10분 `quota_exhausted` > 0 | 1회 |
   | `LLMRateLimited` | 10분 `rate_limited` ≥ 5 | 1회 |
   | `LLMAuthRejected` | 30분 `auth` > 0 | 1회 |
