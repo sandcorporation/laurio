@@ -138,6 +138,9 @@ def test_confirm_silences_until_next_change(su, capture, sent):
     assert view["changed_at"].startswith("2026-11-19")
     ack = RuntimeSettingChange.objects.get(action="ack")
     assert (ack.key, ack.before, ack.after) == (SCORING, "on", "on")
+    # 확인 시각을 시험의 시계로 옮긴다 — 실제 now 로 두면 오늘이 T0+6일을 넘은 뒤 다음 변경보다 나중이 돼 시험이 깨진다.
+    ack.changed_at = T0 + timedelta(days=1)
+    ack.save(update_fields=["changed_at"])
 
     assert check_daily(now=T0 + timedelta(days=5)) == []
     assert sent == []
