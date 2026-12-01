@@ -28,7 +28,7 @@ import pytest
 from django.conf import settings
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, DeliverableType
 from core.models import ClockOverride
@@ -119,7 +119,7 @@ def _publish_contest(
         **_auth_header(sponsor["access"]),
     )
     assert profile_resp.status_code == 200, profile_resp.content
-    deadline_at = deadline_at or (timezone.now() + timedelta(hours=1))
+    deadline_at = deadline_at or (clock.now() + timedelta(hours=1))
 
     response = client.post(
         CONTESTS_URL,
@@ -330,7 +330,7 @@ def _default_cutline(db):
 
 @pytest.mark.django_db
 def test_distribution_does_not_fire_before_wait_period_elapses(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -370,7 +370,7 @@ def test_distribution_does_not_fire_before_wait_period_elapses(client, category,
 
 @pytest.mark.django_db
 def test_only_submissions_clearing_cutline_receive_shares(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -413,7 +413,7 @@ def test_cutline_reads_the_corrected_score(client, category, landing_type):
     from scoring.models import ScoreCorrection
     from tests.score_corrections import correct
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -449,7 +449,7 @@ def test_cutline_is_a_db_adjustable_operating_parameter(client, category, landin
     DB에서 읽는 운영 파라미터라는 증거다.
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -512,7 +512,7 @@ def test_raising_cutline_disqualifies_a_submission_that_previously_cleared_it(
 
     # --- control: 컷라인 40%에서 50%짜리 제출작이 실제로 통과한다 -----------------
 
-    deadline_control = timezone.now() + timedelta(hours=1)
+    deadline_control = clock.now() + timedelta(hours=1)
     _, contest_control = _publish_contest(
         client,
         category=category,
@@ -562,9 +562,9 @@ def test_raising_cutline_disqualifies_a_submission_that_previously_cleared_it(
     # 곧 발행할 contest_treatment의 마감이 이미 "지난" 것으로 보여 제출 자체가
     # 403으로 막힌다. 실제 지금 시각으로 되돌린다(이후 _close_contest 등이 각
     # 자신의 기준으로 다시 얼린다).
-    _freeze(timezone.now())
+    _freeze(clock.now())
 
-    deadline_treatment = timezone.now() + timedelta(hours=2)
+    deadline_treatment = clock.now() + timedelta(hours=2)
     _, contest_treatment = _publish_contest(
         client,
         category=category,
@@ -637,7 +637,7 @@ def test_changing_the_policy_cutline_does_not_alter_an_already_created_distribut
     실제로 쓴 값은 흔들리지 않는다.
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -679,7 +679,7 @@ def test_changing_the_policy_cutline_does_not_alter_an_already_created_distribut
 
 @pytest.mark.django_db
 def test_running_scan_twice_distributes_exactly_once(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -714,7 +714,7 @@ def test_running_scan_twice_distributes_exactly_once(client, category, landing_t
 def test_remainder_is_booked_as_explicit_entry_and_ledger_stays_balanced(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -770,7 +770,7 @@ def test_platform_policy_is_read_once_per_scan_not_once_per_share(
     도중 platform_policy 테이블을 정확히 한 번만 쳤는지를 실제로 센다 —
     "요청 스코프당 한 번"이라는 주장을 코드 리딩이 아니라 쿼리 수로 증명한다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -831,7 +831,7 @@ def test_distribution_shares_at_or_below_the_withholding_threshold_are_exempt(
     `withholding_tax_bps` kwargs를 지워도 통과했다는 지적을 받았으므로, 이 값이
     실제로 배분 경로에서도 쓰인다는 것을 이 테스트로 증명한다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -876,7 +876,7 @@ def test_distribution_shares_at_or_below_the_withholding_threshold_are_exempt(
 def test_partial_payout_failure_leaves_successes_posted_and_failure_retryable(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -945,7 +945,7 @@ def test_partial_payout_failure_leaves_successes_posted_and_failure_retryable(
 def test_prize_never_returns_to_sponsor_when_nobody_clears_cutline(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -994,7 +994,7 @@ def test_prize_never_returns_to_sponsor_when_nobody_clears_cutline(
 
 @pytest.mark.django_db
 def test_zero_submissions_are_not_distributed_by_this_scan(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -1026,7 +1026,7 @@ def test_developer_can_view_and_finalize_distribution_payout(client, category, l
     경로 전부)을 무조건 404로 숨겨서, 신원 정보를 제출할 방법 자체가 없어
     지급이 CONFIRMED_IDENTITY_PENDING에 영구히 갇혔다(코디네이터 리뷰 결함 2)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1086,7 +1086,7 @@ def test_distribution_recipient_reaches_the_payout_stage_in_my_participation(
 
     판정은 `payouts.progress.hold_of` 하나가 한다 — Award 경로와 같은 값이다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1146,7 +1146,7 @@ def test_one_poisoned_share_does_not_block_other_shares_in_same_scan(
 
     from payouts.adapters import FakePayoutAdapter
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     poison_prize = 111_111
     ok_prize = 222_222
 
@@ -1314,7 +1314,7 @@ def _seed_scored_contest(client, category, landing_type, *, uid: str) -> dict:
     채점까지만 하고 멈추는 이유다.
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1485,7 +1485,7 @@ def test_share_payout_timeout_then_failed_requery_stays_requested_not_attempt_fa
 
     from payouts.adapters import FakePayoutAdapter, PayoutTimeoutError
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _, contest = _publish_contest(
         client,
         category=category,
@@ -1532,7 +1532,7 @@ def test_share_payout_with_ready_seller_but_failed_transfer_stays_identity_pendi
 
     from django.test import override_settings
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _, contest = _publish_contest(
         client,
         category=category,

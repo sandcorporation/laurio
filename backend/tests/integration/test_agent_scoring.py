@@ -28,6 +28,7 @@ from tests.integration.test_scoring import (  # noqa: F401 - fixture 들을 이 
     landing_type,
 )
 from tests.integration.test_scoring_transient_vendor_failure import _closed_submission
+from tests import clock
 
 AGENT_RUNS_URL = "/api/internal/agent-runs"
 
@@ -255,9 +256,8 @@ def test_repository_snapshot_with_zipball_folder_is_checked_by_path_and_line_ran
 
     from tests.integration.test_repository_archiving import _repository_url, _submit_repository_only
     from tests.integration.test_scoring import _close_contest, _publish_contest, _verified_user
-    from django.utils import timezone
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -603,11 +603,10 @@ def _vendor_error_stream(status: int, message: str) -> str:
 
 
 def _two_closed_submissions(client, category, landing_type) -> list[int]:
-    from django.utils import timezone
 
     from tests.integration.test_scoring import _close_contest, _publish_contest, _submit_with_marker, _verified_user
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

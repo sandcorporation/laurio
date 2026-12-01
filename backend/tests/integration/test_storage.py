@@ -18,11 +18,13 @@ JWT 전환과 함께 사라진다 — 그 검사를 표적으로 한 테스트�
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from uuid import uuid4
 
 import pytest
 from django.test import override_settings
+
+from tests import clock
 
 FAKE_RESOLVER = "tests.storage_fakes.FakeTargetStateResolver"
 FAKE_MAX_SIZE_RESOLVER = "tests.storage_fakes.FakeMaxUploadSizeResolver"
@@ -224,7 +226,7 @@ def test_upload_url_expiry_reflects_configured_ttl(client):
 
     assert response.status_code == 200
     expires_at = datetime.fromisoformat(response.json()["expires_at"])
-    delta = (expires_at - datetime.now(timezone.utc)).total_seconds()
+    delta = (expires_at - clock.now()).total_seconds()
     assert 55 <= delta <= 60
 
 

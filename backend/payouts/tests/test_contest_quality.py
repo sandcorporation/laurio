@@ -11,7 +11,7 @@ from decimal import Decimal
 
 import pytest
 from django.test import override_settings
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, DeliverableType
 from core.llm_scoring import FakeLLMScoringAdapter, LLMAdapterError, LLMAdapterPermanentError
@@ -84,7 +84,7 @@ def landing_type(db):
 def closed(client, category, landing_type):
     """마감·채점까지 끝난 공모전 하나, 제출 둘."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline, requirements=REQUIREMENTS
     )
@@ -125,7 +125,7 @@ def test_scan_reviews_every_scored_submission_once_with_weighted_completeness(cl
 
 @pytest.mark.django_db
 def test_nothing_is_reviewed_before_the_score_exists(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline, requirements=REQUIREMENTS
     )
@@ -139,7 +139,7 @@ def test_nothing_is_reviewed_before_the_score_exists(client, category, landing_t
 
 @pytest.mark.django_db
 def test_platform_failure_score_is_skipped(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline, requirements=REQUIREMENTS
     )

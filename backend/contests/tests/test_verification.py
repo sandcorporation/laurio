@@ -12,6 +12,7 @@ from django.test import override_settings
 
 from verification.adapters import FakeVerificationAdapter, VerificationResult
 from verification.models import Verification
+from tests import clock
 
 
 def _login(client, uid="verify-subject", email="subject@example.com"):
@@ -78,13 +79,12 @@ def test_underage_is_not_verified_and_gets_a_reason(client):
     # 19번째 생일이 내일인 사람 — 오늘 기준으로는 아직 만 18세다.
     from datetime import timedelta
 
-    from django.utils import timezone
 
     # timezone.now().date() 가 아니라 localdate() 다. 프로덕션의 나이 게이트는
     # KST 기준 "오늘"로 판정하는데(verification/api.py, ADR-0011), 여기서 UTC 날짜를
     # 쓰면 KST 00:00~09:00 사이에는 테스트가 하루를 앞당겨 계산해 매일 9시간씩
     # 빨간불이 된다 — 원래 고치려던 그 시차 버그를 테스트가 되풀이하는 꼴이다.
-    today = timezone.localdate()
+    today = clock.today()
     nineteenth_birthday = today + timedelta(days=1)
     almost_19_birth = date(
         nineteenth_birthday.year - 19, nineteenth_birthday.month, nineteenth_birthday.day
@@ -115,9 +115,8 @@ def test_underage_is_not_verified_and_gets_a_reason(client):
 
 @pytest.mark.django_db
 def test_exactly_19_years_old_today_is_adult(client):
-    from django.utils import timezone
 
-    today = timezone.localdate()
+    today = clock.today()
     exactly_19 = date(today.year - 19, today.month, today.day)
     pair = _login(client, uid="exactly-19", email="e19@example.com")
 
@@ -289,9 +288,8 @@ def test_downgrading_to_underage_clears_previously_stored_ci_and_di(client):
 
     from datetime import timedelta
 
-    from django.utils import timezone
 
-    today = timezone.localdate()
+    today = clock.today()
     clearly_minor_birth = today - timedelta(days=365 * 10)
 
     second = client.post(
@@ -805,13 +803,12 @@ def test_underage_verification_with_phone_number_does_not_create_phone_contact(c
 
     from datetime import timedelta
 
-    from django.utils import timezone
 
     from accounts.models import PhoneContact
 
     pair = _login(client, uid="verify-underage-phone-subject")
 
-    today = timezone.localdate()
+    today = clock.today()
     clearly_minor_birth = today - timedelta(days=365 * 10)
 
     response = client.post(
@@ -843,7 +840,6 @@ def test_downgrading_to_underage_deletes_previously_stored_phone_contact(client)
 
     from datetime import timedelta
 
-    from django.utils import timezone
 
     from accounts.models import PhoneContact
 
@@ -868,7 +864,7 @@ def test_downgrading_to_underage_deletes_previously_stored_phone_contact(client)
         user__social_accounts__provider_uid="downgrade-phone-subject"
     ).exists()
 
-    today = timezone.localdate()
+    today = clock.today()
     clearly_minor_birth = today - timedelta(days=365 * 10)
 
     second = client.post(

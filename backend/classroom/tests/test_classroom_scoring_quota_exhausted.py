@@ -18,7 +18,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from classroom import scoring as classroom_scoring
 from core.models import ClockOverride
@@ -56,7 +56,7 @@ def _real_adapter():
 
 @pytest.fixture
 def start(db):
-    moment = timezone.now()
+    moment = clock.now()
     _set_now(moment)
     return moment
 

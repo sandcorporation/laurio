@@ -20,14 +20,14 @@ import hmac
 import io
 import uuid
 import zipfile
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import pytest
 from django.core.management import call_command
 from django.conf import settings
 from django.test import override_settings
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, DeliverableType
 from core.models import ClockOverride
@@ -213,7 +213,7 @@ def _publish_contest(
         **_auth_header(sponsor["access"]),
     )
     assert profile_resp.status_code == 200, profile_resp.content
-    deadline_at = deadline_at or (timezone.now() + timedelta(days=7))
+    deadline_at = deadline_at or (clock.now() + timedelta(days=7))
 
     response = client.post(
         CONTESTS_URL,
@@ -268,7 +268,7 @@ def _zip_bytes(files: dict[str, str]) -> bytes:
     return buf.getvalue()
 
 
-def _close_contest(client, contest: dict, *, deadline: "timezone.datetime") -> None:
+def _close_contest(client, contest: dict, *, deadline: "datetime") -> None:
     """마감 전이 스캔만 돌린다 — `/tick` 은 등록부 전부를 한 바퀴 돌아(#137) 채점 스캔까지
     같이 실행하므로, 어느 어댑터로 언제 채점되는지를 단언하는 이 파일에서는 쓰지 않는다."""
 
@@ -304,7 +304,7 @@ def test_requirement_found_in_source_is_met_without_any_check_location(
     """확인 위치(Evidence)는 판정 입력이 아니다(#909, ADR-0074) — 확인 위치를 하나도 붙이지
     않은 필수 항목도 소스에 그 기능이 있으면 충족이다. 자동 미달이 아니다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -358,7 +358,7 @@ def test_self_report_all_met_with_no_evidence_converges_to_zero(client, category
     자가 응답을 전부 충족으로 채우고 Evidence를 비운 Submission은 필수 Requirement
     달성률이 0에 수렴해야 한다.
     """
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -398,7 +398,7 @@ def test_self_report_all_met_with_no_evidence_converges_to_zero(client, category
 
 @pytest.mark.django_db
 def test_check_location_without_the_feature_in_source_is_unmet(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -443,7 +443,7 @@ def test_check_location_without_the_feature_in_source_is_unmet(client, category,
 
 @pytest.mark.django_db
 def test_running_pending_scan_twice_scores_only_once(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -491,7 +491,7 @@ def test_running_pending_scan_twice_scores_only_once(client, category, landing_t
 
 @pytest.mark.django_db
 def test_score_cannot_be_modified_after_creation(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -555,7 +555,7 @@ def test_deleting_a_submission_with_a_score_is_blocked_not_cascaded(client, cate
 
     from django.db.models.deletion import ProtectedError
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -607,7 +607,7 @@ def test_deleting_a_contest_with_a_scored_submission_is_blocked_not_cascaded(
 
     from django.db.models.deletion import ProtectedError
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -657,7 +657,7 @@ def test_a_contest_with_no_score_can_still_be_deleted(client, category, landing_
     """이 가드는 삭제를 통째로 막지 않는다 — Score가 없는 Contest는 지금처럼
     지워진다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -677,7 +677,7 @@ def test_a_contest_with_no_score_can_still_be_deleted(client, category, landing_
 
 @pytest.mark.django_db
 def test_llm_failure_is_logged_and_retried_on_next_scan(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -741,7 +741,7 @@ def test_never_attempted_submission_is_scored_before_one_stuck_in_retries(
     spec = scans.SCAN_REGISTRY["submission-scoring"]
     monkeypatch.setitem(scans.SCAN_REGISTRY, "submission-scoring", replace(spec, batch_size=1))
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -808,7 +808,7 @@ def test_candidates_with_equal_attempt_counts_are_ordered_by_id(
     spec = scans.SCAN_REGISTRY["submission-scoring"]
     monkeypatch.setitem(scans.SCAN_REGISTRY, "submission-scoring", replace(spec, batch_size=1))
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -857,7 +857,7 @@ def test_candidates_with_equal_attempt_counts_are_ordered_by_id(
 def test_incomplete_contests_endpoint_lists_unscored_closed_contest(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -948,7 +948,7 @@ def test_run_pending_never_scores_submissions_of_a_still_open_contest(
 
 @pytest.mark.django_db
 def test_excluded_vendor_directories_are_never_sent_to_the_llm(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1000,7 +1000,7 @@ def test_excluded_vendor_directories_are_never_sent_to_the_llm(client, category,
 def test_oversized_source_is_truncated_to_the_selection_budget(client, category, landing_type):
     from scoring.source_selection import MAX_SOURCE_BYTES
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1057,7 +1057,7 @@ def test_two_source_assets_are_both_scored_via_round_robin_budget(
     """
     from scoring.source_selection import MAX_SOURCE_BYTES
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1147,7 +1147,7 @@ def test_one_unreadable_source_asset_does_not_block_scoring_with_the_rest(
     끝낸다(#191) — 하나 때문에 멀쩡한 나머지까지 배분 컷라인에서 조용히 빠지면
     안 된다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1215,7 +1215,7 @@ def test_readable_but_wholly_filtered_source_asset_is_not_recorded_as_scored(
     채점 근거인 것처럼 보여준다.
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1276,7 +1276,7 @@ def test_scored_assets_are_attributed_by_id_not_label(client, category, landing_
     아무것도 기여하지 않은 나머지 자산까지 "쓰였다"로 잘못 기록된다.
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1344,7 +1344,7 @@ def test_contest_scoring_passes_unreadable_files_through_the_registered_converte
 
     from tests.source_converter_doubles import fakebin
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1397,7 +1397,7 @@ def test_missing_source_object_leaves_submission_unscored_for_next_scan(
     Score는 append-only라 한 번 0점으로 확정하면 영원히 못 고친다(ADR-0006) — 이건
     실패가 아니라 "아직" 상태이므로, Score를 만들지 않고 다음 스캔이 재시도해야 한다.
     """
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1454,7 +1454,7 @@ def test_one_poisoned_submission_does_not_block_the_rest_of_the_batch(
     order_by("id")로 정렬된 배치의 나머지 건은 계속 처리되어야 한다 — poison pill이
     스캔 전체를 영원히 막으면 안 된다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1524,7 +1524,7 @@ def test_permanent_failure_is_finalized_as_zero_on_the_next_scan(client, categor
     반드시 끝난다"로 닫은 함정이다 — "다시 해도 같은 결과"가 확정된 실패에
     5회·6시간 유예를 주는 것은 아무 정보도 사지 못하므로 즉시 0%로 끝난다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1626,7 +1626,7 @@ def test_five_failures_without_six_hour_grace_does_not_finalize_yet(
     """실패 5회에 이르렀지만 마감 후 6시간이 지나지 않았으면 아직 Score가 없고
     다음 회차에 다시 시도된다(#222 AC)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1655,7 +1655,7 @@ def test_six_hour_grace_without_five_failures_does_not_finalize_yet(
 ):
     """마감 후 6시간이 지났지만 실패가 5회에 못 미치면 아직 Score가 없다(#222 AC)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1692,7 +1692,7 @@ def test_five_failures_and_six_hour_grace_finalizes_as_zero_without_calling_llm(
     Submission을 raise 하도록 설정돼 있어도 확정되므로, LLM이 다시 불리지
     않았다는 것도 함께 증명한다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1745,7 +1745,7 @@ def test_capped_submission_of_an_already_awarded_contest_is_not_retroactively_sc
     """배분이나 Award가 이미 끝난 Contest의 제출에는 Score가 새로 생기지 않는다
     (#222 AC) — 원장이 이미 그 제출 없이 확정됐다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1798,7 +1798,7 @@ def test_capped_submission_of_a_contest_with_an_existing_distribution_is_not_ret
 
     from distributions.models import Distribution
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1844,7 +1844,7 @@ def test_incomplete_contests_lists_attempts_left_before_grace_period_left(
     지났으면 `waiting_on.grace_period`도 True다 — 「횟수가 모자란다」와 「시간이
     안 됐다」가 함께 있어도 각각 읽힌다(#223 AC)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1881,7 +1881,7 @@ def test_incomplete_contests_distinguishes_attempts_met_from_grace_period_left(
     `waiting_on.attempts`는 False, `waiting_on.grace_period`는 True다 — 둘이
     독립적으로 읽힌다는 것을 반대쪽(횟수 부족)과 구별해서 증명한다(#223 AC)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1916,7 +1916,7 @@ def test_incomplete_contests_marks_permanent_failure_as_finalizable_now(
     `waiting_on`이 둘 다 False다 — 유예를 기다리지 않으므로 `finalizes_at`이
     없다(#223 AC)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -1958,7 +1958,7 @@ def test_incomplete_contests_query_count_is_independent_of_contest_and_submissio
     from django.test.utils import CaptureQueriesContext
 
     def _make_incomplete_contest(n_submissions: int) -> None:
-        deadline = timezone.now() + timedelta(hours=1)
+        deadline = clock.now() + timedelta(hours=1)
         _sponsor, contest = _publish_contest(
             client,
             category=category,
@@ -2018,7 +2018,7 @@ def test_scan_stops_early_once_it_exceeds_its_time_budget(
     spec = scans.SCAN_REGISTRY["submission-scoring"]
     monkeypatch.setitem(scans.SCAN_REGISTRY, "submission-scoring", replace(spec, time_budget_seconds=0.05))
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -2085,7 +2085,7 @@ def test_scan_stops_early_once_it_exceeds_its_time_budget(
 def test_adapter_omitting_a_verdict_treats_it_as_unmet_instead_of_crashing(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -2138,7 +2138,7 @@ def test_adapter_omitting_a_verdict_treats_it_as_unmet_instead_of_crashing(
 def test_contest_with_no_required_requirements_scores_full_percentage(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -2173,7 +2173,7 @@ def test_contest_with_no_required_requirements_scores_full_percentage(
 def test_injected_delimiter_markers_in_untrusted_content_are_neutralized(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -2237,7 +2237,7 @@ def test_injected_delimiter_markers_in_untrusted_content_are_neutralized(
 def test_multibyte_utf8_cut_at_budget_boundary_keeps_valid_prefix(client, category, landing_type):
     from scoring.source_selection import MAX_SOURCE_BYTES
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -2319,7 +2319,7 @@ def test_check_locations_do_not_change_score_or_quality_prompt_by_a_single_byte(
     """같은 제출에 확인 위치를 붙였을 때와 뗐을 때 Score 프롬프트와 완성도 프롬프트가 바이트
     단위로 같다. 확인 위치는 제출자가 개최자에게 「여기서 보세요」라고 알려 주는 안내일 뿐이다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

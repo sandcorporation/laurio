@@ -20,7 +20,7 @@ from datetime import timezone as dt_timezone
 import pytest
 import requests
 import sentry_sdk
-from django.utils import timezone
+from tests import clock
 
 from classroom import pending_scoring
 from classroom import scoring as classroom_scoring
@@ -63,7 +63,7 @@ def _clean_metrics():
 
 @pytest.fixture
 def start(db):
-    moment = timezone.now()
+    moment = clock.now()
     _set_now(moment)
     return moment
 
@@ -139,7 +139,7 @@ def _attempts(client, ctx) -> list[dict]:
 
 def _metric_count() -> int:
     # 기록기는 벽시계 분에 센다(`at=None`) — 시작 시각으로 읽으면 시험 중 분이 넘어갈 때 0 이 된다(#1354 PR 2 CI).
-    return alerts.gather(time.time()).results(15)["grader_unreachable"]
+    return alerts.gather(time.time()).results(15)["grader_unreachable"]  # noqa: TID251 - 기록기가 벽시계(time.time)로 센다, 시험 시계가 멈추지 못한다
 
 
 # --- 멈춘다 ----------------------------------------------------------------------------------
@@ -329,7 +329,7 @@ def test_the_metric_window_reads_the_recorded_failures(db):
 
     moment = datetime(2026, 11, 22, 3, 0, tzinfo=dt_timezone.utc)
     report(AgentPlatformUnavailable("x", kind="unreachable"), product="classroom", model="m")
-    assert alerts.gather(timezone.now().timestamp()).results(15)["grader_unreachable"] == 1
+    assert alerts.gather(clock.now().timestamp()).results(15)["grader_unreachable"] == 1
     assert alerts.gather(moment.timestamp()).results(15)["grader_unreachable"] == 0
 
 

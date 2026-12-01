@@ -12,7 +12,7 @@ from datetime import date, timedelta
 
 import pytest
 from django.conf import settings
-from django.utils import timezone
+from tests import clock
 
 from accounts.models import DeveloperProfile, PhoneContact, SponsorProfile, Withdrawal
 from accounts.withdrawal import WithdrawalBlockReason
@@ -210,7 +210,7 @@ def _accept_handover(client, sponsor: dict, contest_id: int) -> dict:
 
 
 def _ready_for_payout(client, category, landing_type, *, sponsor_uid, dev_uid, prize=1_000_000):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor = _verified_user(client, sponsor_uid, f"{sponsor_uid}-ci")
     sponsor["uid"] = sponsor_uid
     contest = _publish_contest(
@@ -439,7 +439,7 @@ def test_developer_public_profile_closes_after_withdrawal(client):
 def test_withdrawn_developers_submission_shows_no_name_to_sponsor(client, category, landing_type):
     """탈퇴한 Developer의 참가작은 남지만 이름은 사라진다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor = _verified_user(client, "compare-sponsor", "compare-sponsor-ci")
     sponsor["uid"] = "compare-sponsor"
     contest = _publish_contest(
@@ -480,7 +480,7 @@ def test_sponsor_with_published_contest_is_blocked(client, category, landing_typ
     _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor={**sponsor, "uid": "blocked-sponsor"},
-        deadline_at=timezone.now() + timedelta(days=3),
+        deadline_at=clock.now() + timedelta(days=3),
     )
 
     eligibility = client.get(WITHDRAWAL_URL, **header)
@@ -638,7 +638,7 @@ def test_sponsor_who_already_paid_can_withdraw_and_real_name_is_retained(
     assert retained.retained_because_id == contest["id"]
     assert retained.real_name == "사람"  # _verified_user의 기본 실명
     assert retained.birth_date == date(1995, 1, 1)
-    assert retained.retained_until > timezone.now()
+    assert retained.retained_until > clock.now()
     # 원문이 평문으로 저장되지 않는다 — Verification과 같은 암호화 방식이다.
     assert "사람" not in retained.real_name_encrypted
 
@@ -892,10 +892,10 @@ def test_dormant_verified_account_has_identity_purged_but_account_and_submission
 
     user = get_user_model().objects.get(social_accounts__provider_uid="dormant-user")
     verification = Verification.objects.get(user=user)
-    long_ago = timezone.now() - timedelta(days=365 * 3)
+    long_ago = clock.now() - timedelta(days=365 * 3)
     _backdate_activity(user.id, verification.id, to=long_ago)
 
-    _freeze(timezone.now())
+    _freeze(clock.now())
     resp = client.post(DORMANCY_SCAN_URL, **_internal_headers())
     assert resp.status_code == 200, resp.content
     body = resp.json()
@@ -933,7 +933,7 @@ def test_dormancy_boundary_just_under_and_at_two_years(client):
 
     user = get_user_model().objects.get(social_accounts__provider_uid="boundary-user")
     verification = Verification.objects.get(user=user)
-    last_activity = timezone.now() - timedelta(days=1)
+    last_activity = clock.now() - timedelta(days=1)
     _backdate_activity(user.id, verification.id, to=last_activity)
 
     # 아직 2년이 안 됐다 — 파기되지 않는다.
@@ -966,13 +966,13 @@ def test_dormant_sponsor_with_past_transaction_retains_real_name(client, categor
 
     user = get_user_model().objects.get(social_accounts__provider_uid="dormant-sponsor")
     verification = Verification.objects.get(user=user)
-    long_ago = timezone.now() - timedelta(days=365 * 3)
+    long_ago = clock.now() - timedelta(days=365 * 3)
     _backdate_activity(user.id, verification.id, to=long_ago)
     # 개최 자체도 "행위"다(휴면 후보 쿼리의 Greatest) — 그 Contest를 만든 시각도 함께
     # 되돌려야 "그 뒤로 2년간 아무 것도 안 했다"는 시나리오가 성립한다.
     Contest.objects.filter(id=contest["id"]).update(created_at=long_ago)
 
-    _freeze(timezone.now())
+    _freeze(clock.now())
     resp = client.post(DORMANCY_SCAN_URL, **_internal_headers())
     assert resp.status_code == 200
     assert resp.json()["count"] == 1
@@ -995,7 +995,7 @@ def test_expired_retained_identity_is_purged_and_unexpired_one_remains(client):
     expired_user = User.objects.create_user(username="retained-expired", email="a@example.test")
     fresh_user = User.objects.create_user(username="retained-fresh", email="b@example.test")
 
-    now = timezone.now()
+    now = clock.now()
     expired = RetainedIdentity(
         user=expired_user,
         reason=RetainedIdentity.Reason.SPONSOR_PAID_CONTEST,
@@ -1040,10 +1040,10 @@ def test_purge_scan_is_idempotent(client):
 
     user = get_user_model().objects.get(social_accounts__provider_uid="idempotent-user")
     verification = Verification.objects.get(user=user)
-    long_ago = timezone.now() - timedelta(days=365 * 3)
+    long_ago = clock.now() - timedelta(days=365 * 3)
     _backdate_activity(user.id, verification.id, to=long_ago)
 
-    _freeze(timezone.now())
+    _freeze(clock.now())
     first = client.post(DORMANCY_SCAN_URL, **_internal_headers())
     assert first.status_code == 200
     assert first.json()["count"] == 1
@@ -1071,10 +1071,10 @@ def test_dormancy_scan_isolates_an_account_whose_purge_raises(client):
         _verify(client, pair["access"], ci=f"poison-dormant-{i}-ci", name=f"독약{i}")
         user = get_user_model().objects.get(social_accounts__provider_uid=f"poison-dormant-{i}")
         verification = Verification.objects.get(user=user)
-        _backdate_activity(user.id, verification.id, to=timezone.now() - timedelta(days=365 * 3))
+        _backdate_activity(user.id, verification.id, to=clock.now() - timedelta(days=365 * 3))
         users.append((user, verification))
     (poison_user, poison_verification), (healthy_user, healthy_verification) = users
-    _freeze(timezone.now())
+    _freeze(clock.now())
 
     real_basis = dormancy_module._transaction_basis
 
@@ -1110,10 +1110,10 @@ def test_returning_dormant_user_must_reverify_to_host_a_contest(client, category
 
     user = get_user_model().objects.get(social_accounts__provider_uid="returning-sponsor")
     verification = Verification.objects.get(user=user)
-    long_ago = timezone.now() - timedelta(days=365 * 3)
+    long_ago = clock.now() - timedelta(days=365 * 3)
     _backdate_activity(user.id, verification.id, to=long_ago)
 
-    _freeze(timezone.now())
+    _freeze(clock.now())
     client.post(DORMANCY_SCAN_URL, **_internal_headers())
 
     resp = client.post(
@@ -1123,7 +1123,7 @@ def test_returning_dormant_user_must_reverify_to_host_a_contest(client, category
             "category_id": category.id,
             "deliverable_type_ids": [landing_type.id],
             "prize": 1_000_000,
-            "deadline_at": (timezone.now() + timedelta(days=7)).isoformat(),
+            "deadline_at": (clock.now() + timedelta(days=7)).isoformat(),
             "requirements": [],
         },
         content_type="application/json",

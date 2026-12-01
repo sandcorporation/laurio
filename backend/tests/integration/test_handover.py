@@ -21,7 +21,7 @@ from datetime import timedelta
 
 import pytest
 from django.conf import settings
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, DeliverableType
 from core.models import ClockOverride
@@ -106,7 +106,7 @@ def _publish_contest(
         **_auth_header(sponsor["access"]),
     )
     assert profile_resp.status_code == 200, profile_resp.content
-    deadline_at = deadline_at or (timezone.now() + timedelta(days=7))
+    deadline_at = deadline_at or (clock.now() + timedelta(days=7))
 
     response = client.post(
         CONTESTS_URL,
@@ -183,7 +183,7 @@ def _award(client, sponsor: dict, contest_id: int, submission_id: int) -> dict:
 def _publish_close_award(client, category, landing_type, *, sponsor_uid="sponsor-1", dev_uid="dev-1"):
     """Award까지 끝난 Contest 하나를 만들어 (sponsor, dev, contest, submission)를 돌려준다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -243,7 +243,7 @@ def test_award_opens_source_download_url_to_sponsor(client, category, landing_ty
 
 @pytest.mark.django_db
 def test_non_awarded_submission_source_stays_hidden_from_sponsor(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -404,7 +404,7 @@ def test_build_asset_label_over_200_chars_is_rejected_with_422_not_500(
 def test_developer_cannot_upload_build_asset_for_non_awarded_submission(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )

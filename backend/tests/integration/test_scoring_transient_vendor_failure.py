@@ -11,7 +11,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from core import scans
 from core import tasks as core_tasks
@@ -41,7 +41,7 @@ class _RaisingAdapter:
 
 
 def _closed_submission(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

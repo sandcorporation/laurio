@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from django.utils import timezone
+from tests import clock
 
 from core.models import ClockOverride
 from tests.classroom_scenarios import (
@@ -75,7 +75,7 @@ def test_a_co_instructor_sees_the_same_roster_with_themselves_marked(client, db)
 
 
 def test_only_pending_invites_are_listed(client, db):
-    start = timezone.now()
+    start = clock.now()
     _set_clock(start)
     owner = login(client, "owner")
     helper = login(client, "helper")

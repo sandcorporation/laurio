@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Contest, ContestChange
 from core.contest_catalog import contest_catalog, contest_source_changed
@@ -171,7 +171,7 @@ def test_catalog_lists_only_open_allowed_free_contests(client, category, landing
     _free_contest(client, user, category, landing_type, title="허용 안 함", allow=False)
     _free_contest(client, user, category, landing_type, title="초안", publish=False)
     closed = _free_contest(client, user, category, landing_type, title="마감")
-    Contest.objects.filter(pk=closed["id"]).update(deadline_at=timezone.now() - timedelta(minutes=1))
+    Contest.objects.filter(pk=closed["id"]).update(deadline_at=clock.now() - timedelta(minutes=1))
 
     listed = contest_catalog().list_importable()
 
@@ -201,7 +201,7 @@ def test_source_stays_readable_after_close_but_stops_accepting_entries(client, c
 
     user = _host(client)
     contest = _free_contest(client, user, category, landing_type)
-    Contest.objects.filter(pk=contest["id"]).update(deadline_at=timezone.now() - timedelta(minutes=1))
+    Contest.objects.filter(pk=contest["id"]).update(deadline_at=clock.now() - timedelta(minutes=1))
 
     source = contest_catalog().get_source(contest["id"])
 

@@ -33,7 +33,7 @@ from decimal import Decimal
 import pytest
 from django.conf import settings
 from django.test import override_settings
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, DeliverableType
 from scoring.models import Score, ScoringAttempt
@@ -111,7 +111,7 @@ def _archived_asset(submission_id: int) -> SubmissionAsset:
 def test_repository_only_submission_is_archived_as_source_at_scoring_time(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -163,7 +163,7 @@ def test_submission_with_uploaded_source_is_not_archived(client, category, landi
 
     from tests.integration.test_repository_scoring import _submit_with_repository
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -200,7 +200,7 @@ def test_submission_with_uploaded_source_is_not_archived(client, category, landi
 
 @pytest.mark.django_db
 def test_developer_cannot_remove_the_archived_source_by_editing(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -236,7 +236,7 @@ def test_developer_cannot_remove_the_archived_source_by_editing(client, category
 def test_award_opens_the_archived_source_to_sponsor_and_it_downloads(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -275,7 +275,7 @@ def test_award_opens_the_archived_source_to_sponsor_and_it_downloads(
 
 @pytest.mark.django_db
 def test_sponsor_cannot_see_the_archived_source_before_award(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -314,7 +314,7 @@ def test_sponsor_cannot_see_the_archived_source_before_award(client, category, l
 def test_archiving_failure_defers_scoring_and_retries_on_the_next_scan(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )

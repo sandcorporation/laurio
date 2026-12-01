@@ -15,7 +15,7 @@ from datetime import timedelta
 
 import pytest
 from django.conf import settings
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, ContestSubmission, DeliverableType
 from core.models import ClockOverride
@@ -100,7 +100,7 @@ def _publish_contest(
         **_auth_header(sponsor["access"]),
     )
     assert profile_resp.status_code == 200, profile_resp.content
-    deadline_at = deadline_at or (timezone.now() + timedelta(days=7))
+    deadline_at = deadline_at or (clock.now() + timedelta(days=7))
 
     response = client.post(
         CONTESTS_URL,
@@ -310,7 +310,7 @@ def test_underage_developer_cannot_submit(client, category, landing_type):
     pair = _login(client, uid="minor-dev")
     response = client.post(
         "/api/verification/verify",
-        data={"verification_token": f"미성년|{timezone.now().year - 10}-01-01|minor-ci|minor-di"},
+        data={"verification_token": f"미성년|{clock.now().year - 10}-01-01|minor-ci|minor-di"},
         content_type="application/json",
         **_auth_header(pair["access"]),
     )
@@ -331,7 +331,7 @@ def test_underage_developer_cannot_submit(client, category, landing_type):
 
 @pytest.mark.django_db
 def test_submission_after_deadline_is_rejected(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -354,7 +354,7 @@ def test_submission_after_deadline_is_rejected(client, category, landing_type):
 
 @pytest.mark.django_db
 def test_edit_after_deadline_is_rejected(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -445,7 +445,7 @@ def test_submission_to_unpublished_contest_is_rejected(client, category, landing
             "category_id": category.id,
             "deliverable_type_ids": [landing_type.id],
             "prize": 1_000_000,
-            "deadline_at": (timezone.now() + timedelta(days=7)).isoformat(),
+            "deadline_at": (clock.now() + timedelta(days=7)).isoformat(),
         },
         content_type="application/json",
         **_auth_header(sponsor["access"]),
@@ -598,7 +598,7 @@ def test_submission_is_rejected_when_sponsor_has_no_verified_identity(
         sponsor_ci="sponsor-underage-later",
     )
 
-    ten_years_ago = (timezone.now() - timedelta(days=365 * 10)).date().isoformat()
+    ten_years_ago = (clock.now() - timedelta(days=365 * 10)).date().isoformat()
     downgrade = client.post(
         "/api/verification/verify",
         data={
@@ -899,7 +899,7 @@ def test_after_deadline_demo_is_public_but_source_and_test_account_stay_hidden(
     없어진다(#10 리뷰 지적).
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -963,7 +963,7 @@ def test_screenshot_is_accepted_and_public_after_deadline_like_demo_video(
     """스크린샷은 데모·영상과 같은 모양이다 — 마감 전 비공개, 마감 후 전면 공개
     (ADR-0036). 이미지 content-type이면 받아들여진다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -1219,7 +1219,7 @@ def _expire_identity_via_dormancy_scan(client) -> None:
 
     from verification.dormancy import DORMANCY_PERIOD
 
-    _freeze(timezone.now() + DORMANCY_PERIOD + timedelta(days=1))
+    _freeze(clock.now() + DORMANCY_PERIOD + timedelta(days=1))
     try:
         resp = client.post(DORMANCY_SCAN_URL, **_internal_headers())
         assert resp.status_code == 200, resp.content
@@ -1645,7 +1645,7 @@ def test_demo_video_download_ttl_is_longer_than_the_default(client, category, la
     """시연 영상은 화면 안에서 재생해야 해서 다른 종류보다 서명 수명이 길다
     (#265, ADR-0036) — 그 값은 PlatformPolicy가 아니라 설정 상수다."""
 
-    from datetime import datetime, timezone as dt_timezone
+    from datetime import datetime
 
     from django.conf import settings
 
@@ -1662,7 +1662,7 @@ def test_demo_video_download_ttl_is_longer_than_the_default(client, category, la
         )
         assert response.status_code == 200, response.content
         expires_at = datetime.fromisoformat(response.json()["expires_at"])
-        return (expires_at - datetime.now(dt_timezone.utc)).total_seconds()
+        return (expires_at - clock.now()).total_seconds()
 
     source_delta = _expires_delta(f"submission:{contest['id']}:{dev['user_id']}:source")
     video_delta = _expires_delta(f"submission:{contest['id']}:{dev['user_id']}:demo-video")
@@ -1678,7 +1678,7 @@ def test_demo_video_download_ttl_is_longer_than_the_default(client, category, la
 
 @pytest.mark.django_db
 def test_resolver_wiring_opens_demo_to_everyone_after_deadline(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -1922,7 +1922,7 @@ def test_a_repository_is_hidden_from_the_sponsor_like_the_source_is(
     """공개 레포라도 플랫폼이 Sponsor에게 코드로 가는 길을 먼저 열어주지는
     않는다(ADR-0027) — 검색해서 찾아내는 것까지 막을 수는 없어도 떠먹이지는 않는다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )

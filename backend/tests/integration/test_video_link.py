@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from core.models import ClockOverride
 from submissions.models import SubmissionAsset
@@ -43,7 +43,7 @@ def _assets(contest, dev, *extra):
 
 @pytest.fixture
 def setup(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -167,7 +167,7 @@ def test_link_only_counts_as_demo_video_in_completion(client, setup):
 
 @pytest.mark.django_db
 def test_video_timestamp_evidence_can_point_at_a_link(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

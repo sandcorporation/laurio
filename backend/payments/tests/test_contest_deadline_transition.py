@@ -16,7 +16,7 @@ from datetime import timedelta
 
 import pytest
 from django.conf import settings
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, DeliverableType
 from core.models import ClockOverride
@@ -94,7 +94,7 @@ def _publish_contest(
         **_auth_header(sponsor["access"]),
     )
     assert profile_resp.status_code == 200, profile_resp.content
-    deadline_at = deadline_at or (timezone.now() + timedelta(days=7))
+    deadline_at = deadline_at or (clock.now() + timedelta(days=7))
 
     response = client.post(
         CONTESTS_URL,
@@ -160,7 +160,7 @@ def landing_type(db):
 
 @pytest.mark.django_db
 def test_tick_closes_contest_past_its_deadline(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -187,7 +187,7 @@ def test_tick_closes_contest_past_its_deadline(client, category, landing_type):
 
 @pytest.mark.django_db
 def test_contest_not_yet_past_deadline_stays_published(client, category, landing_type):
-    deadline = timezone.now() + timedelta(days=1)
+    deadline = clock.now() + timedelta(days=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -201,7 +201,7 @@ def test_contest_not_yet_past_deadline_stays_published(client, category, landing
 
 @pytest.mark.django_db
 def test_firing_tick_twice_closes_contest_only_once(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -233,7 +233,7 @@ def test_draft_contest_is_never_closed_by_the_tick(client, category, landing_typ
             "category_id": category.id,
             "deliverable_type_ids": [landing_type.id],
             "prize": 1_000_000,
-            "deadline_at": (timezone.now() - timedelta(hours=1)).isoformat(),
+            "deadline_at": (clock.now() - timedelta(hours=1)).isoformat(),
             "requirements": [],
         },
         content_type="application/json",
@@ -256,7 +256,7 @@ def test_draft_contest_is_never_closed_by_the_tick(client, category, landing_typ
 def test_after_tick_closes_contest_demo_is_public_but_source_stays_hidden(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -310,7 +310,7 @@ def test_no_storage_bytes_move_object_keys_are_unchanged_by_the_deadline(
     """공개 전환은 DB 상태 판정일 뿐이다 — object_key 자체가 바뀌지 않는다는 것으로
     "객체를 옮기거나 복사하지 않는다"(ADR-0005)를 증명한다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -347,7 +347,7 @@ def test_no_storage_bytes_move_object_keys_are_unchanged_by_the_deadline(
 
 @pytest.mark.django_db
 def test_closed_submission_appears_on_developer_public_profile(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -408,7 +408,7 @@ def test_public_profile_includes_a_playable_download_url_for_video_and_screensho
     """#265: 「시연 영상 N편 있음」 죽은 배지 대신 실제로 열 수 있는 URL을 낸다.
     스크린샷도 같은 칸이라(#264, ADR-0036) 함께 낸다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -464,7 +464,7 @@ def test_developer_can_still_view_own_submission_after_contest_closes(
     같은 데이터를 보는 GET /api/submissions/{id}는 deadline_at만 비교해 문제가
     없었다 — 두 경로가 같은 결론을 내야 한다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -508,7 +508,7 @@ def test_closed_contest_still_appears_in_detail_but_only_the_closed_list(
     — `tests/test_contest_listing.py`가 `closed` 축 자체의 필터·정렬을 자세히
     본다)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -537,7 +537,7 @@ def test_duplicate_payment_is_rejected_after_contest_closes(client, category, la
     CLOSED로 전이된 뒤에는 그 가드가 무력해진다. 하위 멱등성 조회가 지금은 감싸주고
     있지만, 가드 자체는 새 상태를 놓치면 안 된다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )

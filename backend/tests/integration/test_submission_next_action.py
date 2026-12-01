@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, DeliverableType
 from tests.integration.test_source_readings import (
@@ -87,7 +87,7 @@ def _next_action_in_my_participation(client, access: str, submission_id: int) ->
 @pytest.mark.django_db
 def test_next_action_before_deadline_matches_my_participation(client, category, landing_type):
     seeded = _seed(
-        client, category, landing_type, uid="dev-before", deadline_at=timezone.now() + timedelta(hours=1)
+        client, category, landing_type, uid="dev-before", deadline_at=clock.now() + timedelta(hours=1)
     )
 
     me = client.get(
@@ -112,7 +112,7 @@ def test_next_action_before_deadline_matches_my_participation(client, category, 
 
 @pytest.mark.django_db
 def test_next_action_awaiting_scoring_matches_my_participation(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     seeded = _seed(client, category, landing_type, uid="dev-scoring", deadline_at=deadline)
     _close_contest(client, seeded["contest"], deadline=deadline)
 
@@ -129,7 +129,7 @@ def test_next_action_awaiting_scoring_matches_my_participation(client, category,
 
 @pytest.mark.django_db
 def test_next_action_after_scoring_matches_my_participation(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     seeded = _seed(client, category, landing_type, uid="dev-scored", deadline_at=deadline)
     _close_contest(client, seeded["contest"], deadline=deadline)
     _run_scoring(client)
@@ -152,7 +152,7 @@ def test_next_action_after_scoring_matches_my_participation(client, category, la
 def test_next_action_is_absent_for_sponsor_viewer(client, category, landing_type):
     """Sponsor 는 진행 중에도 (데모만) 볼 수 있지만, 「다음 행동」은 본인 것이 아니다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -177,7 +177,7 @@ def test_next_action_is_absent_for_sponsor_viewer(client, category, landing_type
 def test_next_action_is_absent_for_anonymous_viewer_after_deadline(client, category, landing_type):
     """마감 후 전면 공개되는 조회에도 「다음 행동」은 실리지 않는다 — 본인 것이 아니다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

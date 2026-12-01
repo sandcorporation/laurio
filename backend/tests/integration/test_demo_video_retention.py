@@ -24,7 +24,7 @@ from datetime import timedelta
 
 import pytest
 from django.conf import settings
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Contest, DeliverableType
 from core.models import ClockOverride
@@ -139,7 +139,7 @@ def _get_submission(client, access: str, submission_id: int) -> dict:
 
 @pytest.mark.django_db
 def test_demo_video_file_survives_before_the_grace_period_elapses(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -172,7 +172,7 @@ def test_demo_video_file_survives_before_the_grace_period_elapses(client, catego
 def test_demo_video_file_is_purged_after_the_appeal_window_plus_grace_elapses(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -217,7 +217,7 @@ def test_demo_video_file_is_purged_after_the_appeal_window_plus_grace_elapses(
 
 @pytest.mark.django_db
 def test_retention_scan_is_idempotent_across_repeated_runs(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -248,7 +248,7 @@ def test_retention_scan_recovers_when_the_file_was_already_deleted_but_not_yet_m
     """멱등성의 핵심 시나리오 — 지운 다음 기록하기 전에 죽은 상황을 흉내낸다.
     다음 실행이 이미 없는 키를 한 번 더 지우는 것으로 끝나야 한다(오류 없이)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -282,7 +282,7 @@ def test_retention_scan_recovers_when_the_file_was_already_deleted_but_not_yet_m
 def test_download_of_a_purged_demo_video_reports_expired_without_error(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -342,7 +342,7 @@ def test_public_profile_marks_a_purged_demo_video_expired_instead_of_signing_it(
     한다. staging 에서 404 나는 `<video>` 를 실제로 보고 찾은 결함이다.
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

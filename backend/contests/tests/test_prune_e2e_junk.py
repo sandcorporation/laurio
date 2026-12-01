@@ -22,7 +22,7 @@ from io import StringIO
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
-from django.utils import timezone
+from tests import clock
 
 from accounts.models import SponsorProfile
 from contests.models import Category, Contest, DeliverableType, DeliverableTypeChange
@@ -108,7 +108,7 @@ def test_prunes_types_that_carry_change_history(db):
         reason="e2e",
         before={},
         after={"minimum_prize": 1},
-        changed_at=timezone.now(),
+        changed_at=clock.now(),
     )
 
     result = _prune()
@@ -141,7 +141,7 @@ def test_keeps_reference_data_a_surviving_contest_still_points_at(db):
         title="접두어 없는 Contest",
         category=held,
         prize=1_000_000,
-        deadline_at=timezone.now() + timedelta(days=1),
+        deadline_at=clock.now() + timedelta(days=1),
     )
 
     result = _prune()
@@ -217,7 +217,7 @@ def test_leaves_the_policy_change_history_alone(db):
         reason="e2e",
         before={"platform_fee_bps": 1000},
         after={"platform_fee_bps": 324},
-        changed_at=timezone.now(),
+        changed_at=clock.now(),
     )
 
     _prune()
@@ -270,7 +270,7 @@ def test_keeps_a_deliverable_type_a_surviving_contest_still_uses(db):
         title="접두어 없는 Contest",
         category=real_category,
         prize=1_000_000,
-        deadline_at=timezone.now() + timedelta(days=1),
+        deadline_at=clock.now() + timedelta(days=1),
     )
     contest.deliverable_types.add(used)
 
@@ -291,7 +291,7 @@ def test_stamps_updated_at_when_it_resets_the_policy(db):
     """
 
     PlatformPolicy.objects.update_or_create(pk=1, defaults={"platform_fee_bps": 324})
-    stale = timezone.now() - timedelta(days=3)
+    stale = clock.now() - timedelta(days=3)
     # `auto_now` 를 우회해 과거 시각을 심는다 — `save()` 로는 심을 수 없다.
     PlatformPolicy.objects.filter(pk=1).update(updated_at=stale)
 

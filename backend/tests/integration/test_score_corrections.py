@@ -12,6 +12,7 @@ from decimal import Decimal
 import pytest
 from django.test import override_settings
 from django.utils import timezone
+from tests import clock
 
 from certificates.models import Certificate
 from contests.models import ContestSubmission
@@ -62,7 +63,7 @@ def _run_corrections(client) -> dict:
 def _contest_with_platform_failure(client, *, uid: str) -> dict:
     """참가자 둘 — `honest` 는 제대로 100%, `failed` 는 같은 충족 소스인데 벤더 실패가 상한에 닿아 0% 로 굳었다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=client.category,
@@ -194,7 +195,7 @@ def test_an_in_progress_correction_holds_the_distribution_scan_until_it_finishes
 def test_a_correction_scores_the_first_commit_not_the_new_default_branch(world):
     """받아들임: 기본 브랜치에 새 커밋이 있어도 정정은 처음 채점 때 받은 커밋을 받는다. 박제본은 싣지 않는다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         world,
         category=world.category,
@@ -213,7 +214,7 @@ def test_a_correction_scores_the_first_commit_not_the_new_default_branch(world):
             world, dev, contest["id"], requirement_id=contest["requirements"][0]["id"], repo_url=repo_url
         )
         SubmissionAsset.objects.filter(submission_id=submission["id"], kind=SubmissionAsset.Kind.REPOSITORY).update(
-            is_public=True, is_public_checked_at=timezone.now()
+            is_public=True, is_public_checked_at=clock.now()
         )
         _close_contest(world, contest, deadline=deadline)
         _run_scoring(world)
@@ -309,7 +310,7 @@ def test_a_correction_reports_the_certificates_issued_to_that_submission_and_kee
         giver_name="홍길동",
         award_date=timezone.localtime(seeded["deadline"]).date(),
         pdf_object_key="certificates/corr-cert.pdf",
-        issued_at=timezone.now(),
+        issued_at=clock.now(),
         issued_by=submission.contest.sponsor.user,
     )
 
@@ -346,7 +347,7 @@ def test_a_finished_correction_tells_the_participant_and_the_sponsor_when_a_cert
         giver_name="홍길동",
         award_date=timezone.localtime(seeded["deadline"]).date(),
         pdf_object_key="certificates/corr-notice.pdf",
-        issued_at=timezone.now(),
+        issued_at=clock.now(),
         issued_by=submission.contest.sponsor.user,
     )
     _request(_operator_client("op-corr-notice"), seeded["contest_id"], submission_ids=[seeded["failed_id"]])

@@ -15,7 +15,7 @@ from datetime import timedelta
 
 import pytest
 from django.test import override_settings
-from django.utils import timezone
+from tests import clock
 
 from tests.classroom_scenarios import (
     auth_header,
@@ -357,7 +357,7 @@ def test_opening_sources_has_its_own_lower_per_minute_limit(client, db):
     join_class(client, participant["access"], class_id, instructor_access=access)
     submitted = submit_repository(client, participant["access"], class_id, problem.id)
     token = _connect(client, access)["access_token"]
-    start = timezone.now().replace(second=5, microsecond=0) + timedelta(minutes=5)
+    start = clock.now().replace(second=5, microsecond=0) + timedelta(minutes=5)
     _set_clock(start)
 
     def _open():

@@ -19,7 +19,7 @@ from datetime import timedelta
 import pytest
 from django.contrib.auth import get_user_model
 from django.test import override_settings
-from django.utils import timezone
+from tests import clock
 
 from tests.live import live_infra, require_live_credential
 
@@ -33,7 +33,7 @@ def _contest(sponsor, category, deliverable_types, *, title, description="", day
         description=description,
         category=category,
         prize=1_000_000,
-        deadline_at=timezone.now() + timedelta(days=days),
+        deadline_at=clock.now() + timedelta(days=days),
         status=Contest.Status.PUBLISHED,
     )
     contest.deliverable_types.set(deliverable_types)

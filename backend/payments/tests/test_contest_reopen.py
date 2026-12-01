@@ -18,7 +18,7 @@ from datetime import timedelta
 import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, ContestImage, DeliverableType, Requirement
 from core.models import ClockOverride
@@ -248,7 +248,7 @@ def _lapsed_contest(
     돌려준다. `image_count`가 양수면 결제 전(DRAFT)에 그만큼 이미지를 올려 둔다."""
 
     sponsor = _verified_user(client, sponsor_uid, sponsor_ci)
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     contest = _create_draft_contest(
         client,
         sponsor,
@@ -325,7 +325,7 @@ def admin_type(db):
 @pytest.mark.django_db
 def test_lapsed_contest_can_be_reopened_with_new_prize_and_deadline(client, category, landing_type):
     sponsor, original = _lapsed_contest(client, category=category, deliverable_type=landing_type)
-    new_deadline = timezone.now() + timedelta(days=14)
+    new_deadline = clock.now() + timedelta(days=14)
 
     response = _reopen(client, sponsor["access"], original["id"], prize=2_000_000, deadline_at=new_deadline)
 
@@ -353,7 +353,7 @@ def test_reopened_contest_copies_requirements_deliverable_types_category_and_tex
         description="원본 설명입니다",
         requirements=requirements,
     )
-    new_deadline = timezone.now() + timedelta(days=14)
+    new_deadline = clock.now() + timedelta(days=14)
 
     response = _reopen(client, sponsor["access"], original["id"], prize=1_500_000, deadline_at=new_deadline)
     assert response.status_code == 200, response.content
@@ -388,7 +388,7 @@ def test_reopened_contest_copies_images_in_order_pointing_at_the_same_object(
     sponsor, original = _lapsed_contest(
         client, category=category, deliverable_type=landing_type, image_count=2
     )
-    new_deadline = timezone.now() + timedelta(days=14)
+    new_deadline = clock.now() + timedelta(days=14)
 
     response = _reopen(client, sponsor["access"], original["id"], prize=1_500_000, deadline_at=new_deadline)
     assert response.status_code == 200, response.content
@@ -427,7 +427,7 @@ def test_removing_an_image_from_the_original_does_not_break_the_reopened_copy(
     sponsor, original = _lapsed_contest(
         client, category=category, deliverable_type=landing_type, image_count=1
     )
-    new_deadline = timezone.now() + timedelta(days=14)
+    new_deadline = clock.now() + timedelta(days=14)
 
     response = _reopen(client, sponsor["access"], original["id"], prize=1_000_000, deadline_at=new_deadline)
     assert response.status_code == 200, response.content
@@ -458,7 +458,7 @@ def test_removing_an_image_from_the_original_does_not_break_the_reopened_copy(
 @pytest.mark.django_db
 def test_reopened_contest_is_visible_via_get_with_source_contest_id(client, category, landing_type):
     sponsor, original = _lapsed_contest(client, category=category, deliverable_type=landing_type)
-    new_deadline = timezone.now() + timedelta(days=14)
+    new_deadline = clock.now() + timedelta(days=14)
 
     reopen_resp = _reopen(client, sponsor["access"], original["id"], prize=1_000_000, deadline_at=new_deadline)
     new_id = reopen_resp.json()["id"]
@@ -474,7 +474,7 @@ def test_reopened_contest_is_visible_via_get_with_source_contest_id(client, cate
 @pytest.mark.django_db
 def test_reopen_requires_authentication(client, category, landing_type):
     sponsor, original = _lapsed_contest(client, category=category, deliverable_type=landing_type)
-    new_deadline = timezone.now() + timedelta(days=14)
+    new_deadline = clock.now() + timedelta(days=14)
 
     response = client.post(
         f"{CONTESTS_URL}/{original['id']}/reopen",
@@ -489,7 +489,7 @@ def test_reopen_requires_authentication(client, category, landing_type):
 def test_stranger_cannot_reopen_someone_elses_contest(client, category, landing_type):
     sponsor, original = _lapsed_contest(client, category=category, deliverable_type=landing_type)
     stranger = _verified_user(client, "stranger-1", "stranger-ci-1")
-    new_deadline = timezone.now() + timedelta(days=14)
+    new_deadline = clock.now() + timedelta(days=14)
 
     response = _reopen(client, stranger["access"], original["id"], prize=1_000_000, deadline_at=new_deadline)
 
@@ -499,7 +499,7 @@ def test_stranger_cannot_reopen_someone_elses_contest(client, category, landing_
 @pytest.mark.django_db
 def test_reopening_nonexistent_contest_is_404(client, category, landing_type):
     sponsor = _verified_user(client, "sponsor-404", "sponsor-404-ci")
-    new_deadline = timezone.now() + timedelta(days=14)
+    new_deadline = clock.now() + timedelta(days=14)
 
     response = _reopen(client, sponsor["access"], 999_999, prize=1_000_000, deadline_at=new_deadline)
 
@@ -509,7 +509,7 @@ def test_reopening_nonexistent_contest_is_404(client, category, landing_type):
 @pytest.mark.django_db
 def test_still_published_contest_cannot_be_reopened(client, category, landing_type):
     sponsor = _verified_user(client, "sponsor-pub", "sponsor-pub-ci")
-    deadline = timezone.now() + timedelta(days=7)
+    deadline = clock.now() + timedelta(days=7)
     contest = _create_draft_contest(
         client, sponsor, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -517,7 +517,7 @@ def test_still_published_contest_cannot_be_reopened(client, category, landing_ty
     assert Contest.objects.get(id=contest["id"]).status == Contest.Status.PUBLISHED
 
     response = _reopen(
-        client, sponsor["access"], contest["id"], prize=1_000_000, deadline_at=timezone.now() + timedelta(days=14)
+        client, sponsor["access"], contest["id"], prize=1_000_000, deadline_at=clock.now() + timedelta(days=14)
     )
 
     assert response.status_code == 409
@@ -526,14 +526,14 @@ def test_still_published_contest_cannot_be_reopened(client, category, landing_ty
 @pytest.mark.django_db
 def test_draft_contest_that_was_never_published_cannot_be_reopened(client, category, landing_type):
     sponsor = _verified_user(client, "sponsor-draft", "sponsor-draft-ci")
-    deadline = timezone.now() + timedelta(days=7)
+    deadline = clock.now() + timedelta(days=7)
     contest = _create_draft_contest(
         client, sponsor, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
     assert Contest.objects.get(id=contest["id"]).status == Contest.Status.DRAFT
 
     response = _reopen(
-        client, sponsor["access"], contest["id"], prize=1_000_000, deadline_at=timezone.now() + timedelta(days=14)
+        client, sponsor["access"], contest["id"], prize=1_000_000, deadline_at=clock.now() + timedelta(days=14)
     )
 
     assert response.status_code == 409
@@ -544,7 +544,7 @@ def test_closed_contest_with_a_submission_was_never_refunded_and_cannot_be_reope
     client, category, landing_type
 ):
     sponsor = _verified_user(client, "sponsor-won", "sponsor-won-ci")
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     contest = _create_draft_contest(
         client, sponsor, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -562,7 +562,7 @@ def test_closed_contest_with_a_submission_was_never_refunded_and_cannot_be_reope
     assert Payment.objects.get(contest_id=contest["id"]).status == Payment.Status.PAID
 
     response = _reopen(
-        client, sponsor["access"], contest["id"], prize=1_000_000, deadline_at=timezone.now() + timedelta(days=14)
+        client, sponsor["access"], contest["id"], prize=1_000_000, deadline_at=clock.now() + timedelta(days=14)
     )
 
     assert response.status_code == 409
@@ -573,7 +573,7 @@ def test_reopen_rejects_non_positive_prize(client, category, landing_type):
     sponsor, original = _lapsed_contest(client, category=category, deliverable_type=landing_type)
 
     response = _reopen(
-        client, sponsor["access"], original["id"], prize=0, deadline_at=timezone.now() + timedelta(days=14)
+        client, sponsor["access"], original["id"], prize=0, deadline_at=clock.now() + timedelta(days=14)
     )
 
     assert response.status_code == 422
@@ -591,7 +591,7 @@ def test_reopen_requires_verification_even_for_the_original_owner(client, catego
     )
 
     response = _reopen(
-        client, sponsor["access"], original["id"], prize=1_000_000, deadline_at=timezone.now() + timedelta(days=14)
+        client, sponsor["access"], original["id"], prize=1_000_000, deadline_at=clock.now() + timedelta(days=14)
     )
 
     assert response.status_code == 403
@@ -603,7 +603,7 @@ def test_reopen_requires_verification_even_for_the_original_owner(client, catego
 @pytest.mark.django_db
 def test_original_and_reopened_contest_histories_never_mix(client, category, landing_type):
     sponsor, original = _lapsed_contest(client, category=category, deliverable_type=landing_type, prize=1_000_000)
-    new_deadline = timezone.now() + timedelta(days=14)
+    new_deadline = clock.now() + timedelta(days=14)
 
     reopen_resp = _reopen(
         client, sponsor["access"], original["id"], prize=3_000_000, deadline_at=new_deadline
@@ -640,7 +640,7 @@ def test_original_and_reopened_contest_histories_never_mix(client, category, lan
 @pytest.mark.django_db
 def test_reopening_the_same_lapsed_contest_twice_is_rejected(client, category, landing_type):
     sponsor, original = _lapsed_contest(client, category=category, deliverable_type=landing_type)
-    new_deadline = timezone.now() + timedelta(days=14)
+    new_deadline = clock.now() + timedelta(days=14)
 
     first = _reopen(client, sponsor["access"], original["id"], prize=1_000_000, deadline_at=new_deadline)
     assert first.status_code == 200
@@ -667,7 +667,7 @@ def test_concurrent_reopen_requests_create_only_one_successor(django_db_blocker,
         sponsor, original = _lapsed_contest(
             setup_client, category=category, deliverable_type=landing_type
         )
-        new_deadline = timezone.now() + timedelta(days=14)
+        new_deadline = clock.now() + timedelta(days=14)
 
         results: list = []
         barrier = threading.Barrier(2)
@@ -718,7 +718,7 @@ def test_reopen_excludes_retired_deliverable_type_and_recomputes_minimum_prize(
     landing_type.is_active = False
     landing_type.save(update_fields=["is_active"])
 
-    new_deadline = timezone.now() + timedelta(days=14)
+    new_deadline = clock.now() + timedelta(days=14)
     response = _reopen(client, sponsor["access"], original["id"], prize=3_000_000, deadline_at=new_deadline)
 
     assert response.status_code == 200, response.content
@@ -737,7 +737,7 @@ def test_reopen_rejects_when_every_deliverable_type_is_retired(client, category,
 
     response = _reopen(
         client, sponsor["access"], original["id"], prize=1_000_000,
-        deadline_at=timezone.now() + timedelta(days=14),
+        deadline_at=clock.now() + timedelta(days=14),
     )
 
     assert response.status_code == 422
@@ -753,7 +753,7 @@ def test_reopen_rejects_when_category_is_retired(client, category, landing_type)
 
     response = _reopen(
         client, sponsor["access"], original["id"], prize=1_000_000,
-        deadline_at=timezone.now() + timedelta(days=14),
+        deadline_at=clock.now() + timedelta(days=14),
     )
 
     assert response.status_code == 422
@@ -785,7 +785,7 @@ def test_reopen_still_allowed_after_contest_auto_transitions_to_judging_ended(
         sponsor["access"],
         original["id"],
         prize=2_000_000,
-        deadline_at=timezone.now() + timedelta(days=14),
+        deadline_at=clock.now() + timedelta(days=14),
     )
 
     assert response.status_code == 200, response.content

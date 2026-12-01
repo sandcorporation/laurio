@@ -11,7 +11,7 @@ import threading
 from datetime import datetime, timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from core.models import ClockOverride
 from tests.classroom_scenarios import (
@@ -66,7 +66,7 @@ def test_an_accepted_invite_puts_the_class_in_the_accepters_list_as_co_instructo
 
 
 def test_the_invite_expires_seven_days_after_it_was_made(client, db):
-    start = timezone.now()
+    start = clock.now()
     _set_clock(start)
     owner = login(client, "owner")
     class_id = create_class(client, owner["access"])
@@ -85,7 +85,7 @@ def test_the_invite_expires_seven_days_after_it_was_made(client, db):
 
 
 def test_the_invite_is_still_good_just_before_seven_days(client, db):
-    start = timezone.now()
+    start = clock.now()
     _set_clock(start)
     owner = login(client, "owner")
     class_id = create_class(client, owner["access"])

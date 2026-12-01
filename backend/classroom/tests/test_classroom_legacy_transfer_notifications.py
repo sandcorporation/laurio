@@ -13,7 +13,7 @@ from datetime import timedelta
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test.utils import CaptureQueriesContext
-from django.utils import timezone
+from tests import clock
 
 from classroom.models import OwnershipTransfer
 from classroom.transfer_notification_backfill import link_legacy_request_notifications
@@ -111,7 +111,7 @@ def test_a_request_whose_row_was_deleted_when_the_recipient_left_is_gone(client,
 def test_backfill_links_each_old_notification_to_its_own_request(client, db):
     """같은 사람·같은 클래스의 반복 요청 — 시각으로 각자의 요청에 이어져 상태가 섞이지 않는다."""
 
-    start = timezone.now()
+    start = clock.now()
     _at(start)
     owner, co, _, class_id = _three_instructors(client)
     first = _request(client, owner, class_id)
@@ -140,7 +140,7 @@ def test_backfill_reads_and_writes_in_a_fixed_number_of_queries(client, db):
     """알림 수에 비례하지 않는다 — 옛 알림 읽기 하나, 후보 요청 읽기 하나, 연결 `bulk_update` 하나(#1459 ②),
     답한 요청의 읽음 보정 조건부 `UPDATE` 하나(#1471 ⑤). 답한 알림이 둘이어도 보정은 질의 하나다."""
 
-    start = timezone.now()
+    start = clock.now()
     _at(start)
     owner, co, _, class_id = _three_instructors(client)
     first = _request(client, owner, class_id)
@@ -174,7 +174,7 @@ def test_backfill_does_not_link_when_the_times_do_not_pick_one_request(client, d
     둘 중 하나는 지금 대기 중인 요청의 알림이다 — 둘 다 「끝났습니다」로 단정하지 않고 모른다고 말한다(#1459 ①).
     읽음도 옮기지 않는다."""
 
-    _at(timezone.now())
+    _at(clock.now())
     owner, co, _, class_id = _three_instructors(client)
     first = _request(client, owner, class_id)
     assert cancel_ownership_transfer(client, owner["access"], class_id, first["id"]).status_code == 204
@@ -243,7 +243,7 @@ def test_backfill_keeps_a_read_that_lands_between_its_read_and_its_write(client,
     owner, co, _, class_id = _three_instructors(client)
     transfer = _request(client, owner, class_id)
     _strip_transfer_ids()
-    read_at = timezone.now()
+    read_at = clock.now()
 
     assert link_legacy_request_notifications(_UserReadsRightAfterTheBackfillReads(read_at), OwnershipTransfer) == 1
 
@@ -260,7 +260,7 @@ def test_backfill_keeps_the_users_own_read_time_on_an_answered_request(client, d
     _strip_transfer_ids()
     assert decline_ownership_transfer(client, co["access"], class_id, transfer["id"]).status_code == 204
     Notification.objects.filter(notification_type=REQUESTED).update(read_at=None)
-    read_at = timezone.now() + timedelta(minutes=5)
+    read_at = clock.now() + timedelta(minutes=5)
 
     assert link_legacy_request_notifications(_UserReadsRightAfterTheBackfillReads(read_at), OwnershipTransfer) == 1
 

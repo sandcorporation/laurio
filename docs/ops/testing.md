@@ -12,6 +12,16 @@
 
 시간은 시임이 아니라 주입 가능한 의존성이다(티켓 02, ADR-0003).
 
+**시험은 지금을 시험 시계에서만 얻는다**(#1550). `from tests import clock` 의 `clock.now()`·`clock.today()`
+가 앱이 보는 지금이고, 시각을 정해야 하는 시험은 fixture `clock`(`backend/conftest.py`)을 받아
+`clock.set(T0)`·`clock.advance(days=6)` 로 옮긴다 — fixture 가 `django.utils.timezone.now` 를 멈춰 앱의
+`Clock.now()`(ClockOverride 가 없을 때)·`timezone.now()`·`auto_now` 가 함께 따라온다(`tests/clock.py`).
+`ClockOverride` 만 채우면 `timezone.now()` 를 부르는 앱 코드는 실제 시각에 남는다 — #1549 의 날짜 폭탄이
+그 틈이었다. 시험 경로(`tests/` 안·`test_*.py`·`conftest.py`)의 `datetime.now`·`utcnow`·`today`,
+`date.today`, `timezone.now`, 인자 없는 `timezone.localdate()`·`localtime()`, `time.time` 직접 호출은
+`scripts/check_test_clock.py` 가 커밋 훅과 PR 검사(static)에서 막는다. 실제 시각이어야 하는 것(TLS
+인증서 유효기간, 벽시계로 세는 운영 지표 기록기)만 그 줄 끝에 `# noqa: TID251 - <까닭>`.
+
 **시험은 앱 폴더에 산다**(#1087). 세 자리다:
 
 | 자리 | 무엇 | 주소(`ROOT_URLCONF`) |

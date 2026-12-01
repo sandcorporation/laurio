@@ -13,7 +13,7 @@ from datetime import timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.utils import timezone
+from tests import clock
 
 from accounts.models import SponsorProfile
 from contests.models import Category, Contest
@@ -38,7 +38,7 @@ def _publish(sponsor, category, deliverable_types, *, title, prize, days):
         title=title,
         category=category,
         prize=prize,
-        deadline_at=timezone.now() + timedelta(days=days),
+        deadline_at=clock.now() + timedelta(days=days),
         status=Contest.Status.PUBLISHED,
     )
     contest.deliverable_types.set(deliverable_types)
@@ -125,7 +125,7 @@ def test_filter_and_sort_stay_correct_past_the_old_200_item_ceiling(
     # 연결이 한 줄씩 들어가 시험 하나가 CPU 1초 한도에 닿았다. 이 시험이 보는 것은
     # 목록 API 의 필터·정렬·쪽 나누기라 저장 시그널(검색 색인)은 관계가 없다 —
     # 검색어 없는 목록은 DB 에서 읽는다.
-    now = timezone.now()
+    now = clock.now()
     created = Contest.objects.bulk_create(
         [
             Contest(
@@ -185,7 +185,7 @@ def test_ties_do_not_duplicate_or_drop_items_across_page_boundaries(
     나온다. 고유 키로 타이브레이커를 두어야 한다.
     """
 
-    same_deadline = timezone.now() + timedelta(days=7)
+    same_deadline = clock.now() + timedelta(days=7)
     ids = set()
     for i in range(45):
         contest = Contest.objects.create(
@@ -250,7 +250,7 @@ def test_draft_contests_are_still_invisible_through_the_new_filters(
         title="초안",
         category=games,
         prize=1_000_000,
-        deadline_at=timezone.now() + timedelta(days=5),
+        deadline_at=clock.now() + timedelta(days=5),
         status=Contest.Status.DRAFT,
     )
     draft.deliverable_types.set([web])
@@ -268,7 +268,7 @@ def _finished(sponsor, category, deliverable_types, *, title, prize, days_ago, s
     전이 스캔이 채우지만, 여기서는 status 를 직접 심으므로 그 시각도 손으로 채운다
     (COMPLETED 판정은 status 만 보므로 없어도 되지만, 실제 데이터 모양에 가깝게 둔다)."""
 
-    deadline_at = timezone.now() - timedelta(days=days_ago)
+    deadline_at = clock.now() - timedelta(days=days_ago)
     contest = Contest.objects.create(
         sponsor=sponsor,
         title=title,

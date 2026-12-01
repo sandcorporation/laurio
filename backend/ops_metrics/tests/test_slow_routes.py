@@ -29,6 +29,7 @@ from ops_metrics.slow_routes import (
     judge,
 )
 from ops_metrics.store import memory_store
+from tests import clock
 
 #: 2026-11-19 08:00 UTC(서울 17:00).
 T0 = int(datetime(2026, 11, 19, 8, 0, tzinfo=dt_timezone.utc).timestamp())
@@ -259,7 +260,7 @@ def test_sample_command_sends_a_tagged_warning_without_touching_the_db(db, monke
 
 
 def test_print_command_only_reads(db, reported):
-    now = int(datetime.now(dt_timezone.utc).timestamp())
+    now = int(clock.now().timestamp())
     for day in range(1, 4):
         _row(now - day * 86400, 0.04, 5)
     _row(now, 2.2, 3)

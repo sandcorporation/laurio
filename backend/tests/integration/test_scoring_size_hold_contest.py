@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Contest
 from notifications.models import Notification, NotificationType
@@ -33,7 +33,7 @@ EXPIRY_URL = "/api/internal/scans/scoring-size-hold-expiry"
 
 
 def _held_submission(client, category, landing_type, monkeypatch):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -110,7 +110,7 @@ def test_paid_held_submission_can_be_appealed_before_judging_ends(client, catego
 
 @pytest.mark.django_db
 def test_unscored_submission_that_is_not_held_still_cannot_be_appealed(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

@@ -18,7 +18,7 @@ from io import StringIO
 
 import pytest
 from django.core.management import CommandError, call_command
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, ContestSubmission, DeliverableType
 from ledger.models import AppendOnlyError
@@ -79,7 +79,7 @@ def _real_scored_submission(client) -> int:
     landing_type, _ = DeliverableType.objects.get_or_create(
         name="웹 서비스", defaults={"minimum_prize": 500_000}
     )
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

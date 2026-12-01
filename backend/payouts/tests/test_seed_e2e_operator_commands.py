@@ -31,7 +31,7 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import override_settings
-from django.utils import timezone
+from tests import clock
 
 from accounts.models import DeveloperProfile, SocialAccount, SponsorProfile
 from appeals.models import Appeal
@@ -133,7 +133,7 @@ def _make_unrelated_pending_appeal(uid: str) -> Appeal:
         title=f"이 명령과 무관한 공모전 {uid}",
         category=category,
         prize=1_000_000,
-        deadline_at=timezone.now(),
+        deadline_at=clock.now(),
         status=Contest.Status.CLOSED,
     )
     contest.deliverable_types.add(deliverable_type)
@@ -195,7 +195,7 @@ def _make_unrelated_published_contest_with_submission(uid: str) -> tuple[Contest
         # 기준으로 스캔)가 재발했을 때 이 Contest도 걸린다는 것을 증명할 수
         # 있다 — 마감이 미래면 두 구현이 우연히 같은 결과(안 건드림)를 내서
         # 이 테스트가 아무것도 증명하지 못한다.
-        deadline_at=timezone.now() - timedelta(days=1),
+        deadline_at=clock.now() - timedelta(days=1),
         status=Contest.Status.PUBLISHED,
     )
     contest.deliverable_types.add(deliverable_type)
@@ -276,13 +276,13 @@ def _make_own_prefix_contest_with_award(uid: str, *, run_id: str, age=timedelta(
         title=f"{TITLE_PREFIX}[{run_id}] stale-{uid}",
         category=category,
         prize=1_000_000,
-        deadline_at=timezone.now() - age,
+        deadline_at=clock.now() - age,
         status=Contest.Status.AWARDED,
     )
     contest.deliverable_types.add(deliverable_type)
     # created_at은 auto_now_add라 Model.save() 경로에서만 자동으로 찍힌다 —
     # QuerySet.update()로 우회해 "오래됐다"를 흉내낸다.
-    Contest.objects.filter(pk=contest.pk).update(created_at=timezone.now() - age)
+    Contest.objects.filter(pk=contest.pk).update(created_at=clock.now() - age)
 
     submission = ContestSubmission.objects.create(
         user=developer.user,
@@ -290,7 +290,7 @@ def _make_own_prefix_contest_with_award(uid: str, *, run_id: str, age=timedelta(
         contest=contest,
         developer=developer,
     )
-    Award.objects.create(contest=contest, submission=submission, awarded_at=timezone.now())
+    Award.objects.create(contest=contest, submission=submission, awarded_at=clock.now())
 
     contest.refresh_from_db()
     return contest

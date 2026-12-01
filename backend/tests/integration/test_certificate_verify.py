@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, time, timedelta
 
 from django.utils import timezone
+from tests import clock
 
 from certificates.models import Certificate
 from core.clock import Clock
@@ -96,7 +97,7 @@ def test_reissued_certificate_says_so_without_pointing_at_the_new_one(client, wo
 
 def test_hidden_certificate_shows_the_number_only(client, world, blank_renderer):
     [issued] = _issue(client, world, [_item(world, 0)]).json()
-    Certificate.objects.filter(id=issued["id"]).update(recipient_hidden_at=timezone.now())
+    Certificate.objects.filter(id=issued["id"]).update(recipient_hidden_at=clock.now())
 
     body = _verify(client, _token(issued["id"])).json()
 
@@ -114,7 +115,7 @@ def test_unknown_token_is_404(client, db):
 def test_dates_follow_frozen_clock_across_midnight(client, world, blank_renderer):
     """얼린 시계가 실제 날짜와 다른 날(이틀 뒤 KST 00:22)이어도 발급·취소 날짜는 얼린 시계를 따른다(#1248)."""
     after_midnight = timezone.make_aware(
-        datetime.combine(timezone.localdate() + timedelta(days=2), time(0, 22))
+        datetime.combine(clock.today() + timedelta(days=2), time(0, 22))
     )
     _freeze(after_midnight)
     [issued] = _issue(client, world, [_item(world, 0)]).json()
@@ -123,4 +124,4 @@ def test_dates_follow_frozen_clock_across_midnight(client, world, blank_renderer
     body = _verify(client, _token(issued["id"])).json()
 
     assert body["cancelled_on"] == after_midnight.date().isoformat()
-    assert body["cancelled_on"] != timezone.localdate().isoformat()
+    assert body["cancelled_on"] != clock.today().isoformat()

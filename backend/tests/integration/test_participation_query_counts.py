@@ -17,7 +17,7 @@ from django.core.management import call_command
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
-from django.utils import timezone
+from tests import clock
 
 from accounts.models import DeveloperProfile, SponsorProfile
 from appeals.models import Appeal
@@ -54,7 +54,7 @@ def _developer(user) -> DeveloperProfile:
 
 
 def _contest(sponsor: SponsorProfile, category: Category, *, deadline_in: timedelta, is_free: bool = False) -> Contest:
-    now = timezone.now()
+    now = clock.now()
     return Contest.objects.create(
         sponsor=sponsor,
         title=f"쿼리 수 {uuid4().hex[:8]}",
@@ -80,7 +80,7 @@ def _score(submission: ContestSubmission) -> Score:
 
 
 def _award(contest: Contest, submission: ContestSubmission) -> Award:
-    return Award.objects.create(contest=contest, submission=submission, awarded_at=timezone.now())
+    return Award.objects.create(contest=contest, submission=submission, awarded_at=clock.now())
 
 
 def _more_rows(sponsor, category, developer, other) -> None:
@@ -118,7 +118,7 @@ def world(db):
     _score(won)
     award = _award(won_contest, won)
     Handover.objects.create(
-        award=award, status=Handover.Status.PENDING_ACCEPTANCE, release_deadline_at=timezone.now() + timedelta(days=3)
+        award=award, status=Handover.Status.PENDING_ACCEPTANCE, release_deadline_at=clock.now() + timedelta(days=3)
     )
     lost_contest = _contest(sponsor, category, deadline_in=-timedelta(days=1))
     _score(_submit(lost_contest, me))

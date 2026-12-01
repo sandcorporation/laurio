@@ -13,7 +13,7 @@ from datetime import timedelta
 
 import pytest
 from django.conf import settings
-from django.utils import timezone
+from tests import clock
 
 from core import db_connection_scan
 from core.db_connection_scan import ConnectionUsage, DbConnectionUsageHigh
@@ -99,7 +99,7 @@ def test_it_sends_again_once_the_interval_has_passed(client, monkeypatch):
 
     interval = timedelta(seconds=settings.DB_CONNECTION_ALERT_INTERVAL_SECONDS)
     DbConnectionAlertState.objects.filter(pk=1).update(
-        last_alerted_at=timezone.now() - interval - timedelta(seconds=1)
+        last_alerted_at=clock.now() - interval - timedelta(seconds=1)
     )
 
     second = client.post(SCAN_URL, **_internal_headers())

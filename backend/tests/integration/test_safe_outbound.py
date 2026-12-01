@@ -211,7 +211,7 @@ def _key():
 
 def _cert(subject_name, issuer_name, public_key, signing_key, *, ca: bool, san: list[str] | None = None):
     # Python 3.13 이후의 기본 검증(VERIFY_X509_STRICT)은 키 식별자·용도가 없는 인증서를 받지 않는다.
-    now = datetime.datetime.now(datetime.UTC)
+    now = datetime.datetime.now(datetime.UTC)  # noqa: TID251 - TLS 가 인증서 유효기간을 실제 시각으로 잰다
     builder = (
         x509.CertificateBuilder()
         .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, subject_name)]))

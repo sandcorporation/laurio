@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from appeals.models import Appeal
 from storage.adapters.fake import FakeStorageAdapter
@@ -47,7 +47,7 @@ def _assert_no_leak(body: bytes, hidden_ids: tuple[int, ...] = ()) -> None:
 def world(client, db):
     category = Category.objects.create(name="게임")
     landing_type = DeliverableType.objects.create(name="웹 서비스", minimum_prize=500_000)
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -219,7 +219,7 @@ def test_paid_contest_rejects_hidden_required_on_create(client, db):
             "category_id": category.id,
             "deliverable_type_ids": [landing_type.id],
             "prize": 900_000,
-            "deadline_at": (timezone.now() + timedelta(days=1)).isoformat(),
+            "deadline_at": (clock.now() + timedelta(days=1)).isoformat(),
             "requirements": [{"text": "숨은 필수", "grade": "required", "hidden": True}],
         },
         content_type="application/json",

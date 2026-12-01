@@ -27,7 +27,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.utils import timezone
+from tests import clock
 
 from accounts.models import DeveloperProfile, SponsorProfile
 from contests.curation import HOME_IMMINENT_DEADLINE_DAYS, HomeCurationBucket
@@ -120,7 +120,7 @@ def test_submission_count_in_list_matches_actual_submissions(
         category,
         deliverable_type,
         status=Contest.Status.PUBLISHED,
-        deadline_at=timezone.now() + timedelta(days=10),
+        deadline_at=clock.now() + timedelta(days=10),
         title="목록 참가작 수 테스트",
     )
     _plant_submissions(contest, 3, prefix="list")
@@ -142,7 +142,7 @@ def test_submission_count_in_detail_matches_actual_submissions(
         category,
         deliverable_type,
         status=Contest.Status.PUBLISHED,
-        deadline_at=timezone.now() + timedelta(days=10),
+        deadline_at=clock.now() + timedelta(days=10),
     )
     _plant_submissions(contest, 2, prefix="detail")
 
@@ -166,7 +166,7 @@ def test_zero_submissions_returns_zero_not_omitted(
         category,
         deliverable_type,
         status=Contest.Status.PUBLISHED,
-        deadline_at=timezone.now() + timedelta(days=10),
+        deadline_at=clock.now() + timedelta(days=10),
     )
 
     response = client.get(f"{CONTESTS_URL}/{contest.id}")
@@ -183,9 +183,9 @@ def test_home_curation_shows_submission_count_for_every_bucket(
 ):
     """네 묶음 모두에서 수가 나온다 — 고정 나열이 아니라 묶음 자체를 순회한다."""
 
-    far_future = timezone.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 20)
-    near_future = timezone.now() + timedelta(days=1)
-    near_past = timezone.now() - timedelta(days=1)
+    far_future = clock.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 20)
+    near_future = clock.now() + timedelta(days=1)
+    near_past = clock.now() - timedelta(days=1)
 
     plan = {
         HomeCurationBucket.ONGOING: (Contest.Status.PUBLISHED, far_future, None, 1),
@@ -193,13 +193,13 @@ def test_home_curation_shows_submission_count_for_every_bucket(
         HomeCurationBucket.IN_JUDGING: (
             Contest.Status.CLOSED,
             near_past,
-            timezone.now() + timedelta(days=6),
+            clock.now() + timedelta(days=6),
             3,
         ),
         HomeCurationBucket.COMPLETED: (
             Contest.Status.AWARDED,
             near_past,
-            timezone.now() - timedelta(hours=1),
+            clock.now() - timedelta(hours=1),
             4,
         ),
     }
@@ -247,7 +247,7 @@ def test_list_query_count_does_not_grow_with_more_contests(
                 category,
                 deliverable_type,
                 status=Contest.Status.PUBLISHED,
-                deadline_at=timezone.now() + timedelta(days=10 + i),
+                deadline_at=clock.now() + timedelta(days=10 + i),
                 title=f"{prefix}-{i}",
             )
             _plant_submissions(contest, i % 3, prefix=f"{prefix}{i}")
@@ -283,7 +283,7 @@ def test_individual_submission_still_404_before_deadline_despite_open_aggregate(
         category,
         deliverable_type,
         status=Contest.Status.PUBLISHED,
-        deadline_at=timezone.now() + timedelta(days=10),
+        deadline_at=clock.now() + timedelta(days=10),
     )
     developer = _make_developer("aggregate-vs-individual")
     submission = ContestSubmission.objects.create(
@@ -314,7 +314,7 @@ def test_draft_contest_never_appears_even_with_submissions(
         category,
         deliverable_type,
         status=Contest.Status.DRAFT,
-        deadline_at=timezone.now() + timedelta(days=10),
+        deadline_at=clock.now() + timedelta(days=10),
     )
     _plant_submissions(contest, 2, prefix="draft")
 

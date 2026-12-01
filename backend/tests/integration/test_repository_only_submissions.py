@@ -33,7 +33,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, DeliverableType
 from scoring.models import Score, ScoringAttempt
@@ -142,7 +142,7 @@ def test_submission_with_neither_source_nor_repository_is_still_rejected(
 def test_repository_only_submission_scores_zero_when_repository_is_private(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -191,7 +191,7 @@ def test_repository_only_submission_scores_zero_when_repository_is_unreachable(
     설계됐다, `repositories.adapters.GitHubRepositoryNotFoundError`의 docstring).
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -224,7 +224,7 @@ def test_repository_only_submission_does_not_settle_to_zero_while_github_is_down
     `is_public`이 계속 null인 동안은 0%로 굳지 않고 다음 스캔이 다시 시도한다.
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -274,7 +274,7 @@ def test_repository_only_submission_scores_normally_once_repository_becomes_publ
 
     from django.test import override_settings
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

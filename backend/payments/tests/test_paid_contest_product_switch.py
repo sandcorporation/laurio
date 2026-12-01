@@ -22,6 +22,7 @@ import pytest
 from django.conf import settings
 from django.test import override_settings
 from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, DeliverableType
 
@@ -84,7 +85,7 @@ def published_contest(db, category, landing_type):
         title="이미 열려 있는 공모전",
         category=category,
         prize=1_000_000,
-        deadline_at=timezone.now() + timezone.timedelta(days=30),
+        deadline_at=clock.now() + timezone.timedelta(days=30),
         status=Contest.Status.PUBLISHED,
         required_minimum_prize=landing_type.minimum_prize,
     )

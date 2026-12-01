@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from scoring import services
 from storage.adapters.fake import FakeStorageAdapter
@@ -26,7 +26,7 @@ from tests.integration.test_scoring_source_hold import _MustNotBeCalled, _tiny_b
 
 
 def _open_contest(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

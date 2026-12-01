@@ -32,6 +32,7 @@ from tests.classroom_scenarios import (
     user_id,
     zip_bytes,
 )
+from tests import clock
 
 pytestmark = pytest.mark.usefixtures("reset_rate_limits")
 
@@ -345,7 +346,6 @@ def test_a_leftover_staged_setting_still_scores_with_one_call(client, db, monkey
     남아 있어도 오류 없이 무시되고 한 번 호출로 돈다(기계 판정·출처 없음). 그 행은 이제 API 로 만들 수 없어 ORM 으로 둔다."""
 
     from django.contrib.auth import get_user_model
-    from django.utils import timezone
 
     from policies.models import RuntimeSetting
 
@@ -353,7 +353,7 @@ def test_a_leftover_staged_setting_still_scores_with_one_call(client, db, monkey
     RuntimeSetting.objects.create(
         key="CLASSROOM_SCORING_PIPELINE",
         stored="staged",
-        updated_at=timezone.now(),
+        updated_at=clock.now(),
         updated_by=get_user_model().objects.create_user(username="old-operator", password="pw-unused-1310"),
     )
     sent: list[dict] = []

@@ -14,7 +14,7 @@ import pytest
 from django.conf import settings
 from django.core.management import call_command
 from django.test import Client
-from django.utils import timezone
+from tests import clock
 
 from awards.models import Award
 from contests.models import Category, Contest, DeliverableType
@@ -179,7 +179,7 @@ def _award(client, host: dict, contest_id: int, submission_id: int):
 
 @pytest.mark.django_db
 def test_free_contest_closes_and_scores_like_a_paid_one(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-award-close", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -195,7 +195,7 @@ def test_free_contest_closes_and_scores_like_a_paid_one(client, category, landin
 
 @pytest.mark.django_db
 def test_awarding_a_free_contest_creates_award_without_handover(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-award-1", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -221,7 +221,7 @@ def test_awarded_free_contest_developer_next_action_is_awarded_not_a_payout_stat
     않는다(#417). Score 유무와 무관해야 하므로 채점을 먼저 끝낸다
     (`next_action_for`는 Award 확인보다 Score 확인이 먼저다)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-award-next-action", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -248,7 +248,7 @@ def test_awarded_free_contest_developer_next_action_is_awarded_not_a_payout_stat
 
 @pytest.mark.django_db
 def test_award_result_notification_still_sent_for_free_contest(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-award-notify", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -271,7 +271,7 @@ def test_award_result_notification_still_sent_for_free_contest(client, category,
 def test_host_can_read_the_awarded_submissions_source_but_not_the_losers(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-award-source", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -304,7 +304,7 @@ def test_host_can_read_the_awarded_submissions_source_but_not_the_losers(
 
 @pytest.mark.django_db
 def test_appeal_is_rejected_for_a_free_contest(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-award-appeal", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -326,7 +326,7 @@ def test_appeal_is_rejected_for_a_free_contest(client, category, landing_type):
 
 @pytest.mark.django_db
 def test_payout_request_is_rejected_for_a_free_contest_award(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-award-payout", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -346,7 +346,7 @@ def test_payout_request_is_rejected_for_a_free_contest_award(client, category, l
 
 @pytest.mark.django_db
 def test_handover_accept_is_rejected_for_a_free_contest_award(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-award-handover", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -373,7 +373,7 @@ def test_handover_accept_is_rejected_for_a_free_contest_award(client, category, 
 def test_paid_judging_extension_is_rejected_for_a_free_contest_even_with_paid_switch_on(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-award-extend", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -396,7 +396,7 @@ def test_paid_judging_extension_is_rejected_for_a_free_contest_even_with_paid_sw
 def test_free_contest_without_an_award_ends_with_no_award_and_no_distribution(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-award-none", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -454,7 +454,7 @@ def test_sponsor_next_action_is_complete_right_after_awarding_a_free_contest(
     """유료 공모전이라면 Award 직후 「인수 확인」이 뜬다 — 무료 공모전은
     Handover 자체가 없으므로 선정되는 순간 「완료」다(#417)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-award-sponsor-action", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -473,7 +473,7 @@ def test_sponsor_next_action_is_complete_right_after_awarding_a_free_contest(
 def test_sponsor_next_action_is_complete_not_awaiting_distribution_when_free_contest_ends_unawarded(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-award-sponsor-none", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -509,7 +509,7 @@ def test_paid_contest_award_still_creates_handover(client, category, landing_typ
     )
     assert verify_resp.status_code == 200
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     contest = client.post(
         CONTESTS_URL,
         data={

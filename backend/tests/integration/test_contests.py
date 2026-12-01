@@ -9,6 +9,7 @@ DeliverableType의 최소 제안 상금은 합산되어 Prize 미달 시 배지�
 import pytest
 
 from contests.models import Category, Contest, DeliverableType
+from tests import clock
 
 
 def _login(client, uid="sponsor-1", email="sponsor@example.com"):
@@ -333,11 +334,10 @@ def test_contest_detail_has_own_submission_reflects_the_viewer(client, category,
 
     from datetime import timedelta
 
-    from django.utils import timezone
 
     from tests.integration.test_source_readings import _publish_contest, _submit, _verified_user
 
-    deadline_at = timezone.now() + timedelta(hours=1)
+    deadline_at = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

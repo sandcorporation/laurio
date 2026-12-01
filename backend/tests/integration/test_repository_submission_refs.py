@@ -20,7 +20,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from classroom.models import ClassroomScore
 from contests.models import Category, DeliverableType
@@ -156,7 +156,7 @@ def landing_type(db):
 
 
 def _contest_with_repository(client, category, landing_type, *, repo_url: str):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -264,7 +264,7 @@ def test_contest_missing_branch_is_flagged_and_scores_zero_with_the_reason(
 
 @pytest.mark.django_db
 def test_contest_rejects_other_github_paths_naming_the_three_shapes(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

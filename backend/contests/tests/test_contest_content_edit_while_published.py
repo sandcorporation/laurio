@@ -21,7 +21,7 @@ import pytest
 from django.conf import settings
 from django.core.management import call_command
 from django.test import Client
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, ContestChange, DeliverableType, Requirement
 from notifications.models import Notification, NotificationType
@@ -103,7 +103,7 @@ def _create_paid_draft(client, access: str, *, category, deliverable_type, prize
             "deliverable_type_ids": [deliverable_type.id],
             "description": "원래 설명",
             "prize": prize,
-            "deadline_at": (timezone.now() + timedelta(days=30)).isoformat(),
+            "deadline_at": (clock.now() + timedelta(days=30)).isoformat(),
         },
         content_type="application/json",
         **_auth_header(access),
@@ -144,7 +144,7 @@ def _free_published_contest_with_submitter(
             "category_id": category.id,
             "deliverable_type_ids": [deliverable_type.id],
             "description": "원래 설명",
-            "deadline_at": (timezone.now() + timedelta(days=30)).isoformat(),
+            "deadline_at": (clock.now() + timedelta(days=30)).isoformat(),
             "requirements": [{"text": "로그인 기능이 있다", "grade": "required"}],
         },
         content_type="application/json",
@@ -232,7 +232,7 @@ def test_deadline_cannot_move_to_the_past(client, category, landing_type):
     created = _create_paid_draft(client, pair["access"], category=category, deliverable_type=landing_type)
     _force_published(created["id"])
 
-    past = (timezone.now() - timedelta(hours=1)).isoformat()
+    past = (clock.now() - timedelta(hours=1)).isoformat()
     response = client.patch(
         f"{CONTESTS_URL}/{created['id']}",
         data={"deadline_at": past},
@@ -248,7 +248,7 @@ def test_deadline_can_move_to_a_later_time(client, category, landing_type):
     created = _create_paid_draft(client, pair["access"], category=category, deliverable_type=landing_type)
     _force_published(created["id"])
 
-    later = (timezone.now() + timedelta(days=60)).isoformat()
+    later = (clock.now() + timedelta(days=60)).isoformat()
     response = client.patch(
         f"{CONTESTS_URL}/{created['id']}",
         data={"deadline_at": later},

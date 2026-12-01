@@ -8,7 +8,7 @@ award·test_appeals·test_my_contests·test_handover)가 본다.
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Contest
 from policies.scope import current_policy
@@ -45,7 +45,7 @@ def _window_cases(sponsor, category, deliverable_type, *, now):
 
 @pytest.mark.django_db
 def test_judging_window_predicate_matches_its_queryset_at_the_boundary(sponsor, category, deliverable_type):
-    now = timezone.now()
+    now = clock.now()
     cases = _window_cases(sponsor, category, deliverable_type, now=now)
     assert_predicate_matches_q(
         cases, lambda c: c.judging_window_open(now), Contest.objects.judging_window_open(now)
@@ -57,7 +57,7 @@ def test_judging_window_predicate_matches_its_queryset_at_the_boundary(sponsor, 
 
 @pytest.mark.django_db
 def test_appeal_window_predicate_matches_its_queryset_at_the_boundary(sponsor, category, deliverable_type):
-    now = timezone.now()
+    now = clock.now()
     cases = _window_cases(sponsor, category, deliverable_type, now=now)
     assert_predicate_matches_q(
         cases, lambda c: c.appeal_window_open(now), Contest.objects.appeal_window_open(now)
@@ -70,7 +70,7 @@ def test_appeal_window_predicate_matches_its_queryset_at_the_boundary(sponsor, c
 @pytest.mark.django_db
 def test_distribution_due_predicate_matches_its_queryset_at_the_boundary(sponsor, category, deliverable_type):
     policy = current_policy()
-    as_of = timezone.now()
+    as_of = clock.now()
     due_at = as_of - timedelta(days=policy.distribution_wait_days)
     deadline = due_at - timedelta(days=policy.judging_period_days)
     cases = [

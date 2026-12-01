@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 from django.test import override_settings
-from django.utils import timezone
+from tests import clock
 
 from core.models import ClockOverride
 from tests.mcp_output_schema import assert_matches_output_schema
@@ -291,7 +291,7 @@ def test_unknown_or_expired_access_token_is_rejected(client, db):
     assert bogus.status_code == 401
     assert 'error="invalid_token"' in bogus["WWW-Authenticate"]
 
-    _set_clock(timezone.now() + timedelta(hours=1, seconds=1))
+    _set_clock(clock.now() + timedelta(hours=1, seconds=1))
     assert _call_list_my_classes(client, access).status_code == 401
 
 
@@ -429,10 +429,10 @@ def test_a_connection_unused_for_ninety_days_expires(client, db):
     connected = _connect(client, instructor["access"])
     scan_url = "/api/internal/scans/classroom-connected-app-expiry"
 
-    _set_clock(timezone.now() + timedelta(days=89))
+    _set_clock(clock.now() + timedelta(days=89))
     assert client.post(scan_url, **internal_headers()).json()["count"] == 0
 
-    _set_clock(timezone.now() + timedelta(days=91))
+    _set_clock(clock.now() + timedelta(days=91))
     assert client.post(scan_url, **internal_headers()).json()["count"] == 1
     assert client.get(APPS_URL, **auth_header(instructor["access"])).json() == []
     refreshed = _token(
@@ -464,7 +464,7 @@ def test_withdrawing_cuts_the_connection(client, db):
 def test_calls_over_the_per_minute_limit_wait_for_the_next_minute(client, db):
     instructor = login(client, uid="mcp-rate")
     access = _connect(client, instructor["access"])["access_token"]
-    start = timezone.now().replace(second=5, microsecond=0) + timedelta(minutes=1)
+    start = clock.now().replace(second=5, microsecond=0) + timedelta(minutes=1)
     _set_clock(start)
 
     for _ in range(3):

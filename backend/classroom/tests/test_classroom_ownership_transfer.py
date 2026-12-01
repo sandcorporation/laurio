@@ -12,7 +12,7 @@ from datetime import timedelta
 
 import pytest
 from django.test import Client
-from django.utils import timezone
+from tests import clock
 
 from classroom.instructor_scope import OWNER_ONLY_MESSAGE
 from core.models import ClockOverride
@@ -288,7 +288,7 @@ def test_a_cancelled_request_cannot_be_accepted(client, db):
 
 
 def test_a_request_expires_after_seven_days(client, db):
-    start = timezone.now()
+    start = clock.now()
     _set_clock(start)
     owner, co, class_id = _owner_with_co(client)
     transfer = _request(client, owner, class_id)

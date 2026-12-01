@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.utils import timezone
+from tests import clock
 
 from scoring.models import Score, ScoreCorrection
 
@@ -31,5 +31,5 @@ def correct(
         reasoning=[{"requirement_id": 0, "is_met": True, "reasoning": "정정 판정"}] if done else [],
         reason=reason,
         operator=operator,
-        finished_at=timezone.now() if status != ScoreCorrection.Status.IN_PROGRESS else None,
+        finished_at=clock.now() if status != ScoreCorrection.Status.IN_PROGRESS else None,
     )

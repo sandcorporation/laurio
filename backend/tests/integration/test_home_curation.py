@@ -16,7 +16,7 @@ from datetime import timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.utils import timezone
+from tests import clock
 
 from accounts.models import SponsorProfile
 from contests.curation import HOME_IMMINENT_DEADLINE_DAYS, HomeCurationBucket, home_bucket_for
@@ -89,7 +89,7 @@ def test_published_far_from_deadline_is_ongoing(client, sponsor, category, deliv
     contest = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.PUBLISHED,
-        deadline_at=timezone.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 5),
+        deadline_at=clock.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 5),
     )
 
     buckets = _buckets(client)
@@ -105,7 +105,7 @@ def test_ongoing_bucket_carries_sponsor_display_name(client, sponsor, category, 
     contest = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.PUBLISHED,
-        deadline_at=timezone.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 5),
+        deadline_at=clock.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 5),
     )
 
     buckets = _buckets(client)
@@ -123,7 +123,7 @@ def test_published_near_deadline_is_imminent_not_ongoing(
     contest = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.PUBLISHED,
-        deadline_at=timezone.now() + timedelta(days=1),
+        deadline_at=clock.now() + timedelta(days=1),
     )
 
     buckets = _buckets(client)
@@ -139,8 +139,8 @@ def test_closed_is_in_judging(client, sponsor, category, deliverable_type):
     contest = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.CLOSED,
-        deadline_at=timezone.now() - timedelta(days=1),
-        judging_ends_at=timezone.now() + timedelta(days=6),
+        deadline_at=clock.now() - timedelta(days=1),
+        judging_ends_at=clock.now() + timedelta(days=6),
     )
 
     buckets = _buckets(client)
@@ -153,8 +153,8 @@ def test_awarded_is_completed(client, sponsor, category, deliverable_type):
     contest = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.AWARDED,
-        deadline_at=timezone.now() - timedelta(days=10),
-        judging_ends_at=timezone.now() - timedelta(days=3),
+        deadline_at=clock.now() - timedelta(days=10),
+        judging_ends_at=clock.now() - timedelta(days=3),
     )
 
     buckets = _buckets(client)
@@ -167,8 +167,8 @@ def test_judging_ended_is_completed(client, sponsor, category, deliverable_type)
     contest = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.JUDGING_ENDED,
-        deadline_at=timezone.now() - timedelta(days=10),
-        judging_ends_at=timezone.now() - timedelta(days=1),
+        deadline_at=clock.now() - timedelta(days=10),
+        judging_ends_at=clock.now() - timedelta(days=1),
     )
 
     buckets = _buckets(client)
@@ -183,7 +183,7 @@ def test_draft_appears_in_no_bucket(client, sponsor, category, deliverable_type)
     contest = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.DRAFT,
-        deadline_at=timezone.now() + timedelta(days=5),
+        deadline_at=clock.now() + timedelta(days=5),
     )
 
     buckets = _buckets(client)
@@ -213,8 +213,8 @@ def test_every_public_status_lands_in_exactly_one_bucket(
     실패하지 않는다(#94 코드리뷰 4/5 대응 중 실제로 확인된 회귀).
     """
 
-    far_future = timezone.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 20)
-    near_past = timezone.now() - timedelta(days=1)
+    far_future = clock.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 20)
+    near_past = clock.now() - timedelta(days=1)
 
     contest_id_by_status = {}
     for status in Contest.Status:
@@ -225,7 +225,7 @@ def test_every_public_status_lands_in_exactly_one_bucket(
             Contest.Status.AWARDED,
             Contest.Status.JUDGING_ENDED,
         ):
-            judging_ends_at = timezone.now() + timedelta(days=6)
+            judging_ends_at = clock.now() + timedelta(days=6)
 
         contest = _make_contest(
             sponsor, category, deliverable_type,
@@ -267,7 +267,7 @@ def test_bucket_caps_at_the_home_limit(client, sponsor, category, deliverable_ty
         _make_contest(
             sponsor, category, deliverable_type,
             status=Contest.Status.PUBLISHED,
-            deadline_at=timezone.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 10, minutes=i),
+            deadline_at=clock.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 10, minutes=i),
             title=f"진행중 {i}",
         )
 
@@ -294,7 +294,7 @@ def test_overdue_published_lands_in_in_judging_not_imminent(
     overdue = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.PUBLISHED,
-        deadline_at=timezone.now() - timedelta(days=2),
+        deadline_at=clock.now() - timedelta(days=2),
         title="스캔을 놓친 마감 지난 공모전",
     )
 
@@ -315,13 +315,13 @@ def test_imminent_bucket_is_not_crowded_out_by_overdue_published(
     overdue = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.PUBLISHED,
-        deadline_at=timezone.now() - timedelta(days=10),
+        deadline_at=clock.now() - timedelta(days=10),
         title="아주 오래 전에 마감된 채로 남은 공모전",
     )
     real_imminent = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.PUBLISHED,
-        deadline_at=timezone.now() + timedelta(days=1),
+        deadline_at=clock.now() + timedelta(days=1),
         title="진짜 D-1",
     )
 
@@ -340,13 +340,13 @@ def test_ongoing_bucket_orders_soonest_deadline_first(
     far = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.PUBLISHED,
-        deadline_at=timezone.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 20),
+        deadline_at=clock.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 20),
         title="가장 늦게 마감",
     )
     soon = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.PUBLISHED,
-        deadline_at=timezone.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 5),
+        deadline_at=clock.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 5),
         title="가장 빨리 마감",
     )
 
@@ -366,15 +366,15 @@ def test_in_judging_bucket_orders_most_recently_closed_first(
     long_ago = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.CLOSED,
-        deadline_at=timezone.now() - timedelta(days=30),
-        judging_ends_at=timezone.now() + timedelta(days=1),
+        deadline_at=clock.now() - timedelta(days=30),
+        judging_ends_at=clock.now() + timedelta(days=1),
         title="오래 전에 마감",
     )
     just_now = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.CLOSED,
-        deadline_at=timezone.now() - timedelta(hours=1),
-        judging_ends_at=timezone.now() + timedelta(days=6),
+        deadline_at=clock.now() - timedelta(hours=1),
+        judging_ends_at=clock.now() + timedelta(days=6),
         title="방금 마감",
     )
 
@@ -393,15 +393,15 @@ def test_completed_bucket_orders_most_recently_completed_first(
     long_ago = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.JUDGING_ENDED,
-        deadline_at=timezone.now() - timedelta(days=60),
-        judging_ends_at=timezone.now() - timedelta(days=53),
+        deadline_at=clock.now() - timedelta(days=60),
+        judging_ends_at=clock.now() - timedelta(days=53),
         title="몇 달 전에 완료",
     )
     recent = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.AWARDED,
-        deadline_at=timezone.now() - timedelta(days=8),
-        judging_ends_at=timezone.now() - timedelta(days=1),
+        deadline_at=clock.now() - timedelta(days=8),
+        judging_ends_at=clock.now() - timedelta(days=1),
         title="어제 선정 완료",
     )
 
@@ -430,7 +430,7 @@ def test_home_bucket_for_agrees_with_the_query_for_every_status_and_boundary(
 
     from contests.curation import home_bucket_for
 
-    now = timezone.now()
+    now = clock.now()
     ClockOverride.objects.update_or_create(pk=1, defaults={"overridden_at": now})
     threshold = timedelta(days=HOME_IMMINENT_DEADLINE_DAYS)
 
@@ -482,7 +482,7 @@ def test_bucket_mismatch_is_logged_not_silently_dropped(
     contest = _make_contest(
         sponsor, category, deliverable_type,
         status=Contest.Status.PUBLISHED,
-        deadline_at=timezone.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 10),
+        deadline_at=clock.now() + timedelta(days=HOME_IMMINENT_DEADLINE_DAYS + 10),
         title="일부러 갈라지게 만든 공모전",
     )
 
@@ -564,7 +564,6 @@ def test_demo_seed_leaves_nothing_for_the_money_scans(db):
     """
 
     from django.core.management import call_command
-    from django.utils import timezone
 
     from distributions.services import distribution_due_contests
     from policies.models import PlatformPolicy
@@ -572,7 +571,7 @@ def test_demo_seed_leaves_nothing_for_the_money_scans(db):
     call_command("seed_demo_contests", verbosity=0)
 
     policy = PlatformPolicy.objects.order_by("-id").first() or PlatformPolicy()
-    due = list(distribution_due_contests(timezone.now(), policy))
+    due = list(distribution_due_contests(clock.now(), policy))
 
     assert due == [], f"배분 스캔이 데모 Contest 를 집는다: {[c.title for c in due]}"
 
@@ -808,7 +807,7 @@ def test_each_bucket_query_matches_home_bucket_for_at_every_boundary(
     from contests.curation import home_bucket_queryset
     from tests.predicate_pairs import assert_predicate_matches_q
 
-    now = timezone.now()
+    now = clock.now()
     threshold = timedelta(days=HOME_IMMINENT_DEADLINE_DAYS)
     cases = []
     for label, deadline_at in [

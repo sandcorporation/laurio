@@ -8,12 +8,13 @@ presigned 업로드는 **비공개 버킷**으로 가야 한다 — FakeStorageA
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import Client
+from tests import clock
 
 RECIPIENTS_URL = "/api/operator/notifications/operator-notices/recipients"
 SEND_URL = "/api/operator/notifications/operator-notices"
@@ -168,7 +169,7 @@ def test_download_url_is_short_lived(client, db):
     object_key = _request_upload_url(operator).json()["object_key"]
     sent = _send(operator, recipient_id=recipient_id, image_object_key=object_key).json()
 
-    before = datetime.now(timezone.utc)
+    before = clock.now()
     response = client.post(
         f"/api/notifications/{sent['notification_id']}/image-download",
         **_auth_header(session["access"]),

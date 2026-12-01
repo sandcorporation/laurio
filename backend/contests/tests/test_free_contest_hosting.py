@@ -15,7 +15,7 @@ import pytest
 from django.core.management import call_command
 from django.test import Client
 from django.test.utils import override_settings
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, DeliverableType
 
@@ -80,7 +80,7 @@ def landing_type(db):
 
 
 def _free_brief(category, deliverable_type, *, title="무료 공모전", deadline_at=None):
-    deadline_at = deadline_at or (timezone.now() + timedelta(days=7))
+    deadline_at = deadline_at or (clock.now() + timedelta(days=7))
     return {
         "title": title,
         "category_id": category.id,
@@ -277,7 +277,7 @@ def test_paid_contest_is_not_flagged_free(client, category, landing_type):
             "category_id": category.id,
             "deliverable_type_ids": [landing_type.id],
             "prize": 1_000_000,
-            "deadline_at": (timezone.now() + timedelta(days=7)).isoformat(),
+            "deadline_at": (clock.now() + timedelta(days=7)).isoformat(),
             "requirements": [{"text": "할 일을 추가·완료할 수 있다", "grade": "required"}],
         },
         content_type="application/json",
@@ -431,7 +431,7 @@ def test_cannot_publish_a_paid_draft_through_the_free_endpoint(client, category,
             "category_id": category.id,
             "deliverable_type_ids": [landing_type.id],
             "prize": 1_000_000,
-            "deadline_at": (timezone.now() + timedelta(days=7)).isoformat(),
+            "deadline_at": (clock.now() + timedelta(days=7)).isoformat(),
             "requirements": [{"text": "할 일을 추가·완료할 수 있다", "grade": "required"}],
         },
         content_type="application/json",

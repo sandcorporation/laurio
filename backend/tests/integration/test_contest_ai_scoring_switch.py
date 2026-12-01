@@ -27,6 +27,7 @@ from tests.integration.test_scoring import (  # noqa: F401 - fixture 들을 이 
     category,
     landing_type,
 )
+from tests import clock
 
 # 정정 채점(#1180)도 벤더를 부르는 공모전 채점이라 같은 스위치를 따른다.
 CONTEST_SCANS = ("submission-scoring", "score-correction", "submission-quality-review")
@@ -53,9 +54,8 @@ def _closed_submission(client, category, landing_type):
 
 
 def timezone_now():
-    from django.utils import timezone
 
-    return timezone.now()
+    return clock.now()
 
 
 def _run_everything(client) -> None:

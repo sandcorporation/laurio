@@ -10,7 +10,7 @@ from datetime import timedelta
 
 import pytest
 from django.conf import settings
-from django.utils import timezone
+from tests import clock
 
 from core.models import ClockOverride, ScheduledStateDemo
 
@@ -41,7 +41,7 @@ def test_tick_rejects_wrong_token(client):
 
 @pytest.mark.django_db
 def test_tick_transitions_due_row_and_leaves_future_row_alone(client):
-    now = timezone.now()
+    now = clock.now()
     _freeze(now)
 
     due = ScheduledStateDemo.objects.create(due_at=now - timedelta(minutes=1))
@@ -70,7 +70,7 @@ def test_tick_transitions_due_row_and_leaves_future_row_alone(client):
 
 @pytest.mark.django_db
 def test_firing_tick_twice_runs_the_same_transition_only_once(client):
-    now = timezone.now()
+    now = clock.now()
     _freeze(now)
     due = ScheduledStateDemo.objects.create(due_at=now - timedelta(minutes=1))
 
@@ -91,7 +91,7 @@ def test_firing_tick_twice_runs_the_same_transition_only_once(client):
 def test_clock_can_be_fixed_and_advanced_by_tests(client):
     """테스트가 시각을 고정하고 임의로 전진시킬 수 있어야 한다는 AC를 직접 증명한다."""
 
-    base = timezone.now().replace(microsecond=0)
+    base = clock.now().replace(microsecond=0)
     _freeze(base)
     due_soon = ScheduledStateDemo.objects.create(due_at=base + timedelta(minutes=30))
 
@@ -118,7 +118,7 @@ def test_tick_transition_refreshes_auto_now_field_using_injected_clock(client):
     않으려면 claim_transition 자체가 auto_now 필드를 주입된 시각으로 채워야 한다.
     """
 
-    base = timezone.now().replace(microsecond=0)
+    base = clock.now().replace(microsecond=0)
     _freeze(base)
     due = ScheduledStateDemo.objects.create(due_at=base - timedelta(minutes=1))
     original_updated_at = due.updated_at
@@ -136,7 +136,7 @@ def test_tick_transition_refreshes_auto_now_field_using_injected_clock(client):
 
 @pytest.mark.django_db
 def test_scan_endpoint_runs_one_registered_scan_and_rejects_unknown_names(client):
-    now = timezone.now()
+    now = clock.now()
     _freeze(now)
     due = ScheduledStateDemo.objects.create(due_at=now - timedelta(minutes=1))
 
@@ -162,7 +162,7 @@ def test_one_poisoned_row_does_not_block_the_rest_of_the_scan(client):
 
     from core import transitions
 
-    now = timezone.now()
+    now = clock.now()
     _freeze(now)
     poison = ScheduledStateDemo.objects.create(due_at=now - timedelta(minutes=2))
     healthy = ScheduledStateDemo.objects.create(due_at=now - timedelta(minutes=1))
@@ -190,7 +190,7 @@ def test_batch_cap_leaves_the_remainder_for_the_next_run(client, monkeypatch):
 
     from core import scans
 
-    now = timezone.now()
+    now = clock.now()
     _freeze(now)
     for minutes in (3, 2, 1):
         ScheduledStateDemo.objects.create(due_at=now - timedelta(minutes=minutes))

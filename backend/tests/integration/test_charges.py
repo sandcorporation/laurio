@@ -16,7 +16,7 @@ import pytest
 from django.db import connections
 from django.db import transaction as db_transaction
 from django.test import Client
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, DeliverableType, JudgingExtensionPayment
 from payments.adapters import FakePGAdapter
@@ -78,7 +78,7 @@ class ExtensionCharge:
 
     @staticmethod
     def setup(client, category, landing_type):
-        deadline = timezone.now() + timedelta(hours=1)
+        deadline = clock.now() + timedelta(hours=1)
         sponsor, contest = ext._publish_contest(
             client, category=category, deliverable_type=landing_type, deadline_at=deadline
         )

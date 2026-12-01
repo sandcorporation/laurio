@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.cache import caches
-from django.utils import timezone
+from tests import clock
 
 from contests.mcp import TOOLS as CONTEST_TOOLS
 from contests.models import Contest, ContestArchiveEvent, ContestConnectedAppWrite
@@ -194,7 +194,7 @@ def _brief(category, landing_type, **overrides) -> dict:
         "category_id": category.id,
         "deliverable_type_ids": [landing_type.id],
         "description": "도구로 만든 무료 공모전",
-        "deadline_at": (timezone.now() + timedelta(days=7)).isoformat(),
+        "deadline_at": (clock.now() + timedelta(days=7)).isoformat(),
         "requirements": [{"text": "할 일을 추가할 수 있다", "grade": "required"}],
         **overrides,
     }
@@ -320,7 +320,7 @@ def test_paid_contests_and_prizes_are_refused(client, category, landing_type):
             "category_id": category.id,
             "deliverable_type_ids": [landing_type.id],
             "prize": 1_000_000,
-            "deadline_at": (timezone.now() + timedelta(days=7)).isoformat(),
+            "deadline_at": (clock.now() + timedelta(days=7)).isoformat(),
             "requirements": [{"text": "할 일을 추가·완료할 수 있다", "grade": "required"}],
         },
         content_type="application/json",
