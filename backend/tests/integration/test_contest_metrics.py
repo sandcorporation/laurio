@@ -18,7 +18,7 @@ import uuid
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, DeliverableType
 from storage.adapters.fake import FakeStorageAdapter
@@ -140,7 +140,7 @@ def test_metrics_are_visible_before_the_deadline(client, category, landing_type)
 
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
-        deadline_at=timezone.now() + timedelta(days=3),
+        deadline_at=clock.now() + timedelta(days=3),
     )
 
     response = _metrics(client, sponsor["access"], contest["id"])
@@ -179,7 +179,7 @@ def test_daily_participation_matches_actual_submissions_seeded_and_counted_toget
     """심고 세는 것을 같은 테스트에서 대비시킨다 — 참가작 수가 실제 Submission
     수와 일치한다."""
 
-    deadline = timezone.now() + timedelta(days=10)
+    deadline = clock.now() + timedelta(days=10)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         deadline_at=deadline,
@@ -198,8 +198,8 @@ def test_daily_participation_matches_actual_submissions_seeded_and_counted_toget
     # 실제로 심어진 날짜를 흩뿌린다 — a·b는 D-2, c는 D-1. `created_at`은
     # auto_now_add라 API로는 지정할 수 없으므로 심고 난 뒤 시각만 옮긴다(시나리오
     # 재현이지 시임 우회가 아니다 — 관찰은 여전히 HTTP 응답으로 한다).
-    two_days_ago = timezone.now() - timedelta(days=2)
-    one_day_ago = timezone.now() - timedelta(days=1)
+    two_days_ago = clock.now() - timedelta(days=2)
+    one_day_ago = clock.now() - timedelta(days=1)
     Submission.objects.filter(id__in=[sub_a["id"], sub_b["id"]]).update(created_at=two_days_ago)
     Submission.objects.filter(id=sub_c["id"]).update(created_at=one_day_ago)
 
@@ -224,7 +224,7 @@ def test_daily_participation_is_ordered_by_date_regardless_of_creation_order(
 ):
     """언제 순서로 제출됐든, 응답은 날짜순으로 정렬돼 나온다."""
 
-    deadline = timezone.now() + timedelta(days=10)
+    deadline = clock.now() + timedelta(days=10)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         deadline_at=deadline,
@@ -235,7 +235,7 @@ def test_daily_participation_is_ordered_by_date_regardless_of_creation_order(
     dev = _verified_user(client, "dev-metrics-order", "ci-metrics-order")
     sub = _submit(client, dev, contest["id"], requirement_id=requirement_id)
 
-    long_ago = timezone.now() - timedelta(days=5)
+    long_ago = clock.now() - timedelta(days=5)
     Submission.objects.filter(id=sub["id"]).update(created_at=long_ago)
 
     response = _metrics(client, sponsor["access"], contest["id"])
@@ -256,7 +256,7 @@ def test_requirement_fulfillment_matches_actual_responses_seeded_and_counted_tog
     """일부만 충족한 Submission 을 심어 숫자가 갈리는 것을 본다 — 필수와 선택이
     구별된다."""
 
-    deadline = timezone.now() + timedelta(days=10)
+    deadline = clock.now() + timedelta(days=10)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         deadline_at=deadline,
@@ -314,7 +314,7 @@ def test_a_requirement_nobody_met_is_reported_as_zero(client, category, landing_
     """아무도 충족하지 못한 Requirement 도 0 으로 정확히 나온다 — 화면이 그것을
     눈에 띄게 만드는 재료다."""
 
-    deadline = timezone.now() + timedelta(days=10)
+    deadline = clock.now() + timedelta(days=10)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         deadline_at=deadline,
@@ -356,7 +356,7 @@ def test_a_contest_with_no_requirements_reports_an_empty_fulfillment_list(
 
 @pytest.mark.django_db
 def test_completion_distribution_matches_actual_submissions(client, category, landing_type):
-    deadline = timezone.now() + timedelta(days=10)
+    deadline = clock.now() + timedelta(days=10)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         deadline_at=deadline,
@@ -424,7 +424,7 @@ def test_metrics_response_never_mentions_score_or_developer_identity(
     **있는지가 아니라 없는지**를 단언한다 — 응답 본문 전체(직렬화된 JSON
     텍스트)에 그 문자열이 조금도 없어야 한다."""
 
-    deadline = timezone.now() + timedelta(days=10)
+    deadline = clock.now() + timedelta(days=10)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         deadline_at=deadline,
@@ -541,7 +541,7 @@ def test_moving_the_clock_a_day_forward_counts_again(client, category, landing_t
     sponsor, contest = _publish_contest(client, category=category, deliverable_type=landing_type)
     dev = _verified_user(client, "dev-view-clock", "ci-view-clock")
 
-    day_one = timezone.now()
+    day_one = clock.now()
     ClockOverride.objects.update_or_create(pk=1, defaults={"overridden_at": day_one})
     _record_view(client, contest["id"], access=dev["access"])
 
@@ -635,7 +635,7 @@ def test_conversion_rate_matches_submission_count_over_view_count(
 ):
     """전환율이 참가작 수와 조회수에서 일관되게 나온다."""
 
-    deadline = timezone.now() + timedelta(days=10)
+    deadline = clock.now() + timedelta(days=10)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         deadline_at=deadline,

@@ -16,7 +16,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from core.models import ClockOverride
 from notifications.models import NotificationType
@@ -131,7 +131,7 @@ def test_cancelling_tells_no_one(client, db):
 
 
 def test_expiry_tells_no_one(client, db):
-    start = timezone.now()
+    start = clock.now()
     ClockOverride.objects.update_or_create(pk=1, defaults={"overridden_at": start})
     owner, co, _, class_id = _three_instructors(client)
     _request(client, owner, class_id)
@@ -200,7 +200,7 @@ def test_the_request_notification_names_how_the_request_ended(client, db, ending
 
 
 def test_an_expired_request_notification_says_expired(client, db):
-    start = timezone.now()
+    start = clock.now()
     ClockOverride.objects.update_or_create(pk=1, defaults={"overridden_at": start})
     owner, co, other, class_id = _three_instructors(client)
     _request(client, owner, class_id)

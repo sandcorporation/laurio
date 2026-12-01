@@ -19,7 +19,7 @@ from datetime import timedelta
 import pytest
 from django.contrib.auth import get_user_model
 from django.test import Client
-from django.utils import timezone
+from tests import clock
 
 from accounts.models import DeveloperProfile, SponsorProfile
 from classroom.models import Problem
@@ -95,7 +95,7 @@ def _create_free_contest(client, access: str, category, deliverable_type, **over
         "category_id": category.id,
         "deliverable_type_ids": [deliverable_type.id],
         "description": "정상 설명",
-        "deadline_at": (timezone.now() + timedelta(days=7)).isoformat(),
+        "deadline_at": (clock.now() + timedelta(days=7)).isoformat(),
         "requirements": [],
     }
     payload.update(overrides)

@@ -9,7 +9,7 @@ from datetime import timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.utils import timezone
+from tests import clock
 
 from accounts.models import SponsorProfile
 from contests.models import Category, Contest
@@ -30,7 +30,7 @@ def _publish(sponsor, category, deliverable_types, *, title, description="", pri
         description=description,
         category=category,
         prize=prize,
-        deadline_at=timezone.now() + timedelta(days=days),
+        deadline_at=clock.now() + timedelta(days=days),
         status=Contest.Status.PUBLISHED,
     )
     contest.deliverable_types.set(deliverable_types)
@@ -134,7 +134,7 @@ def test_draft_contest_never_appears_in_search(client, sponsor, games, web):
         title="초안 검색어",
         category=games,
         prize=1_000_000,
-        deadline_at=timezone.now() + timedelta(days=5),
+        deadline_at=clock.now() + timedelta(days=5),
         status=Contest.Status.DRAFT,
     )
     draft.deliverable_types.set([web])

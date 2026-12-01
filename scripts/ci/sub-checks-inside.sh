@@ -44,7 +44,7 @@ deploy_check() {
 }
 
 # 어느 묶음을 돌릴지 — 인자 없이는 전부(로컬·한 번에 도는 길). GitHub Actions 는 matrix 로 나눠 부른다(#932):
-#   static          Django 검사·배포 구성 검사·마이그레이션 호환·생성물 최신성·문서/언어/고정 대기 검사(파이썬 스크립트)
+#   static          Django 검사·배포 구성 검사·마이그레이션 호환·생성물 최신성·문서/언어/고정 대기/시험 시각 검사(파이썬 스크립트)
 #   pytest [I/N]    백엔드 pytest — I/N 이면 시험 파일을 기록된 시간으로 고르게 N 개로 나눈 I번째(1부터) 조각(pytest_shards.py).
 #                   CODEMIT_PYTEST_FILES 가 있으면 그 파일들만 나눈다(PR 선택 실행, #1088 — pytest_plan.py)
 #   web             단위 시험(packages·세 앱)과 세 앱 타입 검사
@@ -97,6 +97,8 @@ if want static; then
   step "백엔드 오류 문구 언어" python3 scripts/check_backend_error_language.py
   step "시험의 고정 대기 금지" python3 scripts/check_test_waits.py
   step "고정 대기 검사기 자체" python3 scripts/test_check_test_waits.py
+  step "시험의 현재 시각 직접 호출 금지" python3 scripts/check_test_clock.py
+  step "현재 시각 검사기 자체" python3 scripts/test_check_test_clock.py
   step "dev-server 메모리 여유 검사" python3 scripts/test_dev_server.py
   step "dev-env 오프셋 지정" python3 scripts/test_dev_env.py
   step "e2e 고아 걷기" python3 scripts/test_e2e_reap.py

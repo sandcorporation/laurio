@@ -126,10 +126,13 @@ def test_first_off_that_was_never_on_is_not_a_target(su, capture, sent):
     assert sent == []
 
 
-def test_confirm_silences_until_next_change(su, capture, sent):
+def test_confirm_silences_until_next_change(su, capture, sent, clock):
     _set(su, capture, SCORING, "on", T0)
     assert _view(su, SCORING)["needs_confirm"] is True
 
+    # 확인은 T0+1일에 한다 — 앱이 확인 시각을 `Clock.now()` 로 적으므로 시험 시계가 그 시각을 정한다.
+    # 실제 now 로 두면 오늘이 T0+6일을 넘은 뒤 다음 변경보다 나중이 돼 시험이 깨졌다(#1549).
+    clock.set(T0 + timedelta(days=1))
     response = _post(su, f"/{SCORING}/confirm")
     assert response.status_code == 200 and response.json()["changed"] is True
     view = _view(su, SCORING)
@@ -138,9 +141,7 @@ def test_confirm_silences_until_next_change(su, capture, sent):
     assert view["changed_at"].startswith("2026-11-19")
     ack = RuntimeSettingChange.objects.get(action="ack")
     assert (ack.key, ack.before, ack.after) == (SCORING, "on", "on")
-    # 확인 시각을 시험의 시계로 옮긴다 — 실제 now 로 두면 오늘이 T0+6일을 넘은 뒤 다음 변경보다 나중이 돼 시험이 깨진다.
-    ack.changed_at = T0 + timedelta(days=1)
-    ack.save(update_fields=["changed_at"])
+    assert ack.changed_at == T0 + timedelta(days=1)
 
     assert check_daily(now=T0 + timedelta(days=5)) == []
     assert sent == []

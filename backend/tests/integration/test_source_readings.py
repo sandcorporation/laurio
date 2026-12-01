@@ -29,7 +29,7 @@ from datetime import timedelta
 import pytest
 from django.conf import settings
 from django.core.management import call_command
-from django.utils import timezone
+from tests import clock
 
 from appeals.models import SourceReading
 from contests.models import Category, Contest, DeliverableType
@@ -130,7 +130,7 @@ def _publish_contest(
         **_auth_header(sponsor["access"]),
     )
     assert profile_resp.status_code == 200, profile_resp.content
-    deadline_at = deadline_at or (timezone.now() + timedelta(hours=1))
+    deadline_at = deadline_at or (clock.now() + timedelta(hours=1))
 
     response = client.post(
         CONTESTS_URL,
@@ -234,7 +234,7 @@ def _appeal_ready_full(client, category, landing_type) -> tuple[int, int, dict]:
     """(appeal_id, submission_id, dev)를 돌려준다 — 채점까지 끝난 Submission 에
     이의를 하나 걸어둔다. `dev`는 본인 조회 표면(#61) 테스트에 쓴다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline,
         requirements=[{"text": "로그인 기능이 있다", "grade": "required"}],

@@ -10,6 +10,7 @@ from datetime import timedelta
 
 import pytest
 from django.utils import timezone
+from tests import clock
 from pypdf import PdfReader
 
 from contests.models import Category, DeliverableType
@@ -37,7 +38,7 @@ def landing_type(db):
 
 @pytest.fixture
 def published(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )

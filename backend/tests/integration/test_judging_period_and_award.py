@@ -24,7 +24,7 @@ from unittest.mock import patch
 
 import pytest
 from django.conf import settings
-from django.utils import timezone
+from tests import clock
 
 from awards.models import Award
 from contests.models import Category, Contest, DeliverableType, JudgingExtensionPayment
@@ -109,7 +109,7 @@ def _publish_contest(
         **_auth_header(sponsor["access"]),
     )
     assert profile_resp.status_code == 200, profile_resp.content
-    deadline_at = deadline_at or (timezone.now() + timedelta(days=7))
+    deadline_at = deadline_at or (clock.now() + timedelta(days=7))
 
     response = client.post(
         CONTESTS_URL,
@@ -230,7 +230,7 @@ def landing_type(db):
 def test_judging_period_starts_at_close_and_scanned_by_scheduled_transition(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -289,7 +289,7 @@ def test_judging_period_length_follows_policy_change_not_a_hardcoded_default(
 
     PlatformPolicy.objects.update_or_create(pk=1, defaults={"judging_period_days": 3})
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -315,7 +315,7 @@ def test_judging_ends_at_is_derived_from_each_contests_own_deadline(client, cate
     JUDGING_ENDED까지 같은 as_of로 순차 처리한다, core.scans.run_all)이 먼저 닫힌 Contest의 심사기간까지 함께 끝내버려 CLOSED
     상태로 비교할 수 없게 된다."""
 
-    early_deadline = timezone.now() + timedelta(hours=1)
+    early_deadline = clock.now() + timedelta(hours=1)
     late_deadline = early_deadline + timedelta(hours=2)
 
     _sponsor_a, contest_a = _publish_contest(
@@ -358,7 +358,7 @@ def test_judging_period_ends_exactly_at_judging_ends_at_boundary(client, categor
     """스케줄러는 judging_ends_at <= as_of일 때 전이한다 — 경계 순간(now ==
     judging_ends_at)도 이미 끝난 것으로 본다(#13 리뷰 지적 7)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -373,7 +373,7 @@ def test_judging_period_ends_exactly_at_judging_ends_at_boundary(client, categor
 
 @pytest.mark.django_db
 def test_firing_tick_twice_ends_judging_period_only_once(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -400,7 +400,7 @@ def test_awarded_contest_is_never_moved_to_judging_ended_by_the_tick(
     """CLOSED -> JUDGING_ENDED 규칙의 from_state는 CLOSED뿐이다 — Award로 이미
     AWARDED가 된 Contest는 이 규칙에 애초에 걸리지 않는다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -437,7 +437,7 @@ def test_awarded_contest_is_never_moved_to_judging_ended_by_the_tick(
 def test_sponsor_can_compare_submissions_along_requirement_checklist(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -519,7 +519,7 @@ def test_compare_submissions_includes_a_playable_download_url_for_video_and_scre
     화면 안에서 열 수 있는 presigned URL을 함께 낸다. 데모 URL은 이미 외부
     URL이라 서명이 필요 없다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -558,7 +558,7 @@ def test_compare_submissions_includes_a_playable_download_url_for_video_and_scre
 
 @pytest.mark.django_db
 def test_non_sponsor_cannot_compare_submissions(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -573,7 +573,7 @@ def test_non_sponsor_cannot_compare_submissions(client, category, landing_type):
 
 @pytest.mark.django_db
 def test_anonymous_cannot_compare_submissions(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -588,7 +588,7 @@ def test_anonymous_cannot_compare_submissions(client, category, landing_type):
 
 @pytest.mark.django_db
 def test_sponsor_can_award_exactly_one_submission(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -626,7 +626,7 @@ def test_sponsor_can_award_exactly_one_submission(client, category, landing_type
 
 @pytest.mark.django_db
 def test_non_sponsor_cannot_award(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -659,7 +659,7 @@ def test_non_sponsor_cannot_award(client, category, landing_type):
 def test_award_before_contest_closes_is_refused(client, category, landing_type):
     """아직 마감 전(PUBLISHED)이면 심사기간 자체가 없다."""
 
-    deadline = timezone.now() + timedelta(days=1)
+    deadline = clock.now() + timedelta(days=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -678,7 +678,7 @@ def test_award_before_contest_closes_is_refused(client, category, landing_type):
 
 @pytest.mark.django_db
 def test_award_with_submission_from_another_contest_is_rejected(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -713,7 +713,7 @@ def test_award_is_refused_after_judging_period_ends_even_before_the_tick_runs(
     """스캔 주기만큼 틱이 아직 CLOSED -> JUDGING_ENDED를 못 옮긴 경우에도, 시각으로
     한 번 더 막는다 — Contest.status만 보고 판단하면 이 창이 뚫린다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -742,7 +742,7 @@ def test_award_is_refused_exactly_at_judging_ends_at_boundary(client, category, 
     `judging_ends_at <= as_of`에서 전이하는 것과 같은 경계(#13 리뷰 지적 7).
     `>`였다면 이 순간에는 통과해버려 스케줄러의 판단과 어긋난다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -765,7 +765,7 @@ def test_award_is_refused_exactly_at_judging_ends_at_boundary(client, category, 
 
 @pytest.mark.django_db
 def test_award_is_refused_after_the_tick_has_ended_judging_period(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -805,7 +805,7 @@ def test_extension_updates_only_the_transition_time_column(client, category, lan
     judging_ends_at을 지난 시각에 틱을 쏴도 CLOSED에 그대로 머문다는 것으로
     "예약이 실제로 미뤄졌다"를 행동으로 증명한다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -853,7 +853,7 @@ def test_extension_days_is_snapshotted_at_initiate_not_re_read_at_confirm(
 
     from policies.models import PlatformPolicy
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -888,7 +888,7 @@ def test_extension_confirm_persists_journal_entry_and_updates_auto_now(
     실제로 갱신된다. 그리고 결제가 실제로 원장에 분개로 남는다(대사 가능성,
     #13 리뷰 지적 1)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -914,7 +914,7 @@ def test_extension_confirm_persists_journal_entry_and_updates_auto_now(
 
 @pytest.mark.django_db
 def test_two_or_more_extensions_permanently_disable_refund(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -947,7 +947,7 @@ def test_two_or_more_extensions_permanently_disable_refund(client, category, lan
 
 @pytest.mark.django_db
 def test_non_sponsor_cannot_extend_judging_period(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -967,7 +967,7 @@ def test_non_sponsor_cannot_extend_judging_period(client, category, landing_type
 
 @pytest.mark.django_db
 def test_extension_before_contest_closes_is_rejected(client, category, landing_type):
-    deadline = timezone.now() + timedelta(days=1)
+    deadline = clock.now() + timedelta(days=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -990,7 +990,7 @@ def test_extension_after_judging_period_already_ended_is_rejected(
     막는다 — Award의 시각 방어선(test_award_is_refused_after_judging_period_ends_
     even_before_the_tick_runs)과 같은 원칙이다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -1016,7 +1016,7 @@ def test_extension_is_rejected_exactly_at_judging_ends_at_boundary(client, categ
     (test_award_is_refused_exactly_at_judging_ends_at_boundary)과 같은 `>=`
     (#13 리뷰 지적 7)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -1035,7 +1035,7 @@ def test_extension_is_rejected_exactly_at_judging_ends_at_boundary(client, categ
 
 @pytest.mark.django_db
 def test_extension_after_award_is_rejected(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -1067,7 +1067,7 @@ def test_failed_extension_payment_does_not_touch_the_contest(client, category, l
     횟수·refund_disabled 어느 것도 건드리지 않는다 — 돈이 안 들어왔는데 심사기간만
     늘어나는 사고를 막는다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -1102,7 +1102,7 @@ def test_initiate_persists_intent_before_any_pg_call_so_it_is_recoverable(
     영영 못 받아도) 이 행이 대사 대상으로 남아 있다 — "돈이 플랫폼 관점에서
     통째로 사라지는" 사고를 막는 최소 조건이다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -1130,7 +1130,7 @@ def test_double_clicking_extend_before_confirming_reuses_the_same_pending_paymen
     이 응답 레벨에서는 첫 번째 결제를 그대로 재사용해서 보인다(payments.api.
     initiate_payment의 existing 재사용 분기와 같은 형태)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -1159,7 +1159,7 @@ def test_confirming_the_same_extension_payment_twice_does_not_double_charge(
     보장을 그대로 관찰할 수 있다(코드베이스 전체가 "틱을 두 번 쏴도 한 번만
     통과한다"를 검증하는 방식과 동일)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -1206,7 +1206,7 @@ def test_extension_confirm_forwards_payment_key_to_adapter(client, category, lan
     것을 막는다.
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -1240,7 +1240,7 @@ def test_extension_confirm_forwards_payment_key_to_adapter(client, category, lan
 
 @pytest.mark.django_db
 def test_extension_confirm_for_someone_elses_order_id_is_rejected(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -1264,7 +1264,7 @@ def test_extension_confirm_for_someone_elses_order_id_is_rejected(client, catego
 def test_awarded_and_judging_ended_contests_stay_publicly_visible(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )

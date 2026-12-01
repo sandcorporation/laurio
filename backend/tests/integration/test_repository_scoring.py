@@ -25,7 +25,7 @@ from decimal import Decimal
 import pytest
 from django.conf import settings
 from django.test import override_settings
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, DeliverableType
 from repositories.models import RepositorySnapshot
@@ -129,7 +129,7 @@ def _repository_url(owner: str) -> str:
 
 @pytest.mark.django_db
 def test_visibility_scan_marks_a_public_repository_public(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -162,7 +162,7 @@ def test_visibility_scan_marks_a_public_repository_public(client, category, land
 
 @pytest.mark.django_db
 def test_visibility_scan_marks_a_private_repository_private(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -202,7 +202,7 @@ def test_public_repository_is_cloned_and_its_content_scores_the_submission(
     """저장소 clone 내용만이 근거를 담고 있으면, 그 근거로 충족 판정이 나야 한다 —
     저장소가 실제로 채점 입력에 들어갔다는 직접 증거다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -256,7 +256,7 @@ def test_public_repository_is_cloned_and_its_content_scores_the_submission(
 def test_private_repository_is_never_cloned_and_scoring_relies_on_source_alone(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -306,7 +306,7 @@ def test_repository_snapshot_is_kept_even_when_source_selection_picks_no_file_fr
     선택된다 — 이 테스트는 여전히 차단되는 잠금 파일로 같은 경로를 만든다.)
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -386,7 +386,7 @@ def test_repository_clone_failure_is_excluded_without_marking_the_submission_per
     """clone 실패(네트워크 순단 등, "cloneerror" 시나리오)는 그 저장소 자산만 빼고
     나머지(소스)로 채점을 진행한다 — permanent로 표시되지 않는다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -450,7 +450,7 @@ def test_repository_asset_is_still_checked_after_contest_closes(client, category
     (Score가 아직 없는 한) 스캔이 여전히 그 자산을 본다는 것을 고정한다.
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -492,7 +492,7 @@ def test_visibility_check_transient_failure_leaves_is_public_null_not_false(
     확인됐다"로 오분류하면 안 된다 — null로 남아야 다음 스캔이 다시 본다.
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -540,7 +540,7 @@ def test_scoring_is_deferred_while_repository_visibility_is_still_unresolved(
     뒤에야 진행되는지를 고정한다(#193 코드리뷰 지적).
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -591,7 +591,7 @@ def test_scoring_proceeds_after_the_grace_period_even_if_visibility_never_resolv
     소스만으로 채점을 진행해야 한다(#193 코드리뷰 지적).
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

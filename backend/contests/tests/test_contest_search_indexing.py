@@ -19,7 +19,7 @@ from datetime import timedelta
 import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.utils import timezone
+from tests import clock
 
 from accounts.models import SponsorProfile
 from contests import search as search_module
@@ -49,7 +49,7 @@ def _contest(sponsor, category, deliverable_types, *, status=Contest.Status.PUBL
         description=fields.pop("description", "설명"),
         category=category,
         prize=fields.pop("prize", 1_000_000),
-        deadline_at=timezone.now() + timedelta(days=days),
+        deadline_at=clock.now() + timedelta(days=days),
         status=status,
         **fields,
     )
@@ -144,7 +144,7 @@ def _make_reindex_overdue():
     from contests.models import ContestSearchReindexState
 
     ContestSearchReindexState.objects.update_or_create(
-        pk=1, defaults={"last_reindexed_at": timezone.now() - timedelta(days=2)}
+        pk=1, defaults={"last_reindexed_at": clock.now() - timedelta(days=2)}
     )
 
 

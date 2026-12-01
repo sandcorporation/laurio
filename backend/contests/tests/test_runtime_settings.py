@@ -13,7 +13,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import Client
-from django.utils import timezone
+from tests import clock
 
 from contests.requirement_chat import OpenAIRequirementChatAdapter
 from core.llm_scoring import OpenAIScoringAdapter, get_adapter
@@ -278,7 +278,7 @@ def test_the_classroom_pipeline_setting_is_gone_and_a_leftover_row_is_ignored(su
     RuntimeSetting.objects.create(
         key="CLASSROOM_SCORING_PIPELINE",
         stored="staged",
-        updated_at=timezone.now(),
+        updated_at=clock.now(),
         updated_by=get_user_model().objects.get(username="rs_super"),
     )
 

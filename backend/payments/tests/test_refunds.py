@@ -19,7 +19,7 @@ from datetime import timedelta
 import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, DeliverableType
 from core.models import ClockOverride
@@ -163,7 +163,7 @@ def _publish_contest(
         **_auth_header(sponsor["access"]),
     )
     assert profile_resp.status_code == 200, profile_resp.content
-    deadline_at = deadline_at or (timezone.now() + timedelta(days=7))
+    deadline_at = deadline_at or (clock.now() + timedelta(days=7))
 
     response = client.post(
         CONTESTS_URL,
@@ -290,7 +290,7 @@ def test_run_refunds_rejects_wrong_token(client):
 def test_zero_submissions_after_close_gets_fully_refunded_and_ledger_balances_to_zero(
     client, category, landing_type
 ):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline, prize=1_000_000
     )
@@ -335,7 +335,7 @@ def test_zero_submissions_after_close_gets_fully_refunded_and_ledger_balances_to
 
 @pytest.mark.django_db
 def test_firing_refund_scan_twice_refunds_only_once(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -396,7 +396,7 @@ def test_concurrent_refund_scans_refund_only_once(django_db_blocker, category, l
 
     with django_db_blocker.unblock():
         setup_client = Client()
-        deadline = timezone.now() + timedelta(hours=1)
+        deadline = clock.now() + timedelta(hours=1)
         _sponsor, contest = _publish_contest(
             setup_client, category=category, deliverable_type=landing_type, deadline_at=deadline
         )
@@ -483,7 +483,7 @@ def test_concurrent_refund_scans_refund_only_once(django_db_blocker, category, l
 
 @pytest.mark.django_db
 def test_contest_with_one_submission_is_never_refunded(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -518,7 +518,7 @@ def test_contest_with_one_submission_is_never_refunded(client, category, landing
 def test_still_published_contest_is_not_refunded_before_close(client, category, landing_type):
     """마감(CLOSED 전이) 전에는 Submission이 0건이라도 환불 스캔이 손대지 않는다."""
 
-    deadline = timezone.now() + timedelta(days=7)
+    deadline = clock.now() + timedelta(days=7)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -540,7 +540,7 @@ def test_refund_survives_pg_timeout_then_success(client, category, landing_type)
     """confirm과 같은 규율 — 환불 호출이 타임아웃해도 실제로 성공했으면
     query_refund_status로 확정해 REFUNDED로 끝나야 한다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -571,7 +571,7 @@ def test_refund_failure_after_timeout_is_terminal_and_never_auto_retried(
     버전의 버그) 재전송된 실패 웹훅이 그 사이 시작된 다른 시도를 잘못 취소시켜
     이중 환불로 이어진다(리뷰 지적 1)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -604,7 +604,7 @@ def test_refund_failure_after_timeout_is_terminal_and_never_auto_retried(
 
 @pytest.mark.django_db
 def test_immediate_pg_failure_is_terminal_and_does_not_touch_ledger(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -630,7 +630,7 @@ def test_redelivered_refund_failed_webhook_on_an_already_failed_payment_is_a_noo
     """가장 단순한 재전송 형태 — 같은 refund_failed 웹훅이 REFUND_FAILED에
     이미 도달한 뒤 다시 와도 아무 일도 일어나지 않는다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -661,7 +661,7 @@ def test_query_refund_status_error_after_timeout_does_not_500_and_leaves_row_ret
     PG 쪽 오류로 실패할 수 있다. 이 오류가 스캔 엔드포인트를 500으로 죽이면
     안 되고, 나머지 배치도 계속 처리되어야 한다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor_a, contest_a = _publish_contest(
         client, category=category, deliverable_type=landing_type, sponsor_uid="sponsor-a",
         deadline_at=deadline,
@@ -709,7 +709,7 @@ def test_pending_refund_is_reconciled_by_a_later_scan_without_calling_refund_aga
 
     from payments.adapters import FakePGAdapter
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -775,7 +775,7 @@ def test_refund_scan_is_bounded_by_batch_size(client, category, landing_type, mo
     )
 
     total = REFUND_BATCH_SIZE + 1  # 잔여분이 다음 스캔 한 번에 들어가는 크기
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     order_ids = []
     for i in range(total):
         sponsor, contest = _publish_contest(
@@ -821,7 +821,7 @@ def test_duplicate_refund_webhook_after_scan_already_refunded_is_applied_exactly
     """스캔이 동기적으로 이미 환불을 확정한 뒤, PG가 같은 결과를 웹훅으로 뒤늦게
     (그리고 두 번) 통지해도 반대 분개는 정확히 하나만 남아야 한다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -853,7 +853,7 @@ def test_duplicate_refund_webhook_after_scan_already_refunded_is_applied_exactly
 
 @pytest.mark.django_db
 def test_unsigned_refund_webhook_is_rejected_and_payment_untouched(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -887,7 +887,7 @@ def test_refund_webhook_for_payment_still_paid_is_honored(client, category, land
     웹훅 핸들러가 PAID -> REFUND_REQUESTED로 먼저 선점한 뒤 확정하므로, 반대
     분개가 정확히 한 번 남는다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -932,7 +932,7 @@ def test_zero_submission_contest_stuck_at_judging_ended_is_still_refunded(
     이전에는 run_pending_refunds의 후보 쿼리가 status=CLOSED만 봐서, 이 시점
     이후로는 Payment가 PAID에 영원히 갇혔다(코디네이터 리뷰 결함 1)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -964,7 +964,7 @@ def test_refund_disabled_contest_is_never_refunded_even_with_zero_submissions(
     (코디네이터 리뷰 결함 5 — #13이 만든 refund_disabled의 유일한 소비처인데
     소비하지 않고 있었다)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -994,7 +994,7 @@ def test_unexpected_adapter_exception_leaves_refund_retryable_not_terminal(
 
     from unittest.mock import patch
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )

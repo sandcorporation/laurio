@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from ledger.models import AppendOnlyError
 from scoring.models import ScoreCorrection
@@ -36,7 +36,7 @@ OPERATOR_APPEALS_URL = "/api/operator/appeals"
 
 
 def _scored_submissions(client, category, landing_type, *uids: str) -> list[tuple[dict, dict]]:
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -141,7 +141,7 @@ def test_finished_correction_cannot_change_or_disappear(client, category, landin
     # 진행 중 → 끝은 한 번 넘어간다.
     pending.status = ScoreCorrection.Status.DONE
     pending.percentage = "55.00"
-    pending.finished_at = timezone.now()
+    pending.finished_at = clock.now()
     pending.save()
 
     pending.percentage = "99.00"

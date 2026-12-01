@@ -31,7 +31,7 @@ import yaml
 from django.conf import settings
 from django.db import connection, connections, transaction
 from django.test import Client
-from django.utils import timezone
+from tests import clock
 
 from classroom import grader as classroom_grader
 from classroom import scoring as classroom_scoring
@@ -81,7 +81,7 @@ def _submit_queued(client, ctx) -> int:
     """제출하고 큐에 넣는다(시각만 — 채점은 grader 가 한다). 제출 API 의 `on_commit` 이 하는 일."""
 
     submission_id = _submit(client, ctx)
-    ClassroomSubmission.objects.filter(pk=submission_id).update(scoring_queued_at=timezone.now())
+    ClassroomSubmission.objects.filter(pk=submission_id).update(scoring_queued_at=clock.now())
     return submission_id
 
 
@@ -189,7 +189,7 @@ def test_a_failed_attempt_is_queued_again_on_the_next_scan(client, db, monkeypat
 def test_claim_is_taken_once_and_taken_again_only_after_the_lease_expires(client, db, grader_absent):
     ctx = _class_with_open_problem(client)
     submission_id = _submit_queued(client, ctx)
-    now = timezone.now()
+    now = clock.now()
 
     assert classroom_scoring.claim_attempt(submission_id, owner="grader-a", as_of=now)
     assert not classroom_scoring.claim_attempt(submission_id, owner="grader-b", as_of=now)
@@ -205,13 +205,13 @@ def test_an_attempt_that_is_not_queued_or_already_scored_cannot_be_claimed(clien
     ctx = _class_with_open_problem(client)
     submission_id = _submit(client, ctx)
     ClassroomSubmission.objects.filter(pk=submission_id).update(scoring_queued_at=None)
-    assert not classroom_scoring.claim_attempt(submission_id, owner="g", as_of=timezone.now())
+    assert not classroom_scoring.claim_attempt(submission_id, owner="g", as_of=clock.now())
 
-    ClassroomSubmission.objects.filter(pk=submission_id).update(scoring_queued_at=timezone.now())
+    ClassroomSubmission.objects.filter(pk=submission_id).update(scoring_queued_at=clock.now())
     classroom_grader.grade_inline(submission_id)
     assert ClassroomScore.objects.filter(submission_id=submission_id).count() == 1
-    ClassroomSubmission.objects.filter(pk=submission_id).update(scoring_queued_at=timezone.now())
-    assert not classroom_scoring.claim_attempt(submission_id, owner="g", as_of=timezone.now())
+    ClassroomSubmission.objects.filter(pk=submission_id).update(scoring_queued_at=clock.now())
+    assert not classroom_scoring.claim_attempt(submission_id, owner="g", as_of=clock.now())
 
 
 def test_a_dead_graders_attempt_is_picked_again_after_the_lease_and_the_late_result_is_dropped(
@@ -222,7 +222,7 @@ def test_a_dead_graders_attempt_is_picked_again_after_the_lease_and_the_late_res
 
     ctx = _class_with_open_problem(client)
     submission_id = _submit(client, ctx)
-    start = timezone.now()
+    start = clock.now()
     ClassroomSubmission.objects.filter(pk=submission_id).update(scoring_queued_at=start)
     assert classroom_scoring.claim_attempt(submission_id, owner="a", as_of=start)
     prepared_a = classroom_scoring.prepare_claimed_attempt(submission_id, owner="a", as_of=start)
@@ -243,7 +243,7 @@ def test_a_dead_graders_attempt_is_picked_again_after_the_lease_and_the_late_res
 def test_a_late_result_after_another_grader_took_the_lease_writes_nothing(client, db, grader_absent):
     ctx = _class_with_open_problem(client)
     submission_id = _submit_queued(client, ctx)
-    start = timezone.now()
+    start = clock.now()
     ClassroomSubmission.objects.filter(pk=submission_id).update(scoring_queued_at=start)
     classroom_scoring.claim_attempt(submission_id, owner="a", as_of=start)
     prepared_a = classroom_scoring.prepare_claimed_attempt(submission_id, owner="a", as_of=start)
@@ -606,7 +606,7 @@ def test_a_lease_that_expires_while_one_grader_is_still_working_does_not_call_th
 def test_the_lease_is_extended_only_by_its_owner(client, db, grader_absent):
     ctx = _class_with_open_problem(client)
     submission_id = _submit_queued(client, ctx)
-    start = timezone.now()
+    start = clock.now()
     classroom_scoring.claim_attempt(submission_id, owner="a", as_of=start)
     later = start + classroom_scoring.SCORING_LEASE + timedelta(seconds=1)
     classroom_scoring.claim_attempt(submission_id, owner="b", as_of=later)
@@ -751,7 +751,7 @@ def test_writing_the_result_gives_up_quickly_on_a_locked_row_and_writes_once_it_
     client = Client()
     ctx = _class_with_open_problem(client)
     submission_id = _submit_queued(client, ctx)
-    now = timezone.now()
+    now = clock.now()
     assert classroom_scoring.claim_attempt(submission_id, owner="a", as_of=now)
     prepared = classroom_scoring.prepare_claimed_attempt(submission_id, owner="a", as_of=now)
     outcome = classroom_scoring.call_vendor_sync(prepared)

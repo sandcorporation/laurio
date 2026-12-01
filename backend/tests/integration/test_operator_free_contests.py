@@ -15,7 +15,7 @@ import pytest
 from django.conf import settings
 from django.core.management import call_command
 from django.test import Client
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, DeliverableType
 from core.models import ClockOverride
@@ -187,7 +187,7 @@ def _row_for(items, contest_id):
 
 
 def test_free_contest_list_shows_status_and_no_winner_before_award(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-list-1", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -201,7 +201,7 @@ def test_free_contest_list_shows_status_and_no_winner_before_award(client, categ
 
 
 def test_free_contest_list_shows_winner_after_award(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-list-2", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -222,7 +222,7 @@ def test_free_contest_list_shows_winner_after_award(client, category, landing_ty
 
 
 def test_free_contest_list_shows_no_winner_when_judging_ends_unawarded(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     host, contest = _free_published_contest(
         client, host_uid="free-list-3", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -247,7 +247,7 @@ def test_free_contest_list_shows_no_winner_when_judging_ends_unawarded(client, c
 
 
 def test_free_contest_list_excludes_paid_contests(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _, free_contest = _free_published_contest(
         client, host_uid="free-list-mix", deadline_at=deadline, category=category, landing_type=landing_type
     )
@@ -304,7 +304,7 @@ PAID_CONTESTS_URL = "/api/operator/contests/paid"
 
 
 def test_paid_contest_list_shows_paid_and_excludes_free(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _, free_contest = _free_published_contest(
         client, host_uid="paid-list-free", deadline_at=deadline, category=category, landing_type=landing_type
     )

@@ -19,7 +19,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import Client
-from django.utils import timezone
+from tests import clock
 
 from classroom.models import Class, Problem
 from contests.models import Category, Contest, DeliverableType
@@ -195,7 +195,7 @@ def test_profane_contest_title_is_rejected_on_free_create(client, category, deli
             "category_id": category.id,
             "deliverable_type_ids": [deliverable_type.id],
             "description": "정상 설명",
-            "deadline_at": (timezone.now() + timedelta(days=7)).isoformat(),
+            "deadline_at": (clock.now() + timedelta(days=7)).isoformat(),
             "requirements": [],
         },
         content_type="application/json",

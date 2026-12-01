@@ -9,7 +9,7 @@ from datetime import timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.utils import timezone
+from tests import clock
 
 from accounts.models import DeveloperProfile, SponsorProfile
 from accounts.tokens import issue_token_pair
@@ -37,7 +37,7 @@ def _contest(*, is_free: bool, deadline_in: timedelta = timedelta(days=3)) -> Co
         category=Category.objects.create(name=f"분류-{is_free}"),
         prize=0 if is_free else 3_000_000,
         is_free=is_free,
-        deadline_at=timezone.now() + deadline_in,
+        deadline_at=clock.now() + deadline_in,
         status=Contest.Status.PUBLISHED,
     )
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from classroom.models import ChecklistItem
 from core.events import FakeEventBus
@@ -117,7 +117,7 @@ def test_a_long_list_comes_a_page_at_a_time_in_deadline_order(
     import classroom.api
 
     monkeypatch.setattr(classroom.api, "IMPORTABLE_CONTESTS_PAGE_SIZE", 2)
-    now = timezone.now()
+    now = clock.now()
     for day in (3, 1, 2):  # 개최 순서와 마감 순서를 다르게
         _free_contest(
             client, world["host"], category, landing_type,
@@ -277,7 +277,7 @@ def test_host_edits_flow_into_the_problem_keeping_item_identity(client, world, d
 def test_after_the_deadline_the_problem_stays_but_stops_accepting_entries(client, world):
     access = world["instructor"]["access"]
     problem = _import(client, access, world["class_id"], world["contest"]["id"])
-    Contest.objects.filter(pk=world["contest"]["id"]).update(deadline_at=timezone.now() - timedelta(minutes=1))
+    Contest.objects.filter(pk=world["contest"]["id"]).update(deadline_at=clock.now() - timedelta(minutes=1))
 
     after = _problem(client, access, world["class_id"], problem["id"])
 

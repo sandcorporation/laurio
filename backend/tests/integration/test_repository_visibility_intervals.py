@@ -21,7 +21,7 @@ from datetime import timedelta
 import pytest
 from django.conf import settings
 from django.test import override_settings
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, DeliverableType
 from core.models import ClockOverride
@@ -78,7 +78,7 @@ def test_a_repository_confirmed_public_is_not_rechecked_before_the_long_interval
     다시 본다. 공개 여부는 거의 바뀌지 않고, 늦게 반영되는 대가(화면 배지)는 ADR-0003 이
     허용한 범위다. 채점은 어차피 채점 시점에 직접 재확인한다(#219)."""
 
-    now = timezone.now()
+    now = clock.now()
     asset_id = _submit_contest_repository(
         client, category, landing_type, repo_url=_repository_url("public-org"), deadline_at=now + timedelta(days=10)
     )
@@ -95,7 +95,7 @@ def test_a_repository_confirmed_private_keeps_the_hourly_interval(client, catego
     """비공개로 확인된 저장소는 지금처럼 한 시간마다 본다 — 참가자가 공개로 바꾼 뒤 배지가
     반영되기까지의 지연은 여기서만 생기고, 그 길이는 바꾸지 않는다."""
 
-    now = timezone.now()
+    now = clock.now()
     asset_id = _submit_contest_repository(
         client, category, landing_type, repo_url=_repository_url("private-org"), deadline_at=now + timedelta(days=10)
     )
@@ -113,7 +113,7 @@ def test_a_public_repository_is_rechecked_hourly_once_the_deadline_is_within_the
     """마감까지 12시간이 안 남으면 공개로 확인된 것도 한 시간마다 본다 — 긴 주기를 그대로
     두면 마감 직전에 비공개로 바뀐 것을 마감 전 화면이 한 번도 못 본다."""
 
-    now = timezone.now()
+    now = clock.now()
     asset_id = _submit_contest_repository(
         client, category, landing_type, repo_url=_repository_url("public-org"), deadline_at=now + timedelta(hours=10)
     )
@@ -157,7 +157,7 @@ def test_the_scan_sends_the_stored_etag_and_a_304_keeps_is_public_but_refreshes_
 
     github = _EtagGitHub(etag='"v1"', private=False)
     monkeypatch.setattr("requests.get", github)
-    now = timezone.now()
+    now = clock.now()
     asset_id = _submit_contest_repository(
         client, category, landing_type, repo_url=_repository_url("etag-org"), deadline_at=now + timedelta(days=10)
     )

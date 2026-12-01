@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
-from django.utils import timezone
+from tests import clock
 
 from contests.models import ContestSubmission
 from core import agent_scoring
@@ -39,7 +39,7 @@ LOOP = "self_loop:gpt-4.1-mini"
 def scored(client, category, landing_type):  # noqa: F811
     submission_id, _ = _closed_submission(client, category, landing_type)
     submission = ContestSubmission.objects.get(pk=submission_id)
-    services.score_submission_once(submission, timezone.now())
+    services.score_submission_once(submission, clock.now())
     assert Score.objects.filter(submission_id=submission_id).exists()
     return submission
 
@@ -257,7 +257,7 @@ def test_infra_failures_rerun_and_model_failures_do_not(scored, monkeypatch, lim
     # #1257 전 판은 인프라 실패도 `failed` 로 남겼다(운영 selfloop-pilot) — 같은 규칙으로 다시 돌아야 한다.
     ScoringExperimentRun.objects.create(
         experiment=experiment, submission=scored, row=LOOP, round=1, status="failed",
-        problem="AgentGraderError: URLError", created_at=timezone.now(),
+        problem="AgentGraderError: URLError", created_at=clock.now(),
     )
     assert f"| {LOOP} | 0 | 0 | 0 | 0 | 0 |" in _call("experiment_report", "pilot")  # 결과가 아니라 보고표에 없다
 
@@ -468,7 +468,7 @@ def test_preview_shows_each_picked_submission_score_and_unmet_counts(scored):
     rid = scored.contest.requirements.get().id
     ScoreCorrection.objects.create(
         score=score, status=ScoreCorrection.Status.DONE, percentage=Decimal("0.00"), reason="시험",
-        operator=get_user_model().objects.first(), finished_at=timezone.now(),
+        operator=get_user_model().objects.first(), finished_at=clock.now(),
         reasoning=[{"requirement_id": rid, "is_met": False, "reasoning": "없다"}],
     )
 

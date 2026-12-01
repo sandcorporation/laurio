@@ -12,7 +12,7 @@ from datetime import timedelta
 
 import pytest
 from django.conf import settings
-from django.utils import timezone
+from tests import clock
 
 from contests.image_optimization import (
     IMAGE_OPTIMIZATION_FAILURE_GRACE,
@@ -286,7 +286,7 @@ def test_repeated_failures_are_confirmed_unoptimizable_after_the_cap(
     # created_at을 유예 너머로 되돌린다(다른 스펙들의 관용구와 같다 —
     # Contest.objects.filter(...).update(status=...)).
     ContestImage.objects.filter(id=image_id).update(
-        created_at=timezone.now() - IMAGE_OPTIMIZATION_FAILURE_GRACE - timedelta(minutes=1)
+        created_at=clock.now() - IMAGE_OPTIMIZATION_FAILURE_GRACE - timedelta(minutes=1)
     )
 
     result = _run_scan(client)

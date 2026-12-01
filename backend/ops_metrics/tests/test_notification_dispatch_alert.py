@@ -7,7 +7,7 @@ from datetime import timedelta
 import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.utils import timezone
+from tests import clock
 
 from notifications.models import Notification, NotificationDispatch, NotificationType
 from ops_metrics import alerts
@@ -32,7 +32,7 @@ def _scan(client) -> dict:
 
 
 def _notification(user, *, statuses, kind=NotificationType.CLASSROOM_SUBMISSION_SCORED, minutes_ago=5):
-    at = timezone.now() - timedelta(minutes=minutes_ago)
+    at = clock.now() - timedelta(minutes=minutes_ago)
     notification = Notification.objects.create(
         recipient=user,
         notification_type=kind,
@@ -69,7 +69,7 @@ def test_failures_over_threshold_alert_once_then_resolve(client, user, sent):
     assert "notification-dispatch-failures 발생" in sent[0] and "5건" in sent[0] and "알림톡" in sent[0]
     assert EMAIL not in sent[0]
 
-    NotificationDispatch.objects.all().update(attempted_at=timezone.now() - timedelta(hours=3))
+    NotificationDispatch.objects.all().update(attempted_at=clock.now() - timedelta(hours=3))
     _scan(client)
     assert len(sent) == 2 and "해소" in sent[1]
     _scan(client)

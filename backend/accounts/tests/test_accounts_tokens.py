@@ -4,6 +4,7 @@ ADR-0012: 이 세 보완책 중 하나라도 빠지면 "JWT in localStorage" 결
 """
 
 import pytest
+from tests import clock
 
 
 def _login(client, token="uid-login:person@example.com"):
@@ -117,14 +118,13 @@ def test_operator_revoked_refresh_token_stops_working_immediately(client):
     """운영자가 admin에서 RefreshToken.revoked_at을 기입하면 그 즉시 회전이 막혀야
     한다 — 블랙리스트에 없어도(로그아웃을 거치지 않았어도) 마찬가지다(ADR-0012).
     """
-    from django.utils import timezone
 
     from accounts.models import RefreshToken
 
     pair = _login(client)
 
     # 운영자가 admin에서 이 리프레시 토큰을 직접 회수했다고 가정한다.
-    RefreshToken.objects.all().update(revoked_at=timezone.now())
+    RefreshToken.objects.all().update(revoked_at=clock.now())
 
     response = client.post(
         "/api/auth/refresh",
@@ -160,10 +160,10 @@ def test_logout_blacklists_an_already_expired_refresh_token_without_crashing(cli
     한다. `blacklist_token`이 만료를 이유로 예외를 던지면, 로그아웃이 실패를 더 이상
     삼키지 않는 지금(로그아웃 fail-loud 수정) 이 흔한 시나리오가 그대로 500으로 샌다.
     """
-    from datetime import datetime, timedelta, timezone as dt_timezone
+    from datetime import timedelta
     from unittest.mock import patch
 
-    issue_time = datetime.now(dt_timezone.utc) - timedelta(days=20)
+    issue_time = clock.now() - timedelta(days=20)
     with patch("django.utils.timezone.now", return_value=issue_time):
         stale_pair = _login(client, token="stale-refresh-owner:x@example.com")
 

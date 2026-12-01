@@ -13,7 +13,7 @@ from uuid import uuid4
 import pytest
 from django.core.management import call_command
 from django.test import Client
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, ContestSubmission, DeliverableType
 
@@ -107,7 +107,7 @@ def _free_published_contest(
     root = _operator_client(f"root-{host_uid}")
     _grant(root, host["user_id"])
 
-    deadline_at = deadline_at or (timezone.now() + timedelta(days=7))
+    deadline_at = deadline_at or (clock.now() + timedelta(days=7))
     draft = client.post(
         f"{CONTESTS_URL}/free",
         data={
@@ -347,7 +347,7 @@ def _verified_paid_contest(client, category, landing_type):
             "category_id": category.id,
             "deliverable_type_ids": [landing_type.id],
             "prize": 1_000_000,
-            "deadline_at": (timezone.now() + timedelta(days=7)).isoformat(),
+            "deadline_at": (clock.now() + timedelta(days=7)).isoformat(),
             "requirements": [{"text": "할 일을 추가·완료할 수 있다", "grade": "required"}],
         },
         content_type="application/json",
@@ -456,7 +456,7 @@ def test_free_contest_detail_flags_is_free_for_submit_screen(client, category, l
 def test_free_submission_before_deadline_can_still_be_edited_without_verification(
     client, category, landing_type
 ):
-    deadline_at = timezone.now() + timedelta(days=7)
+    deadline_at = clock.now() + timedelta(days=7)
     _host, contest = _free_published_contest(
         client, category=category, landing_type=landing_type, deadline_at=deadline_at
     )

@@ -301,6 +301,24 @@ def backend_sources():
     return parse_python_sources()
 
 
+@pytest.fixture
+def clock(monkeypatch):
+    """시험 시계(#1550, `tests/clock.py`) — 시작 시각(실제 지금, 초 단위)에 멈춘다.
+
+    `django.utils.timezone.now` 를 이 시계로 바꾼다 — 앱의 `Clock.now()`(ClockOverride 가 없을 때)·
+    `timezone.now()`·`auto_now`, 시험의 `tests.clock.now()` 가 모두 같은 시각을 보고 `set`·`advance`
+    로 함께 움직인다."""
+
+    from django.utils import timezone
+
+    from tests.clock import FrozenClock
+    from tests.clock import now as real_now
+
+    frozen = FrozenClock(real_now().replace(microsecond=0))
+    monkeypatch.setattr(timezone, "now", frozen.now)
+    return frozen
+
+
 class _StubKeyCheckResponse:
     def __init__(self, status_code: int = 200) -> None:
         self.status_code = status_code

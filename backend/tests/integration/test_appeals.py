@@ -28,7 +28,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
-from django.utils import timezone
+from tests import clock
 
 from appeals.models import Appeal, AppealRuling
 from contests.models import Category, Contest, DeliverableType
@@ -166,7 +166,7 @@ def _publish_contest(
         **_auth_header(sponsor["access"]),
     )
     assert profile_resp.status_code == 200, profile_resp.content
-    deadline_at = deadline_at or (timezone.now() + timedelta(hours=1))
+    deadline_at = deadline_at or (clock.now() + timedelta(hours=1))
 
     response = client.post(
         CONTESTS_URL,
@@ -266,7 +266,7 @@ def _scored_submission(client, category, landing_type, *, grounded: bool, prize=
     끝나 있다. `grounded=False`면 필수 Requirement 미달(0%)로 채점된다.
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -326,7 +326,7 @@ def test_developer_can_appeal_own_score(client, category, landing_type):
 
 @pytest.mark.django_db
 def test_appeal_before_scoring_is_rejected(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -648,7 +648,7 @@ def test_a_ruling_cannot_be_stored_without_an_author(client, category, landing_t
                 ruled_by=None,
                 decision=AppealRuling.Decision.REJECTED,
                 note="신원 없이",
-                ruled_at=timezone.now(),
+                ruled_at=clock.now(),
             )
 
 

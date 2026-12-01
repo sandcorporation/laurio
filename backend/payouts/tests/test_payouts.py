@@ -28,7 +28,7 @@ from datetime import timedelta
 import pytest
 from django.conf import settings
 from django.test import override_settings
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, Contest, DeliverableType
 from core.models import ClockOverride
@@ -122,7 +122,7 @@ def _publish_contest(
         **_auth_header(sponsor["access"]),
     )
     assert profile_resp.status_code == 200, profile_resp.content
-    deadline_at = deadline_at or (timezone.now() + timedelta(days=7))
+    deadline_at = deadline_at or (clock.now() + timedelta(days=7))
 
     response = client.post(
         CONTESTS_URL,
@@ -212,7 +212,7 @@ def _ready_for_payout(
     """Escrow까지 해제된 Contest 하나를 만들어 (sponsor, dev, contest, submission)를
     돌려준다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid=sponsor_uid, deadline_at=deadline, prize=prize,
@@ -297,7 +297,7 @@ def landing_type(db):
 
 @pytest.mark.django_db
 def test_cannot_request_payout_before_escrow_released(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline
     )
@@ -1357,7 +1357,7 @@ def test_second_payout_reuses_seller_id_and_does_not_reregister(
 ):
     """sellerId가 Developer에 남아 두 번째 Payout이 재등록하지 않는다(#50 AC)."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest_a = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-a", deadline_at=deadline,
@@ -1381,7 +1381,7 @@ def test_second_payout_reuses_seller_id_and_does_not_reregister(
     # 앞으로 감아 두었으므로(ClockOverride) 초기화하지 않으면 이 두 번째 마감이
     # 이미 지난 시각이 되어 제출 자체가 403으로 막힌다.
     ClockOverride.objects.filter(pk=1).delete()
-    deadline2 = timezone.now() + timedelta(hours=1)
+    deadline2 = clock.now() + timedelta(hours=1)
     sponsor2, contest_b = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-b", deadline_at=deadline2,
@@ -1694,7 +1694,7 @@ def test_second_payout_does_not_reregister_when_seller_is_approved(client, categ
     """READY_STATUSES는 PARTIALLY_APPROVED뿐 아니라 APPROVED도 포함한다 — 이미
     APPROVED인 Seller는 두 번째 Payout에서도 재등록하지 않는다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest_a = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-approved", deadline_at=deadline, prize=1_000_000,
@@ -1712,7 +1712,7 @@ def test_second_payout_does_not_reregister_when_seller_is_approved(client, categ
     seller_id_after_first = Seller.objects.get(developer_id=developer_id).seller_id
 
     ClockOverride.objects.filter(pk=1).delete()
-    deadline2 = timezone.now() + timedelta(hours=1)
+    deadline2 = clock.now() + timedelta(hours=1)
     sponsor_b, contest_b = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-approved-2", deadline_at=deadline2, prize=1_000_000,
@@ -3231,7 +3231,7 @@ def test_toss_payout_interrupted_claim_is_recoverable_after_staleness_threshold(
         weekly_limit_amount=10_000_000,
     )
 
-    t0 = timezone.now()
+    t0 = clock.now()
     _freeze(t0)
 
     with override_settings(
@@ -3905,12 +3905,12 @@ def _clone_blocked_payouts(count: int, *, contest_id: int, developer, status: st
             developer=developer,
         )
         award = Award.objects.create(
-            contest=contest, submission=submission, awarded_at=timezone.now()
+            contest=contest, submission=submission, awarded_at=clock.now()
         )
         handover = Handover.objects.create(
             award=award,
             status=Handover.Status.RELEASED,
-            release_deadline_at=timezone.now() + timedelta(days=7),
+            release_deadline_at=clock.now() + timedelta(days=7),
         )
         made.append(
             Payout.objects.create(
@@ -4035,7 +4035,7 @@ def test_operator_queue_pages_without_losing_or_repeating_a_row(client, category
         developer=developer,
         status=Payout.Status.CONFIRMED_SELLER_PENDING,
     )
-    same_moment = timezone.now()
+    same_moment = clock.now()
     Payout.objects.all().update(created_at=same_moment)
 
     operator = _operator_client(username="payouts-op-149-3")
@@ -4253,7 +4253,7 @@ def test_operator_queue_walks_every_blocked_row_exactly_once(client, category, l
         status=Payout.Status.CONFIRMED_SELLER_PENDING,
     )
     # 같은 시각이 섞여도 흔들리지 않아야 한다 — 정렬 마지막 키가 id 인 이유다.
-    Payout.objects.all().update(created_at=timezone.now())
+    Payout.objects.all().update(created_at=clock.now())
 
     operator = _operator_client(username="payouts-op-151-2")
 

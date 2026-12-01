@@ -14,7 +14,7 @@ import threading
 import pytest
 from django.db import IntegrityError, connections, transaction
 from django.test import Client
-from django.utils import timezone
+from tests import clock
 
 from classroom import scoring_key_missing
 from classroom.models import ClassScoringKeyMissingAlert
@@ -314,7 +314,7 @@ def test_deleting_the_active_key_closes_an_open_record(client, db, django_captur
     ctx = _keyless_class(client)
     set_key(client, ctx["owner"]["access"], ctx["class_id"])
     ClassScoringKeyMissingAlert.objects.create(
-        classroom_id=ctx["class_id"], recipient_id=user_id("owner"), opened_at=timezone.now()
+        classroom_id=ctx["class_id"], recipient_id=user_id("owner"), opened_at=clock.now()
     )
 
     _delete_key(client, ctx["owner"]["access"], ctx["class_id"], "openai")

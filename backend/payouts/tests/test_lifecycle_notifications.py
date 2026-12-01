@@ -21,6 +21,7 @@ import pytest
 from django.conf import settings
 from django.test import override_settings
 from django.utils import timezone
+from tests import clock
 
 from contests.models import Contest
 import contests.lifecycle_notifications as lifecycle_module
@@ -82,7 +83,7 @@ def _base_now():
     달라진다. 이 기준은 언제 돌려도 같은 모양(낮 14시 + 몇 시간)이고 항상 지금 이후라 제출 마감 검사도 통과한다.
     """
 
-    return _safe_daytime_at_or_after(timezone.now())
+    return _safe_daytime_at_or_after(clock.now())
 
 
 def _login(client, uid="dev-1", email=None):
@@ -512,7 +513,7 @@ def test_judging_end_reminder_notifies_sponsor(client, category, landing_type):
 
 
 def _archive(contest_id: int) -> None:
-    Contest.objects.filter(id=contest_id).update(archived_at=timezone.now())
+    Contest.objects.filter(id=contest_id).update(archived_at=clock.now())
 
 
 def _unarchive(contest_id: int) -> None:

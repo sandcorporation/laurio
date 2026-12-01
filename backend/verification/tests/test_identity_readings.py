@@ -25,7 +25,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import Client
-from django.utils import timezone
+from tests import clock
 
 from verification.models import IdentityReading, RetainedIdentity
 
@@ -73,7 +73,7 @@ def _make_retained_identity(
     """
 
     user = get_user_model().objects.create_user(username=username, email=f"{username}@example.test")
-    retained_until = retained_until or (timezone.now() + timedelta(days=365))
+    retained_until = retained_until or (clock.now() + timedelta(days=365))
     retained = RetainedIdentity(
         user=user,
         reason=reason,

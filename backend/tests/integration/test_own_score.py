@@ -17,7 +17,7 @@
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, DeliverableType
 
@@ -53,7 +53,7 @@ def landing_type(db):
 def scored(client, category, landing_type):
     """채점까지 끝난 Submission 하나와 그 주인을 돌려준다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -124,7 +124,7 @@ def test_asking_for_a_score_before_scoring_says_so_instead_of_failing(
 ):
     """마감 전에는 404 다 — 「아직 채점되지 않았다」와 「그런 제출이 없다」는 다르다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

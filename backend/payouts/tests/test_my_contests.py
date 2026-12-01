@@ -22,7 +22,7 @@ Contest 상세에 실을 수 없다: 그 응답은 비로그인 포함 누구나
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, DeliverableType
 
@@ -126,7 +126,7 @@ def test_after_the_deadline_but_before_scoring_the_row_says_scoring_is_pending(
 ):
     """마감은 됐지만 채점이 아직이다 — 심사하라고 하면 안 된다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-scoring", sponsor_ci="ci-scoring",
@@ -150,7 +150,7 @@ def test_once_scoring_is_done_the_row_tells_the_sponsor_to_judge(
     그 사실을 모른 채 지나가면, 자기가 고를 수 있었던 결과를 고르지 못한다.
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-judge", sponsor_ci="ci-judge",
@@ -175,7 +175,7 @@ def test_a_closed_contest_with_no_submissions_says_so_instead_of_asking_to_judge
 ):
     """제출이 0건이면 고를 것이 없다 — 「심사하세요」는 거짓말이다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-empty", sponsor_ci="ci-empty",
@@ -206,7 +206,7 @@ def test_a_contest_whose_distribution_is_held_by_an_appeal_says_it_is_held(
     from contests.models import Contest
     from policies.scope import current_policy
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-held", sponsor_ci="ci-held",
@@ -263,7 +263,7 @@ def test_the_public_contest_detail_never_reveals_that_an_appeal_exists(
     Sponsor 스코프 표면이 따로 필요했다. 여기가 그 결정을 붙잡아 두는 자리다.
     """
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-public", sponsor_ci="ci-public",
@@ -310,7 +310,7 @@ def test_an_unpaid_draft_says_it_needs_payment(client, category, landing_type):
             "category_id": category.id,
             "deliverable_type_ids": [landing_type.id],
             "prize": 900_000,
-            "deadline_at": (timezone.now() + timedelta(days=3)).isoformat(),
+            "deadline_at": (clock.now() + timedelta(days=3)).isoformat(),
             "requirements": [],
         },
         content_type="application/json",
@@ -366,7 +366,7 @@ def _awarded_contest(client, category, landing_type, *, uid: str) -> dict:
 
     from payouts.tests.test_payouts import _award
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid=f"sponsor-{uid}", sponsor_ci=f"ci-{uid}",
@@ -397,7 +397,7 @@ def test_when_the_judging_window_closes_the_row_stops_asking_to_judge(
     from core.models import ClockOverride
     from contests.models import Contest
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-lapsed", sponsor_ci="ci-lapsed",
@@ -436,7 +436,7 @@ def test_a_partially_scored_contest_still_tells_the_sponsor_to_judge(
 
     from scoring.models import Score
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-partial", sponsor_ci="ci-partial",
@@ -478,7 +478,7 @@ def test_a_contest_where_no_submission_could_be_scored_still_offers_judging(
 
     from django.test import override_settings
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-allfail", sponsor_ci="ci-allfail",
@@ -527,7 +527,7 @@ def test_a_distribution_whose_payouts_have_not_settled_is_not_called_complete(
     from distributions.models import Distribution
     from policies.scope import current_policy
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-unsettled", sponsor_ci="ci-unsettled",
@@ -589,7 +589,7 @@ def _clone_contests(count: int, *, profile, category) -> None:
             title=f"{profile.display_name} 사본 {index}",
             category=category,
             prize=900_000,
-            deadline_at=timezone.now() + timedelta(hours=1),
+            deadline_at=clock.now() + timedelta(hours=1),
             status=Contest.Status.PUBLISHED,
         )
 
@@ -669,7 +669,7 @@ def test_can_edit_is_true_for_draft_and_published_and_false_after_close(
 
     from tests.integration.test_source_readings import CONTESTS_URL
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-edit", sponsor_ci="ci-edit", deadline_at=deadline,
@@ -681,7 +681,7 @@ def test_can_edit_is_true_for_draft_and_published_and_false_after_close(
             "category_id": category.id,
             "deliverable_type_ids": [landing_type.id],
             "prize": 900_000,
-            "deadline_at": (timezone.now() + timedelta(days=3)).isoformat(),
+            "deadline_at": (clock.now() + timedelta(days=3)).isoformat(),
             "requirements": [],
         },
         content_type="application/json",
@@ -724,7 +724,7 @@ def test_my_contests_query_count_has_a_ceiling_and_does_not_grow_with_rows(
 ):
     from tests.integration.test_source_readings import CONTESTS_URL
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type,
         sponsor_uid="sponsor-958", sponsor_ci="ci-958", deadline_at=deadline,
@@ -741,7 +741,7 @@ def test_my_contests_query_count_has_a_ceiling_and_does_not_grow_with_rows(
                 "category_id": category.id,
                 "deliverable_type_ids": [landing_type.id],
                 "prize": 900_000,
-                "deadline_at": (timezone.now() + timedelta(days=3)).isoformat(),
+                "deadline_at": (clock.now() + timedelta(days=3)).isoformat(),
                 "requirements": [],
             },
             content_type="application/json",

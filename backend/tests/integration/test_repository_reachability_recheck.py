@@ -36,7 +36,7 @@ from decimal import Decimal
 
 import pytest
 from django.test import override_settings
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, DeliverableType
 from repositories.models import RepositorySnapshot
@@ -101,7 +101,7 @@ def _mark_stale_scan_result(submission_id: int, *, is_public: bool | None) -> No
 
     SubmissionAsset.objects.filter(
         submission_id=submission_id, kind=SubmissionAsset.Kind.REPOSITORY
-    ).update(is_public=is_public, is_public_checked_at=timezone.now() - timedelta(hours=1))
+    ).update(is_public=is_public, is_public_checked_at=clock.now() - timedelta(hours=1))
 
 
 @pytest.mark.django_db
@@ -111,7 +111,7 @@ def test_recheck_revives_a_repository_that_was_made_public_again_since_the_last_
     """스캔은 예전에 비공개로 남겼지만(낡은 값), 채점 시점에 실제로는 공개다 —
     재확인이 이것을 살려 정상 채점(AI)으로 이어져야 한다. 0%로 굳지 않는다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -169,7 +169,7 @@ def test_recheck_catches_a_repository_that_was_made_private_since_the_last_scan(
     """스캔은 예전에 공개로 남겼지만(낡은 값), 채점 시점에 실제로는 닫혀 있다 —
     재확인이 이것을 잡아 0%로 채점해야 한다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -228,7 +228,7 @@ def test_recheck_failure_falls_back_to_the_last_known_value_and_scoring_does_not
     그대로 진행한다 — 채점이 멈추거나 실패하지 않는다. 마지막 값이 여전히
     확정되지 않았다면(null) 0%로 굳지 않고 다음 스캔이 다시 시도한다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -293,7 +293,7 @@ def test_repository_reachability_check_is_not_overwritten_by_a_later_scan(
     `is_public`이 바뀌어도(가시성 스캔이 계속 도는 다른 이유로) Score에 남은
     기록은 그대로다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -339,7 +339,7 @@ def test_recheck_does_not_run_when_source_is_present(client, category, landing_t
     from tests.integration.test_source_readings import _source_object_key, _zip_bytes
     from storage.adapters.fake import FakeStorageAdapter
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

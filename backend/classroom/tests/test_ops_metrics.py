@@ -181,7 +181,7 @@ def test_the_grader_records_queue_wait_and_a_heartbeat(settings, store):
     assert queue["classroom|n"] == 1
     assert "classroom|max_inflight" in queue
     beat = recorder.last_beat("grader")
-    assert beat is not None and abs(beat - time.time()) < 10
+    assert beat is not None and abs(beat - time.time()) < 10  # noqa: TID251 - 심장박동은 벽시계(time.time)로 찍힌다
     assert store.ttls["ops:heartbeat:grader"] == settings.OPS_METRICS_HEARTBEAT_TTL_SECONDS
 
 

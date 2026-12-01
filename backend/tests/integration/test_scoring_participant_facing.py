@@ -32,7 +32,7 @@ from datetime import timedelta
 
 import pytest
 from django.test import override_settings
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, DeliverableType
 from scoring.models import Score
@@ -130,7 +130,7 @@ def test_ai_judged_score_reports_ai_judged_basis_and_unchanged_reasoning(
     Requirement별 근거를 그대로 담는다 — 자동 0%가 아니므로 파생이 끼어들지
     않는다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -171,7 +171,7 @@ def test_no_scoring_input_score_says_it_once_instead_of_per_requirement(
     반복되는 것은 참가자·운영자 공통 문제다(#246 AC) — 참가자 쪽만 한 번으로
     접힌다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -226,7 +226,7 @@ def test_no_scoring_input_score_keeps_the_original_verbatim_for_the_operator(
     그대로 유지한다 — 참가자 쪽만 한 문장으로 접히고 감사 기록은 순화되지
     않는다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -290,7 +290,7 @@ def test_platform_failure_score_hides_adr_references_and_offers_appeal(
     말하고, 문장은 한 번만 나오며 ADR 번호·임계값 없이 이의를 낼 수 있다는
     것까지 말한다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -337,7 +337,7 @@ def test_platform_failure_score_keeps_the_original_verbatim_for_the_operator(
 ):
     """운영자 스냅샷은 ADR-0031 원문과 Requirement별 반복을 그대로 유지한다."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,

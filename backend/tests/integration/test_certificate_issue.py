@@ -11,6 +11,7 @@ from datetime import timedelta
 
 import pytest
 from django.utils import timezone
+from tests import clock
 from pypdf import PdfReader, PdfWriter
 
 from contests.models import Category, DeliverableType
@@ -61,7 +62,7 @@ def landing_type(db):
 def world(client, category, landing_type):
     """마감이 지난 공모전 하나와 제출자 둘, 제출하지 않은 사람 하나."""
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline,
         requirements=[{"text": "로그인 기능이 있다", "grade": "required"}],
@@ -131,7 +132,7 @@ def test_issued_certificate_is_stored_once_and_downloads_as_the_rendered_sheet(
 
     assert response.status_code == 201, response.content
     [issued] = response.json()
-    year = timezone.localtime(timezone.now()).year
+    year = timezone.localtime(clock.now()).year
     assert issued["number"] == f"{year}-{world['contest']['id']:04d}-001"
     assert issued["verify_url"].rsplit("/c/", 1)[1] and len(issued["verify_url"].rsplit("/", 1)[1]) == 22
 
@@ -290,7 +291,7 @@ def test_text_rules_apply_to_every_item(client, world, blank_renderer):
 
 
 def test_before_deadline_is_refused(client, category, landing_type):
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(client, category=category, deliverable_type=landing_type, deadline_at=deadline)
 
     response = client.get(BASE.format(contest_id=contest["id"]), **_auth_header(sponsor["access"]))

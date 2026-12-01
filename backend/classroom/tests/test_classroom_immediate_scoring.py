@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from django.conf import settings
 
-from django.utils import timezone
+from tests import clock
 
 from classroom.grader import grade_inline
 from classroom.models import ClassroomScore, ClassroomScoringAttempt, ClassroomSubmission
@@ -29,7 +29,7 @@ def _run_task(submission_id: int) -> dict:
     `not_claimed`."""
 
     ClassroomSubmission.objects.filter(pk=submission_id, scoring_queued_at__isnull=True).update(
-        scoring_queued_at=timezone.now()
+        scoring_queued_at=clock.now()
     )
     return grade_inline(submission_id) or {"submission_id": submission_id, "status": "not_claimed"}
 

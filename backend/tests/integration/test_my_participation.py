@@ -17,7 +17,7 @@ Score·Award·Appeal·Payout 다섯 모델에서 파생되는데, 그것을 그�
 """
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, DeliverableType
 
@@ -163,7 +163,7 @@ def _seed_submission(client, category, landing_type, *, uid: str) -> dict:
         deliverable_type=landing_type,
         sponsor_uid=f"{uid}-sponsor",
         sponsor_ci=f"{uid}-sponsor-ci",
-        deadline_at=timezone.now() + timedelta(hours=1),
+        deadline_at=clock.now() + timedelta(hours=1),
         requirements=[{"text": "로그인 기능이 있다", "grade": "required"}],
     )
     dev = _verified_user(client, uid, f"{uid}-ci")
@@ -257,7 +257,7 @@ def _seed_scored_submission(client, category, landing_type, *, uid: str) -> dict
 
     from tests.integration.test_source_readings import _close_contest, _run_scoring
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -392,7 +392,7 @@ def test_after_the_deadline_but_before_scoring_the_row_says_scoring_is_pending(
 
     from tests.integration.test_source_readings import _close_contest
 
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     _sponsor, contest = _publish_contest(
         client,
         category=category,
@@ -529,7 +529,7 @@ def _clone_submissions(count: int, *, developer, category) -> None:
             title=f"사본 공모전 {suffix}-{index}",
             category=category,
             prize=900_000,
-            deadline_at=timezone.now() + timedelta(hours=1),
+            deadline_at=clock.now() + timedelta(hours=1),
             status=Contest.Status.PUBLISHED,
         )
         ContestSubmission.objects.create(

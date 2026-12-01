@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from contests.models import Category, DeliverableType
 from scoring.models import Score, SubmissionBonusScore, SubmissionQualityReview
@@ -21,7 +21,7 @@ BONUS = "가산-발표-영상이-훌륭하다"
 def world(client, db):
     category = Category.objects.create(name="게임")
     landing_type = DeliverableType.objects.create(name="웹 서비스", minimum_prize=500_000)
-    deadline = timezone.now() + timedelta(hours=1)
+    deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client,
         category=category,

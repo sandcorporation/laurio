@@ -13,7 +13,7 @@ import uuid
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
+from tests import clock
 
 from classroom.models import ClassroomSubmission
 from contests.models import Contest, ContestSubmission
@@ -442,7 +442,7 @@ def test_a_contest_that_closes_in_between_rejects_and_the_attempt_stays_with_a_n
         )
     assert response.status_code == 201, response.content
     # 시도는 커밋됐고, 공모전에 닿기 전에 마감이 지났다.
-    Contest.objects.filter(pk=world["contest"]["id"]).update(deadline_at=timezone.now() - timedelta(seconds=1))
+    Contest.objects.filter(pk=world["contest"]["id"]).update(deadline_at=clock.now() - timedelta(seconds=1))
     for callback in callbacks:
         callback()
 
