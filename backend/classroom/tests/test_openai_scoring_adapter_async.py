@@ -135,7 +135,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 def test_the_default_path_posts_json_with_the_bearer_header():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     server.requests = []
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=0.01), daemon=True)
     thread.start()
     try:
         adapter = OpenAIScoringAdapter(

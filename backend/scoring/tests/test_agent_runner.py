@@ -458,7 +458,7 @@ def test_bad_specs_are_rejected_before_anything_runs(change: dict[str, object], 
 @pytest.fixture
 def server(config: ar.RunnerConfig) -> Iterator[tuple[ar.AgentGraderServer, str]]:
     srv = ar.AgentGraderServer(("127.0.0.1", 0), config)
-    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread = threading.Thread(target=lambda: srv.serve_forever(poll_interval=0.01), daemon=True)
     thread.start()
     try:
         yield srv, f"http://127.0.0.1:{srv.server_address[1]}"
