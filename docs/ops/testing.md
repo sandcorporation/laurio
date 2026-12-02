@@ -16,6 +16,10 @@
 서비스 함수가 없고 로직이 뷰 안에만 있는 준비는 HTTP 로 남긴다(요구사항이 붙는 개최, 자가 응답이 붙는 제출 — 각 시험 파일의
 `_publish_contest`·`_submit` 이 요구사항·응답이 있으면 `*_over_http` 로 넘어간다). 공장의 마감은 마감 스캔(`contest-close`)만
 돌린다 — 틱 전체가 남기는 부산물(채점 시도·경보 상태·색인 진행 표시)에 기대는 시험은 틱을 직접 쏜다.
+강의실도 같다(#1575) — 클래스 만들기·문제 만들기·체크리스트·열기·참여는 `tests/classroom_scenarios.py` 의 `create_class`·`create_open_problem`·`join_class` 가
+뷰가 부르는 서비스 함수(`class_authoring.create_class`·`problem_authoring.create_problem`/`add_checklist_item`·`execute_transition`)와 참여 ORM 으로 짓고
+(`tests/world_factory.py` 「강의실」, 대조는 `tests/integration/test_classroom_factory.py`), 채점 키 저장(뷰 안의 `_save_vendor_key`)·로그인·공동 강사 초대·
+소유권 이전·제출·채점 스캔은 HTTP 로 그대로다. 그 요청 자체를 검사하는 시험(클래스 만들기·가입)은 `client.post` 로 직접 부르거나 `join()` 을 쓴다.
 
 시간은 시임이 아니라 주입 가능한 의존성이다(티켓 02, ADR-0003).
 
