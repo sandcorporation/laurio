@@ -14,9 +14,9 @@
 부르는 라우트가 표에 없으면 빨갛다. 공동 강사에게 404 를 내는 라우트가 숨어 남지 않게 하는
 그물이다(spec #558 Further Notes).
 
-준비는 전부 마운트된 HTTP API 로 한다(`tests.classroom_scenarios`). 시험마다 새 세계를
-만든다 — 쓰기 라우트가 세계를 바꾸므로 함께 쓸 수 없다. 준비는 픽스처라 CPU 한도(시험
-본문)에 들지 않는다.
+준비는 전부 마운트된 HTTP API 로 한다(`tests.classroom_scenarios`). 세계는 모듈에서 한 번
+만들고(`tests.shared_world`) 시험마다 savepoint 로 되감는다 — 쓰기 라우트가 세계를 바꿔도 다음
+시험은 갓 만든 세계를 본다. 준비는 픽스처라 CPU 한도(시험 본문)에 들지 않는다.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ import pytest
 
 from classroom.instructor_scope import OWNER_ONLY_MESSAGE
 from tests.ast_scan_support import BACKEND_ROOT
+from tests.shared_world import built_once
 from tests.classroom_scenarios import (
     CLASSES_URL,
     OpenProblem,
@@ -62,8 +63,7 @@ def _post(client, access, url, body=None):
     return response.json()
 
 
-@pytest.fixture
-def world(client, db) -> World:
+def _build_world(client) -> World:
     owner = login(client, "owner")
     co = login(client, "co")
     stranger = login(client, "stranger")
@@ -103,6 +103,17 @@ def world(client, db) -> World:
         co_instructor_id=co_instructor_id,
         transfer_id=transfer["id"],
     )
+
+
+@pytest.fixture(scope="module")
+def _world_once(django_db_setup, django_db_blocker):
+    with built_once(django_db_blocker, _build_world) as world:
+        yield world
+
+
+@pytest.fixture
+def world(_world_once, db) -> World:
+    return _world_once
 
 
 @dataclass(frozen=True)

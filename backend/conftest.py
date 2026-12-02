@@ -179,6 +179,14 @@ def _cpu_key(nodeid: str) -> str:
 # 자체를 시험하는 것(#453, 배포 가드)과 syncdb 는 어긋난다.
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    # 모듈이 함께 보는 세계(`tests/shared_world.py`)의 바깥 트랜잭션은 `transaction=True` 시험 앞에서 닫는다.
+    from tests.shared_world import release_before_transactional_test
+
+    release_before_transactional_test(item)
+
+
 def pytest_configure_node(node):
     # xdist 컨트롤러가 워커를 띄울 때 — 세션 표를 넘겨 모두가 같은 템플릿을 알아본다.
     from tests.db_template import WORKERINPUT_KEY, session_token

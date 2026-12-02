@@ -152,7 +152,7 @@ def test_a_server_that_answers_too_late_is_a_timeout_through_the_real_aiohttp_pa
             pass
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=lambda: server.serve_forever(poll_interval=0.01), daemon=True).start()
     before = _calls("contest", "timeout")
     try:
         adapter = OpenAIScoringAdapter(api_key=SECRET_KEY, model="gpt-4o-mini", timeout=0.3)
