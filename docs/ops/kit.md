@@ -133,14 +133,19 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
 
 - **키 없이도 운영은 뜬다(권장은 병합 전에 넣는 것).** 둘 중 하나라도 비면 `KIT_PRIVACY_SEALING` 이 꺼지고, 새 칸은 비어 있고, 키트 시스템 검사 `kit_core.E173`(키 없음)만 `SILENCED_SYSTEM_CHECKS` 로 가린다. 키를 넣고 재시작하면 새 쓰기부터 채워진다.
   키가 **있는데 틀렸으면** 가리지 않아 부팅 점검이 실패한다(틀린 키로 조용히 뜨지 않는다).
-- 순서: ① 키를 만들어 안전한 곳에 보관하고 `.env.prod` 에 넣는다 → ② 배포(마이그레이션 `accounts 0006·0007`·`verification 0002·0003` — 칸은 DB 기본값 `''` 로 더해 표를 다시 쓰지 않고, 백필은 500개씩 일괄이다) → ③ 키를 마이그레이션 **뒤에** 넣었다면 `docker compose -f docker/compose.prod.yaml exec backend python manage.py backfill_kit_sealed`(멱등 — 옛 칸이 차 있고 새 칸이 빈 행만. 출력은 모델별 훑은·채운·풀 수 없어 건너뛴 행 수).
-- **키를 잃거나 틀리게 바꾸면 새 칸이 든 행을 읽을 때 `DecryptionFailed` 가 난다** — 필드가 행을 읽는 순간 새 칸을 풀기 때문이다(옛 칸을 읽기 전에도). 그래서 키 묶음에서 쓰던 키를 빼지 않는다(회전은 새 키를 앞에 두고 옛 키를 남긴다). 키가 사라지면 새 칸만 비우고(`UPDATE … SET *_sealed = ''`) 키를 새로 넣은 뒤 백필하는 것이 복구다 — 옛 칸이 정본이라 잃는 것이 없다.
+- 순서: ① 키를 만들어 안전한 곳에 보관하고 `.env.prod` 에 넣는다 → ② 배포(마이그레이션 `accounts 0006·0007`·`verification 0002·0003` — 칸은 DB 기본값 `''` 로 더해 표를 다시 쓰지 않고, 백필은 `atomic = False` 로 500개씩 짧은 트랜잭션이라 행 잠금이 끝까지 쌓이지 않고, 도중에 끼어든 파기·재판정을 되살리지 않는다 — 칸마다 「옛 칸이 읽은 값 그대로·새 칸이 빈 때만」 갱신한다) → ③ 키를 마이그레이션 **뒤에** 넣었다면 `docker compose -f docker/compose.prod.yaml exec backend python manage.py backfill_kit_sealed`(멱등 — 옛 칸이 차 있고 새 칸이 빈 행만. 출력은 모델별 훑은·채운·풀 수 없어 건너뛴 행 수).
+- **키를 잃거나 틀리게 바꾸면 새 칸이 든 행을 읽을 때 `DecryptionFailed` 가 난다** — 필드가 행을 읽는 순간 새 칸을 풀기 때문이다(옛 칸을 읽기 전에도). 그래서 키 묶음에서 쓰던 키를 빼지 않는다(회전은 새 키를 앞에 두고 옛 키를 남긴다). 키가 사라지면(되돌릴 수 없는 분실) 새 칸만 비우고(`UPDATE … SET *_sealed = ''`) 키를 새로 넣은 뒤 백필하는 것이 복구다 — 옛 칸이 정본이라 잃는 것이 없다.
 - 이 키들은 `check --deploy` 의 CI 값(`scripts/ci/deploy-check.env`, 가짜)으로 모양을 점검한다.
 
 ### 되돌리기
 
-옛 칸이 정본이라 읽기 경로는 바뀐 것이 없다 — 되돌림은 (a) 키를 지우고 재시작(새 쓰기부터 새 칸이 비고 읽기는 그대로), (b) 코드 revert(칸은 DB 에 남아 옛 코드가 모른 채 지나간다 — 칸에는 DB 기본값이 있어 옛 INSERT 가 깨지지 않는다), (c) 마이그레이션 되돌림(`verification 0002`·`accounts 0006` 이 새 칸을 열째로 지운다 — `0003`·`0007` 의 되돌림은 noop)이다.
-`test_the_sealed_column_migrations_roll_back_and_forward_without_touching_the_old_columns` 가 (c) 를, `test_reads_come_from_the_old_columns_so_blank_sealed_columns_change_nothing` 이 새 칸을 비워도 읽기가 같다는 것을 지킨다.
+읽기 경로는 아직 옛 칸이지만, **새 칸이 한 행이라도 채워진 운영에서는 키를 빼면 안 된다** — `EncryptedField` 가 모델을 조회하는 순간 새 칸을 풀어서, 키가 없으면 옛 칸만 읽으려 해도 `KitConfigError` 가 난다(요청 전체가 죽는다). 되돌리는 길은 아래 셋이다.
+
+- **(a) 키를 둔 채 코드를 되돌린다(권장).** 코드 revert(옛 코드는 새 칸을 모른 채 지나간다 — 칸에는 DB 기본값이 있어 옛 INSERT 가 깨지지 않는다). 키는 그대로 두므로 새 칸이 남아 있어도 읽기가 멀쩡하다.
+- **(b) 키를 빼야 한다면 순서가 있다.** ① 쓰기를 멈춘다(코드를 먼저 되돌리거나 점검 상태) → ② 키를 **둔 채** 새 칸을 비운다(`UPDATE verification_verification SET real_name_sealed='', birth_date_sealed='', ci_sealed='', di_sealed=''` · `UPDATE accounts_phonecontact SET phone_number_sealed=''` — 옛 칸이 정본이라 잃는 것이 없다) → ③ 그 뒤에 키를 빼고 재시작. 키를 먼저 빼면 ②를 하기 전에 조회가 죽는다.
+- (c) 마이그레이션 되돌림(`verification 0002`·`accounts 0006` 이 새 칸을 열째로 지운다 — `0003`·`0007` 의 되돌림은 noop)도 키를 둔 채 한다.
+
+`test_removing_the_keys_after_sealed_columns_were_written_breaks_reads_until_the_sealed_columns_are_emptied` 가 「키를 넣고 저장 → 키를 빼면 조회 실패 → 새 칸을 비우면 다시 읽힘」을, `test_the_sealed_column_migrations_roll_back_and_forward_without_touching_the_old_columns` 가 (c) 를, `test_reads_come_from_the_old_columns_so_blank_sealed_columns_change_nothing` 이 새 칸을 비워도 읽기가 같다는 것을 지킨다.
 
 ### `purge_identity` 를 키트 파기 훅에 거는가 — 1단계에서는 걸지 않는다
 

@@ -350,3 +350,78 @@ def test_backfill_command_fills_phone_contacts_and_verifications_and_reports_cou
     assert "accounts.PhoneContact: 훑은 행 1 · 채운 행 1" in out.getvalue()
     assert "verification.Verification: 훑은 행 1 · 채운 행 1" in out.getvalue()
     assert PhoneContact.objects.get(user=user).phone_number_sealed == _PHONE
+
+
+# --- (6) 백필 도중 파기·재판정이 끼어드는 경쟁 -------------------------------------------
+
+
+def _purging_read(pk: int, *, minor_only: bool = False):
+    """옛 칸을 푸는 도중(읽기와 쓰기 사이) 다른 트랜잭션이 파기·재판정을 커밋한 것처럼 흉내 낸다."""
+    from core.crypto import decrypt
+
+    def read(value: str) -> str:
+        plain = decrypt(value)
+        fresh = Verification.objects.get(pk=pk)
+        if minor_only:
+            fresh.erase_ci_di()
+        else:
+            fresh.erase_identity_columns()
+        fresh.save()
+        return plain
+
+    return read
+
+
+@pytest.mark.django_db
+def test_backfill_does_not_resurrect_an_identity_purged_between_read_and_write():
+    verification = _legacy_only_verification(_user("race"))
+    pairs = [SealedColumn(c.old, c.new, read=_purging_read(verification.pk)) for c in _VERIFICATION_PAIRS]
+
+    result = backfill_sealed(Verification, pairs)
+
+    assert result.filled == 0
+    for column in ["real_name_encrypted", "ci_encrypted", *_SEALED_COLUMNS]:
+        assert _raw_verification(column, verification.pk) == "", f"{column} 에 파기된 신원이 되살아났다"
+    # 다시 돌려도 되살릴 것이 없다.
+    assert backfill_sealed(Verification, _VERIFICATION_PAIRS).filled == 0
+    assert _raw_verification("ci_sealed", verification.pk) == ""
+
+
+@pytest.mark.django_db
+def test_backfill_does_not_write_ci_di_back_after_an_underage_reassessment_but_fills_the_rest():
+    verification = _legacy_only_verification(_user("race-minor"))
+    pairs = [SealedColumn(c.old, c.new, read=_purging_read(verification.pk, minor_only=True)) for c in _VERIFICATION_PAIRS]
+
+    backfill_sealed(Verification, pairs)
+
+    assert _raw_verification("ci_sealed", verification.pk) == ""
+    assert _raw_verification("di_sealed", verification.pk) == ""
+    # 지워지지 않은 칸은 옛 칸과 같은 값으로 채워진다.
+    reloaded = Verification.objects.get(pk=verification.pk)
+    assert reloaded.real_name_sealed == _NAME and reloaded.birth_date_sealed == _BIRTH.isoformat()
+
+
+# --- (7) 키를 넣은 뒤 빼면 새 칸이 든 행을 읽지 못한다 --------------------------------------
+
+
+@pytest.mark.django_db
+def test_removing_the_keys_after_sealed_columns_were_written_breaks_reads_until_the_sealed_columns_are_emptied(monkeypatch):
+    """`docs/ops/kit.md` 「되돌리기」 — 한 번 넣은 키는 빼지 않는다. 빼면 조회가 실패하고, 새 칸을 비워야 다시 읽힌다."""
+    verification = _verified(_user("keyless"))
+    assert _raw_verification("ci_sealed", verification.pk).startswith("enc1:")
+
+    monkeypatch.delenv("KIT_ENCRYPTION_KEYS", raising=False)
+    monkeypatch.delenv("KIT_BLIND_INDEX_KEY", raising=False)
+    with override_settings(
+        KIT_PRIVACY_SEALING=False, SANDCORP_KIT={**settings.SANDCORP_KIT, "ALLOW_FAKE": False}
+    ):
+        with pytest.raises(Exception, match=r"(?i)key|키"):
+            Verification.objects.get(pk=verification.pk)
+
+        # 문서의 복구 순서 — 쓰기를 멈춘 상태에서 새 칸을 비우면 옛 칸이 정본이라 다시 읽힌다.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE verification_verification SET real_name_sealed = '', birth_date_sealed = '', ci_sealed = '', di_sealed = '' WHERE id = %s",
+                [verification.pk],
+            )
+        assert Verification.objects.get(pk=verification.pk).ci == _CI

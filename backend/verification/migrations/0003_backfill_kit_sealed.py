@@ -22,6 +22,10 @@ def backfill(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
+    # 배치마다 짧은 트랜잭션(`backfill_sealed`)으로 쓴다 — 마이그레이션 전체를 한 트랜잭션으로 묶으면 행 잠금이 백필 끝까지
+    # 쌓여 파기·탈퇴·재확인을 오래 막는다. 스키마 마이그레이션(0006·0002)은 그대로 atomic 이다.
+    atomic = False
+
     dependencies = [("verification", "0002_kit_sealed_columns")]
 
     operations = [migrations.RunPython(backfill, migrations.RunPython.noop)]
