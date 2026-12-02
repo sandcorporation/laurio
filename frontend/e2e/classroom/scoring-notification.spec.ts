@@ -81,6 +81,8 @@ test("채점이 끝나면 알림이 오고, 그 알림을 누르면 그 시도�
   expect(submitResponse.ok()).toBeTruthy();
   const submissionId = (await submitResponse.json()).id as number;
 
+  // 폴링 간격은 100ms 로 고정한다 — 기본(100→250→500→1000ms)은 채점이 끝난 뒤 다음 간격까지 최대 1초를 더 기다려
+  // 시험 3초 한도를 넘나들었다(#1593). 요청은 수십 ms 다.
   await expect
     .poll(
       async () => {
@@ -89,7 +91,7 @@ test("채점이 끝나면 알림이 오고, 그 알림을 누르면 그 시도�
         );
         return (await mine.json()).submissions[0]?.status;
       },
-      { timeout: 2_500 },
+      { timeout: 2_500, intervals: [100] },
     )
     .toBe("scored");
 
@@ -154,13 +156,14 @@ test("같은 문제의 묶음 줄은 서버가 말하는 지금 상태와 시도
       data: { value: `https://github.com/octocat/${repository}`, submission_format: "repository" },
     });
     expect(submitted.ok()).toBeTruthy();
+    // 간격 100ms 고정 — 위 같은 까닭(#1593).
     await expect
       .poll(
         async () => {
           const mine = await (await api.get(`${problemUrl}/mine`)).json();
           return mine.submissions.filter((s: { status: string }) => s.status === "scored").length;
         },
-        { timeout: 2_500 },
+        { timeout: 2_500, intervals: [100] },
       )
       .toBe(index + 1);
   }
