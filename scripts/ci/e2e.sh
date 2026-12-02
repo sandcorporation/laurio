@@ -38,6 +38,11 @@ if [ -n "${CODEMIT_IMAGE_TAG:-}" ]; then
   build_flag=()
   # shellcheck source=scripts/ci/ghcr-login.sh
   . scripts/ci/ghcr-login.sh
+elif [ "${CODEMIT_E2E_PREBUILT:-}" = 1 ]; then
+  # 미리 구운 길(#1572) — 굽는 잡이 한 번 구워 올린 이미지를 조각이 불러와 둔 채로 온다(`e2e-images.sh load`). 조각마다 같은 Next 빌드를
+  # 되풀이하던 것(116초)이 없다. 이름은 compose.ci-prebuilt.yaml 이 못 박는다. 이미지가 없으면 굽지 않고 실패한다.
+  export CODEMIT_E2E_BACKEND_TAG=prebuilt
+  build_flag=()
 else
   # 굽는 길 — backend·events·grader 는 한 번만 굽는다(#1136). 이미지 이름은 실행마다 달라야 해 프로젝트 이름을 태그로 쓴다.
   export CODEMIT_E2E_BACKEND_TAG="$project"
@@ -48,6 +53,7 @@ if [ -n "${CODEMIT_BK_CACHE:-}" ]; then
 fi
 # 겹치는 순서가 중요하다 — 층 캐시 파일이 events·grader 에 build 를 다시 달므로 이 파일이 그 뒤여야 build 가 비워진 채 남는다.
 if [ -z "${CODEMIT_IMAGE_TAG:-}" ]; then C+=(-f docker/compose.ci-backend-shared.yaml); fi
+if [ "${CODEMIT_E2E_PREBUILT:-}" = 1 ] && [ -z "${CODEMIT_IMAGE_TAG:-}" ]; then C+=(-f docker/compose.ci-prebuilt.yaml); fi
 # 정리에서 구운 이미지를 지운다(`--rmi local`) — 일회용 GitHub 호스팅 실행기(GITHUB_ACTIONS=true)에서는 뺀다(#1136): 실행기째
 # 버려져 지울 이유가 없고 지우는 데 26초가 들었다. 굽는 길의 Docker VM 이 남는 노드·로컬에서는 그대로다.
 rmi_flag=(--rmi local)
@@ -108,6 +114,14 @@ summary=test-results/summary.txt
 if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
   bash scripts/ci/host-sample.sh test-results/host </dev/null >/dev/null 2>&1 &
   sampler=$!
+fi
+
+# 미리 구운 이미지가 불러와져 있는지 — 없으면 compose 가 조용히 굽기 시작하지 않게 여기서 멈춘다(#1572)
+if [ "${CODEMIT_E2E_PREBUILT:-}" = 1 ] && [ -z "${CODEMIT_IMAGE_TAG:-}" ]; then
+  for service in backend "${apps[@]}"; do
+    image="codemit-e2e-$service:prebuilt"
+    docker image inspect "$image" >/dev/null 2>&1 || { echo "미리 구운 이미지가 없다: $image (e2e-images.sh load 를 먼저)"; exit 1; }
+  done
 fi
 
 read_port() { "${C[@]}" port "$1" "$2" | head -n 1 | sed 's/.*://'; }

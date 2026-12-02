@@ -76,6 +76,8 @@ jobs:
       # e2e(#1089) — PR 에서만 바뀐 앱의 시험을 조각 나란히로(e2e_plan.py). 대기열은 돌지 않는다(#1111).
       e2e: ${{ steps.plan.outputs.e2e }}
       e2e_matrix: ${{ steps.plan.outputs.e2e_matrix }}
+      # e2e 조각이 쓸 이미지(#1572) — e2e-images 잡이 서비스마다 한 번 굽는다. 조각이 쓰는 앱만(e2e.sh 의 앱 고르기와 같다)
+      e2e_images: ${{ steps.plan.outputs.e2e_images }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -126,8 +128,11 @@ jobs:
               e2e=$(sed -n 's/^E2E=//p' <<<"$e2e_plan"); e2e_matrix=$(sed -n 's/^MATRIX=//p' <<<"$e2e_plan")
             fi
           fi
+          # e2e.sh 가 프로젝트마다 띄우는 앱: public→frontend, operator→operator, classroom→frontend+classroom. backend 는 늘.
+          e2e_images=$(jq -c '(["backend"] + ([.include[].project] | unique | map(if . == "public" then ["frontend"] elif . == "operator" then ["operator"] else ["frontend","classroom"] end) | add // [])) | unique' <<<"$e2e_matrix")
           {
             echo "e2e=$e2e"
+            echo "e2e_images=$e2e_images"
             echo "e2e_matrix=$e2e_matrix"
             echo "tests=$tests"
             echo "back=$back"
@@ -164,18 +169,14 @@ jobs:
           bash scripts/ci/cpu_reference_watch_test.sh
           bash scripts/ci/e2e_gate_test.sh
 
-  checks:
-    name: checks ${{ matrix.name }}
+  # CI 이미지를 한 번만 굽는다(#1572) — checks 조각마다 굽던 61초(층 캐시가 적중해도 `--load` 로 내보내는 시간)를 없앤다.
+  # 조각은 이 잡의 아티팩트(zstd, 압축 없이 올린다)를 받아 불러온다.
+  ci-image:
+    name: CI 이미지
     needs: plan
     if: needs.plan.outputs.tests == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      # 같은 matrix 안은 GitHub 가 바로 멈춘다. 잡 사이는 `빨리 멈춤`(#1139)
-      fail-fast: true
-      matrix:
-        # sub-checks.sh 의 묶음(#932) — pytest 는 시험 파일을 조각으로 나눈다. 어느 묶음·어느 시험을 돌지는 plan 이 바뀐 경로로 고른다(#1082·#1088)
-        include: ${{ fromJSON(needs.plan.outputs.matrix).include }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -189,12 +190,44 @@ jobs:
           path: /tmp/bk/ci
           key: bk-ci-${{ hashFiles('docker/ci.Dockerfile','backend/uv.lock','vendor/SHA256SUMS','pnpm-lock.yaml') }}
           restore-keys: bk-ci-
+      - name: CI 이미지 굽고 내보내기(ci-image.sh)
+        run: bash scripts/ci/ci-image.sh build /tmp/ci-image/ci.tar.zst
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ci-image
+          path: /tmp/ci-image/ci.tar.zst
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  checks:
+    name: checks ${{ matrix.name }}
+    needs: [plan, ci-image]
+    if: needs.plan.outputs.tests == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      # 같은 matrix 안은 GitHub 가 바로 멈춘다. 잡 사이는 `빨리 멈춤`(#1139)
+      fail-fast: true
+      matrix:
+        # sub-checks.sh 의 묶음(#932) — pytest 는 시험 파일을 조각으로 나눈다. 어느 묶음·어느 시험을 돌지는 plan 이 바뀐 경로로 고른다(#1082·#1088)
+        include: ${{ fromJSON(needs.plan.outputs.matrix).include }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      # 이미지는 ci-image 잡이 구웠다(#1572) — 여기서는 받아 불러오기만(buildx·층 캐시 복원 없음)
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ci-image
+          path: /tmp/ci-image
       - name: 검사 묶음(sub-checks.sh)
         env:
           # 마이그레이션 호환 검사(#1091)의 base — PR 은 병합 대상, 대기열은 그 머지 커밋의 base, main 뒤따른 검사(#1325)는 push 전 main
           CODEMIT_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           # PR 의 선택 실행이 고른 시험 파일(#1088) — 빈 값이면 전부(pytest_shards.py pick)
           CODEMIT_PYTEST_FILES: ${{ needs.plan.outputs.pytest_files }}
+          CODEMIT_CI_IMAGE_TAR: /tmp/ci-image/ci.tar.zst
         run: bash scripts/ci/sub-checks.sh ${{ matrix.args }}
       # pytest 조각의 시간 기록(#1083) — 초록이어도 올린다. scripts/ci/pytest-durations-update.sh 가 받아 기록을 다시 쓴다.
       # 전부를 돈 실행만(#1088) — 일부만 돈 PR 의 junit 으로 기록을 쓰면 안 돈 파일이 0초가 된다
@@ -309,17 +342,18 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: agent-grader 이미지·두 CLI(agent-grader-check.sh)
         run: bash scripts/ci/agent-grader-check.sh
-  e2e:
-    name: e2e ${{ matrix.name }}
+  # e2e 이미지를 서비스마다 한 번 굽는다(#1572) — 조각마다 같은 Next 빌드를 되풀이하던 것(classroom 조각 116초)을 없앤다.
+  # 서비스가 서로 다른 실행기에서 나란히 구워진다. 조각은 아티팩트를 받아 불러오고 굽지 않는다(e2e.sh CODEMIT_E2E_PREBUILT=1).
+  e2e-images:
+    name: e2e 이미지 ${{ matrix.app }}
     needs: plan
     if: needs.plan.outputs.e2e == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
     strategy:
       fail-fast: true
       matrix:
-        # e2e_plan.py 가 기록된 시험 시간으로 나눈 조각(#1112) — 조각마다 실행기가 하나라 스택을 따로 굽고 나란히 돈다(일꾼은 그대로 1개)
-        include: ${{ fromJSON(needs.plan.outputs.e2e_matrix).include }}
+        app: ${{ fromJSON(needs.plan.outputs.e2e_images) }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -330,33 +364,69 @@ jobs:
         name: 이미지 층 캐시 키(앱 빌드 문맥 해시, #1137)
         run: bash scripts/ci/bk-keys.sh >>"$GITHUB_OUTPUT"
       - id: bk-backend
+        if: matrix.app == 'backend'
         name: 이미지 층 캐시 복원(backend)
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: /tmp/bk/backend
           key: bk-backend-${{ hashFiles('docker/backend.Dockerfile','backend/uv.lock','vendor/SHA256SUMS') }}
           restore-keys: bk-backend-
-      - id: bk-frontend
-        name: 이미지 층 캐시 복원(frontend)
+      - id: bk-app
+        if: matrix.app != 'backend'
+        name: 이미지 층 캐시 복원(${{ matrix.app }})
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
-          path: /tmp/bk/frontend
-          key: ${{ steps.bk-keys.outputs.frontend }}
-          restore-keys: bk-frontend-
-      - id: bk-operator
-        name: 이미지 층 캐시 복원(operator)
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+          path: /tmp/bk/${{ matrix.app }}
+          key: ${{ steps.bk-keys.outputs[matrix.app] }}
+          restore-keys: bk-${{ matrix.app }}-
+      - name: 굽고 내보내기(e2e-images.sh)
+        run: bash scripts/ci/e2e-images.sh build ${{ matrix.app }} /tmp/e2e-images/${{ matrix.app }}.tar.zst
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          path: /tmp/bk/operator
-          key: ${{ steps.bk-keys.outputs.operator }}
-          restore-keys: bk-operator-
-      - id: bk-classroom
-        name: 이미지 층 캐시 복원(classroom)
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+          name: e2e-image-${{ matrix.app }}
+          path: /tmp/e2e-images/${{ matrix.app }}.tar.zst
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  e2e:
+    name: e2e ${{ matrix.name }}
+    needs: [plan, e2e-images]
+    if: needs.plan.outputs.e2e == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      matrix:
+        # e2e_plan.py 가 기록된 시험 시간으로 나눈 조각(#1112) — 조각마다 실행기가 하나라 스택을 따로 띄우고 나란히 돈다(일꾼은 그대로 1개)
+        include: ${{ fromJSON(needs.plan.outputs.e2e_matrix).include }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          path: /tmp/bk/classroom
-          key: ${{ steps.bk-keys.outputs.classroom }}
-          restore-keys: bk-classroom-
+          persist-credentials: false
+      # 이미지는 e2e-images 잡이 구웠다(#1572) — 이 조각이 쓰는 앱만 받아 불러온다(굽지 않으니 buildx·층 캐시 복원 없음).
+      # e2e.sh 의 앱 고르기와 같다: public→backend·frontend, operator→backend·operator, classroom→backend·frontend·classroom.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: e2e-image-backend
+          path: /tmp/e2e-images
+      - if: matrix.project == 'public' || matrix.project == 'classroom'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: e2e-image-frontend
+          path: /tmp/e2e-images
+      - if: matrix.project == 'operator'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: e2e-image-operator
+          path: /tmp/e2e-images
+      - if: matrix.project == 'classroom'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: e2e-image-classroom
+          path: /tmp/e2e-images
+      - name: 이미지 불러오기(e2e-images.sh)
+        run: bash scripts/ci/e2e-images.sh load /tmp/e2e-images
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
@@ -379,6 +449,8 @@ jobs:
         env:
           # Playwright 를 scripts/ci/playwright-image(판·다이제스트 고정, 판 ≠ lockfile 이면 실패)에서 — apt·브라우저 CDN 없음(#1109)
           CODEMIT_E2E_PLAYWRIGHT_IMAGE: 1
+          # 굽지 않고 불러온 이미지를 띄운다(#1572, 위 e2e-images 잡)
+          CODEMIT_E2E_PREBUILT: 1
           # 호스팅 실행기는 코어가 적어(비공개 2·공개 4) 앱 셋·백엔드와 일꾼 둘이 다투면 3초 한도를 넘는다
           CODEMIT_E2E_WORKERS: 1
           CODEMIT_E2E_TARGETS: ${{ matrix.project }}
@@ -397,7 +469,9 @@ jobs:
   # 실행기를 몇 분 늦게 받는다(시험 PR 에서 5분 — 그동안 실패를 못 본다).
   fail-fast:
     name: 빨리 멈춤
-    runs-on: ubuntu-latest
+    # 실행 내내 API 를 10초마다 보며 기다리기만 한다 — 표준 실행기 슬롯(공개 저장소 동시 20)을 하나 쥐고 있으면 한 실행의 동시 잡이
+    # 한도를 넘어 조각이 큐에서 기다렸다(최대 87~136초, #1572). 1코어 컨테이너 실행기 ubuntu-slim 은 슬롯 풀이 따로다.
+    runs-on: ubuntu-slim
     # plan(5분) 뒤 가장 긴 잡의 한도(60분)를 넘겨 본다 — 이 잡이 먼저 끝나면 빨라지지 않을 뿐이다
     timeout-minutes: 75
     permissions:

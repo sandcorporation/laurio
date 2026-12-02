@@ -23,14 +23,22 @@ trap 'exit 130' INT TERM
 
 rm -rf test-results && mkdir -p test-results
 
-echo "CI 이미지 굽는 중($image)…"
-# 층 캐시(GitHub Actions, #932): CODEMIT_BK_CACHE 가 있으면 복원한 층을 읽고(buildx 컨테이너 빌더라 --load),
-# 저장은 release-cache.yml 의 cache 잡이 한다(#1090).
-build_cache=()
-if [ -n "${CODEMIT_BK_CACHE:-}" ]; then
-  build_cache=(--load --cache-from "type=local,src=$CODEMIT_BK_CACHE/ci")
+if [ -n "${CODEMIT_CI_IMAGE_TAR:-}" ]; then
+  # 한 번 구운 이미지를 받아 쓴다(#1572) — ci-image 잡이 굽고(scripts/ci/ci-image.sh) 조각마다 되풀이하던 굽기 61초가 없다.
+  started=$SECONDS
+  bash scripts/ci/ci-image.sh load "$CODEMIT_CI_IMAGE_TAR" || { echo "CI 이미지를 불러오지 못했다"; exit 1; }
+  docker tag codemit-ci:shared "$image"
+  echo "CI 이미지 불러옴($((SECONDS - started))초)"
+else
+  echo "CI 이미지 굽는 중($image)…"
+  # 층 캐시(GitHub Actions, #932): CODEMIT_BK_CACHE 가 있으면 복원한 층을 읽고(buildx 컨테이너 빌더라 --load),
+  # 저장은 release-cache.yml 의 cache 잡이 한다(#1090).
+  build_cache=()
+  if [ -n "${CODEMIT_BK_CACHE:-}" ]; then
+    build_cache=(--load --cache-from "type=local,src=$CODEMIT_BK_CACHE/ci")
+  fi
+  docker build -q -f docker/ci.Dockerfile ${build_cache[@]+"${build_cache[@]}"} -t "$image" . >/dev/null || { echo "CI 이미지를 굽지 못했다"; exit 1; }
 fi
-docker build -q -f docker/ci.Dockerfile ${build_cache[@]+"${build_cache[@]}"} -t "$image" . >/dev/null || { echo "CI 이미지를 굽지 못했다"; exit 1; }
 
 docker network create "$net" >/dev/null
 # 버릴 DB 라 디스크 동기화를 끈다 — dev compose 와 같은 이유(커밋 대기가 시험 시간을 먹는다).
