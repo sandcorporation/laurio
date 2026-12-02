@@ -190,6 +190,9 @@ INSTALLED_APPS = [
     # 공용 키트(스펙 #1553, `vendor/`). 운영자 세션·권한·감사에만 얇게 쓴다 — 참가자 JWT·자체 OAuth·MCP·
     # 결제·개인정보는 앱 그대로다. 키트 앱 라벨은 `kit_<모듈>` 이라 앱 테이블과 겹치지 않는다.
     "sandcorp_kit.core",
+    # 감사(스펙 #1553 T03) — 운영자 로그인·로그아웃·거절을 새로 기록한다. 앱의 기존 기록(`HostingPermissionChange`·
+    # `ConnectedAppWrite`·장부)은 그대로 둔다(이중 기록 감수).
+    "sandcorp_kit.audit",
 ]
 
 MIDDLEWARE = [
@@ -233,6 +236,9 @@ MIDDLEWARE = [
     # 키트 `TenantMiddleware` 앞이어야 한다(`TenantMiddleware` 가 이 주입을 먼저 본다). 세션 사용자(운영자)가 있으면
     # 아무것도 걸지 않는다. 최종 순서는 `tests/test_kit_middleware_order.py` 가 지킨다.
     "core.kit_bridge.ParticipantPrincipalMiddleware",
+    # 키트 감사 문맥(요청 id·IP·주체) — Tenant 앞이어야 테넌트 거부도 기록한다. IP 는 `REMOTE_ADDR` 그대로(BFF 뒤라
+    # 컨테이너 주소 — 스펙 E15, 키트 형식 raw).
+    "sandcorp_kit.audit.middleware.AuditMiddleware",
     # 키트 테넌트 문맥(단일 모드 — 기본 테넌트 하나)과 세션 주체. `AuthenticationMiddleware` 뒤여야 한다.
     "sandcorp_kit.core.middleware.TenantMiddleware",
     # 요청 하나 = PlatformPolicy 스코프 하나(#145, ADR-0023) — 그 안에서 `policies.scope.
@@ -252,6 +258,8 @@ SANDCORP_KIT = {
     "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
 }
 EMAIL_BACKEND = "sandcorp_kit.core.mail.GuardedBackend"
+# 감사 해시 사슬 — 행마다 앞 행의 해시를 이어 사후 변조를 잡는다(`manage.py kit_audit_verify`).
+SANDCORP_KIT["AUDIT"] = {"HASH_CHAIN": True}
 
 TEMPLATES = [
     {

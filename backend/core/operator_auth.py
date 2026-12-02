@@ -17,6 +17,7 @@ from django.conf import settings
 from django.http import JsonResponse
 from ninja.errors import HttpError
 
+from .kit_audit import security
 from .observability import set_sentry_user_id
 
 # 세션 쿠키로 인증하는 표면들. 쿠키는 브라우저가 자동으로 실어 보내므로 이들의
@@ -98,6 +99,8 @@ class OperatorAuth:
         if user is None or not user.is_authenticated or not user.is_active:
             return None
         if not user.is_staff:
+            # 거절을 감사에 남긴다(보안 기록 — 별도 연결, 실패해도 응답은 그대로다. #1557).
+            security("operator.access", "not_staff")
             raise HttpError(403, "Operator 권한이 필요합니다.")
         # 운영자 화면에서 난 오류도 누구에게 났는지 알아야 한다 — JWT 경로
         # (accounts.middleware)와 같이 내부 id 하나만 붙인다.
@@ -117,5 +120,6 @@ class SuperuserOperatorAuth(OperatorAuth):
         if user is None:
             return None
         if not user.is_superuser:
+            security("operator.manage", "not_superuser")
             raise HttpError(403, "Operator 를 관리하려면 상위 등급이 필요합니다.")
         return user

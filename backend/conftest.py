@@ -284,6 +284,26 @@ def _guarded_locmem_mail(django_test_environment):
     override.disable()
 
 
+_security_writes_seen = 0
+
+
+@pytest.fixture(autouse=True)
+def _forget_kit_security_log(django_db_blocker):
+    """키트 보안 기록(#1557)은 업무 트랜잭션 밖의 별도 연결로 커밋돼 시험 트랜잭션을 롤백해도 남는다 — 앞 시험이
+    남긴 것을 이 시험 전에 지운다. 별도 연결 쓰기가 없었으면 아무것도 하지 않는다(키트 시험 도우미와 같은 모양)."""
+
+    global _security_writes_seen
+
+    from sandcorp_kit.audit.security import separate_writes
+    from sandcorp_kit.audit.testing import forget_committed_security_log
+
+    if separate_writes() == _security_writes_seen:
+        return
+    with django_db_blocker.unblock():
+        forget_committed_security_log()
+    _security_writes_seen = separate_writes()
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _load_urlconf_before_any_test(request):
     """이 워커가 돌 시험의 URLconf 를 시험 전에 한 번씩 적재한다(2026-10-02).

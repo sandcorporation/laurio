@@ -12,13 +12,15 @@
 from __future__ import annotations
 
 from django.contrib.auth import authenticate, get_user_model, login, logout
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.http import HttpRequest
 from ninja import Router, Schema
 from pydantic import Field
 from ninja.errors import HttpError
 
+from core.kit_audit import security
 from core.operator_auth import OperatorAuth, SuperuserOperatorAuth
+from sandcorp_kit.audit.record import record_change
 
 from .operators import (
     OperatorInvariantError,
@@ -79,10 +81,22 @@ def operator_login(request: HttpRequest, payload: OperatorLoginIn):
     if user is None or not user.is_staff:
         # Operator 가 아닌 계정이 올바른 비밀번호를 냈더라도 같은 문구다. 참가자는
         # 애초에 비밀번호가 봉인되어 있지만(ADR-0013), 그 사실이 여기서 드러날
-        # 이유는 없다.
+        # 이유는 없다. 감사에서만 둘을 가른다 — 응답은 단일 문구이고 아이디는 싣지 않는다(#1557).
+        security("auth.login.failed", "invalid_credentials" if user is None else "not_operator")
         raise HttpError(401, _LOGIN_FAILED)
 
-    login(request, user)
+    # 변경 기록은 업무와 같은 트랜잭션이다 — 기록이 실패하면 `last_login` 도 되돌아가고 응답은 5xx 라
+    # 세션 쿠키가 나가지 않는다. 로그인 전이라 행위자는 익명이고 대상이 사용자다.
+    with transaction.atomic():
+        login(request, user)
+        record_change(
+            "auth.login.succeeded",
+            target_type="user",
+            target_id=user.pk,
+            changes={},
+            meta={"method": "password"},
+            tenant_id=None,
+        )
     return 200, OperatorOut(
         id=user.id,
         username=user.username,
@@ -95,7 +109,16 @@ def operator_login(request: HttpRequest, payload: OperatorLoginIn):
 def operator_logout(request: HttpRequest):
     """세션을 지운다 — 다음 요청부터 그 자리에서 막힌다."""
 
-    logout(request)
+    with transaction.atomic():
+        record_change(
+            "auth.logout",
+            target_type="user",
+            target_id=request.auth.pk,
+            changes={},
+            meta={},
+            tenant_id=None,
+        )
+        logout(request)
     return 200, {"detail": "로그아웃되었습니다."}
 
 
