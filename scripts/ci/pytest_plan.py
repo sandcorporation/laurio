@@ -37,9 +37,12 @@ from pytest_shards import read_record, test_files  # noqa: E402
 from tests_layout import touched as _touched  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-#: 조각 하나가 맡을 시험 시간(기록 기준, 초). 기록 합 ~720초 → 전부면 6조각, 조각마다 xdist 로 ~60초.
-SHARD_SECONDS = 120.0
-MAX_SHARDS = 6
+#: 조각 하나가 맡을 시험 시간(기록 기준, 초). 기록 합 ~720초 → 전부면 5조각, 조각마다 xdist 로 ~75초.
+#: 6조각(120초)이던 것을 5조각으로 줄였다(#1572) — CI 이미지를 한 번만 굽고 조각은 불러오기만 해서(굽기 61초 → 불러오기 20초)
+#: 조각의 시험 밖 시간이 ~70초가 됐다. 조각 시간 ≈ 70 + 시험 본문이라 5조각이면 150초 안쪽이다. 작업마다 3분 규칙이라 조각을 더 쪼개
+#: 맞추지 않고 시험·준비를 줄여 이 수를 내려 간다(docs/ops/ci-speed.md).
+SHARD_SECONDS = 150.0
+MAX_SHARDS = 5
 #: 통합 시험마다 닿는 앱 — 시험 파일 전부를 읽어 1초 남짓이라 한 번만
 touched = functools.cache(_touched)
 

@@ -130,9 +130,14 @@ pw_image=""; pw_pull=""
 if [ "${CODEMIT_E2E_PLAYWRIGHT_IMAGE:-}" = 1 ]; then
   pw_image=$(python3 scripts/ci/playwright_image.py) || exit 1
   echo "Playwright 이미지 $pw_image"
-  pw_started=$SECONDS
-  { docker pull -q "$pw_image" && echo "받기 $((SECONDS - pw_started))초"; } >test-results/playwright-pull.log 2>&1 &
-  pw_pull=$!
+  # 받기는 1.4GB 라 디스크를 붙들어, 스택 첫 컨테이너(minio)를 만드는 데 18~30초가 걸렸다(#1572 측정). 미리 구운 길(굽기가 없다)에서는
+  # 스택을 띄운 뒤로 미룬다 — 앱이 backend 를 기다리는 20초가 받기를 덮는다. 굽는 길은 굽기와 겹쳐 처음부터 받는다.
+  pw_pull_now() {
+    pw_started=$SECONDS
+    { docker pull -q "$pw_image" && echo "받기 $((SECONDS - pw_started))초"; } >test-results/playwright-pull.log 2>&1 &
+    pw_pull=$!
+  }
+  [ "${CODEMIT_E2E_PREBUILT:-}" = 1 ] || pw_pull_now
 fi
 
 # 굽기는 minio·인프라 이미지 받기보다 먼저 배경으로 시작한다(#1171) — 예전에는 `up -d --build` 가 인프라 이미지를 다 받은 뒤에야
@@ -154,6 +159,7 @@ if [ -n "$bake_pid" ]; then
 fi
 # 구운 뒤에는 `--build` 없이 띄운다 — 다시 굽기를 걸면 층이 CACHED 여도 이미지를 한 번 더 내보내고 들인다.
 "${C[@]}" up -d "${apps[@]}" events grader || { echo "스택을 띄우지 못했다"; exit 1; }
+if [ -n "$pw_image" ] && [ "${CODEMIT_E2E_PREBUILT:-}" = 1 ]; then pw_pull_now; fi
 # 이 실행이 띄운 이미지의 digest — 「e2e 가 본 이미지 = prod 에 간 이미지」를 나중에 맞춰 본다(#712).
 for service in backend "${apps[@]}"; do
   image=$("${C[@]}" images -q "$service" 2>/dev/null | head -n 1)

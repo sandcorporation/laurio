@@ -115,7 +115,8 @@ class Integration(unittest.TestCase):
 class Shards(unittest.TestCase):
     def test_shard_count_follows_recorded_time(self) -> None:
         self.assertEqual(pytest_plan.shard_count(["x.py"], {"x.py": 10.0}), 1)
-        self.assertEqual(pytest_plan.shard_count(["x.py", "y.py"], {"x.py": 200.0, "y.py": 100.0}), 3)
+        self.assertEqual(pytest_plan.shard_count(["x.py", "y.py"], {"x.py": 200.0, "y.py": 100.0}), 2)  # 300초 ÷ SHARD_SECONDS(150)
+        self.assertEqual(pytest_plan.shard_count(["x.py", "y.py"], {"x.py": 200.0, "y.py": 101.0}), 3)
         self.assertEqual(pytest_plan.shard_count(["x.py"], {"x.py": 10_000.0}), pytest_plan.MAX_SHARDS)
 
     def test_picker_honours_the_plan_file_list(self) -> None:
