@@ -305,6 +305,8 @@ pango·harfbuzz-subset 시스템 라이브러리가 들어간다(`docker/backend
 서버로 부른다) — 새 REQUESTED Payment 자체가 안 생기므로 사실상 부를 일이
 없어진다. 지급·원장은 그대로 연다 — 이미 확정된 지급을 마무리하는 표면이다.
 
+**`/payments/webhook` 은 서명이 맞아도 본문을 그대로 믿지 않는다**(#1567) — 실물 PG 어댑터(`PAYMENT_ADAPTER_MODE` 가 Fake 아님)에서는 본문의 `status` 를 PG 조회(`query_status`·`query_refund_status`)와 맞춰 본 뒤에만 반영한다. 다르면 409(아무것도 안 바뀐다), 조회가 실패하면 502·503(보낸 쪽이 다시 보낸다). Fake PG 는 조회 없이 본문대로 반영한다(웹훅이 승인보다 먼저 오는 장애 흐름 시험). `webhook_id`·`status` 가 `WebhookDelivery` 열(64·16자)보다 길면 422 다. 키트 `payments` 와의 대조는 [키트](../ops/kit.md) 「결제 어댑터·웹훅 대조」.
+
 **`POST /api/payments`도 개최자 표시 이름이 없으면 422다**(#447) — 결제로
 공개되는 경로라 PG 등록 전에 여기서 막는다. 무료 공개와 같은 조건
 (`accounts.sponsor_display.require_sponsor_display_name`)이고, 초안

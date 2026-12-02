@@ -109,3 +109,26 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
 이 기록은 시험이 아니라 리허설로 증명한 것이다 — 시험(`tests/test_kit_rollback.py`)은 그 판의 설정에서 세션이 산다는 것(`INSTALLED_APPS` 에서 앱을 빼는 것은 시험 안에서 못 한다 — 앱 레지스트리가 다시 채워져 스캔 등록이 겹친다)과
 스위치가 `legacy` 면 `kit_*` 행 유무와 무관하게 응답이 같다는 것을 지킨다. 리허설을 다시 하려면 판을 만든 뒤 스크립트를 부른다. 끝나면 `docker compose -f docker/compose.dev.yaml down` 으로 dev 스택을 내린다.
 
+
+## 결제 어댑터·웹훅 대조 — 키트 `payments`(0.4.0) ↔ 앱 `TossPGAdapter`
+
+스펙 #1553 T13(#1567). **대조만 했다 — 어댑터를 바꾸지 않았다.** 장부(`ledger`)·지급대행(`payouts`)은 대상이 아니다(스펙 E12). 키트 쪽 근거는 `spec/modules/payments.md`(`django-v0.4.0`), 앱 쪽은 `payments/api.py`·`payments/webhook_security.py`·`payments/adapters_toss.py`·`ledger/pg.py`.
+이 앱은 `kit_payments` 를 설치하지 않았다(`INSTALLED_APPS` 에 없다) — 그래서 이 표는 「옮긴다면」의 지도이고, 켜진 것은 아무것도 없다.
+
+| 계약 | 키트 `payments` | 앱 | 판정 |
+| --- | --- | --- | --- |
+| 웹훅 인증 | 엔드포인트마다 주소 토큰(`<id>.<비밀>`, 해시 비교, 틀리면 404) + 어댑터 서명(`verify_webhook`, 틀리면 401·보안 기록). 토스 상태 웹훅에는 서명 머리가 없다 — 주소 비밀이 인증이고 계정에 `WEBHOOK_SECRET` 이 있으면 `tosspayments-webhook-signature` 도 본다 | 고정 경로 `POST /api/payments/webhook`(`auth=None`) + 본문의 `signature`(HMAC-SHA256, 정본 `webhook_id:order_id:status`, 비밀 `PAYMENT_WEBHOOK_SECRET`, `hmac.compare_digest`). **DB 를 만지기 전에** 검증하고 틀리면 401. 실제 토스 상태 웹훅은 이 서명을 달 수 없다 — 이 입구는 Fake PG·내부 호출용이고 실물 토스의 정본은 승인(`confirm`) 뒤 조회(`query_status`)다 | **동등.** 서명 없이는 한 줄도 안 바뀐다. 앱의 서명에는 시각·재생 방지 창이 없다(포트원의 5분 창과 다르다) — 전이가 조건부 UPDATE 라 재전송이 무해하고, 서명은 비밀을 아는 쪽만 만든다. 두지 않는다 |
+| 본문을 믿는가 | 아니다 — 본문은 「다시 조회하라」는 신호이고 상태·금액은 PG 재조회(`fetch`) 결과만 | **예였다** — 서명이 맞으면 본문의 `status` 로 분개를 남겼다. 비밀이 새면 돈이 오가지 않은 `paid` 가 가능했다 | **앱이 약했다 → 고쳤다(#1567).** 실물 PG 어댑터에서는 `query_status`·`query_refund_status` 가 본문과 같을 때만 반영한다. 다르면 409(변화 없음), 조회 실패는 502·503. Fake PG 는 조회를 건너뛴다 |
+| 멱등 | 안정 `eventId` 를 `PaymentEvent` 로 막고(재조회 없이 버림), 없으면 매번 재조회하되 저장이 멱등 | 방어선은 `Payment.status` 조건부 UPDATE(`apply_vendor_outcome`)·환불은 `REFUND_REQUESTED` 에서만 전이 — 같은 웹훅 두 번·승인과 웹훅의 순서 뒤바뀜에도 분개는 한 번. `WebhookDelivery` 는 관찰용(unique 없음) | **동등.** 키트는 같은 id 의 재조회를 아끼고, 앱은 매번 상태 전이 한 번을 시도할 뿐이다 |
+| 본문 크기·형식 | 64 KiB 상한, 알 수 없는 종류는 무시(200) | 스키마가 필드를 고정한다. `webhook_id`·`status` 길이는 제한이 없어 `WebhookDelivery` 열(64·16)보다 길면 DB 오류(500)였다 | **앱이 약했다 → 고쳤다(#1567).** 두 필드에 같은 길이 상한(422). 크기 상한은 Django 기본(2.5 MiB)에 맡긴다 — 서명 없이는 파싱 뒤에 거절될 뿐이라 따로 두지 않는다 |
+| 결속 비교 | 저장 전 (상점·결제 id·주문 id·금액·통화·PG 거래 id)가 `Payment` 와 모두 맞아야 반영, 틀리면 `mismatch` 표시·운영 알림 | 승인 요청에 **우리 금액과 주문번호를 실어 보내고**(토스가 자기 기록과 대조해 틀리면 거절) 응답의 `status` 만 읽는다. 웹훅·승인 어느 쪽도 응답의 금액·통화를 다시 비교하지 않는다 | **키트가 더 엄격하다.** 앱은 토스의 대조에 기댄다 — 금액이 다른 승인은 토스가 거절하므로 지금 열린 구멍은 없다. 옮기면 키트가 맡는다 |
+| 승인 응답 | 쓰기 응답을 믿지 않고 곧바로 재조회(`fetch`)해 그 결과를 돌려준다. 응답을 잃으면 `Uncertain` → 재조회로 확정 | 승인 응답의 `status` 를 읽고(`DONE`→paid, 거절 계열→failed, 모르는 상태는 예외), 응답을 잃으면(5xx·시간 초과·네트워크) `PGTimeoutError` → 호출자가 `query_status` 로 확정. `ALREADY_PROCESSED_PAYMENT` 는 「이미 성공」이라 조회로 확정, 404 조회는 `pending` | **동등한 규율**(둘 다 「모르면 조회」). 키트는 정상 응답에도 한 번 더 조회한다 |
+| 쓰기 멱등 키 | 취소 등 쓰기 호출에 `Idempotency-Key`(환불 id 기반) | 키를 싣지 않는다. 환불은 **항상 전액**(ADR-0004)이고 `ALREADY_CANCELED_PAYMENT` 를 조회로 확정해 이중 환불이 없다. 승인에 키를 붙이면 같은 `orderId` 로 다른 `paymentKey` 를 다시 보내는 길이 막혀 지금 동작이 깨질 수 있다 | **고치지 않는다.** 이중 환불은 전액 취소의 성질과 `ALREADY_CANCELED` 처리가 막고 있다. 부분 환불이 생기면 그때 키를 도입한다(키트가 이미 한다) |
+| 부분 환불·가상계좌 | 능력 `partial_cancel`·`virtual_account` | 지원하지 않는다 — `PARTIAL_CANCELED` 응답은 「기대한 전액이 아니다」로 예외 | 앱 범위 밖(참여자 0명 전액 환불만 — ADR-0004) |
+| 외부 호출 | `core.outbound` 관문의 `configured` 전송기 — 비밀은 정확한 경로에만, 호스트·경로 고정 | `requests` 로 `https://api.tosspayments.com` 고정 주소를 직접 호출. 시간 초과 10초, 자격증명은 Basic 헤더 | **키트가 더 엄격하다**(관문이 어긋난 주소·재전송을 거부). 앱은 주소가 코드 상수라 열린 구멍은 없다 |
+| fake 허용 | 바인딩이 없으면 암묵 `fake` — `DEMO_MODE`·`ALLOW_FAKE`·`TESTING` 밖에서는 해석이 거부된다(`kit_core.E152`). 운영 설정은 키 있는 자리 모두에 바인딩이 있어야 한다 | 명시 스위치 대신 **배포 대상**으로 가른다: `CODEMIT_DEPLOYMENT_TARGET=production` 에서 `PAYMENT_ADAPTER_MODE` 가 `fake` 또는 클래스명이 `Fake` 로 시작하면 부팅 거부(`config.settings`), 같은 판정을 `core.E002` 시스템 검사가 한 번 더 한다. 운영에서 `DJANGO_DEBUG=true` 도 부팅 거부, `PAYMENT_WEBHOOK_SECRET` 이 비면 `DEBUG=false` 에서 부팅 거부(dev 에서만 공개 고정 비밀) | **동등.** 키트는 「허용하는 세 스위치 밖이면 거부」, 앱은 「운영 대상이면 거부」다. 같은 결론이고 앱이 둘을 한 판정 함수(`is_fake_adapter_binding`)로 맞춘다 |
+| 비밀·개인정보 | `pg_tid`·`raw`·웹훅 비밀이 응답·로그·감사에 안 나온다(허용 목록 `raw`, `mask_toss`) | `PaymentOut` 은 공개 모양만 낸다(`pg_tid`·`raw` 없음). 새 불일치 로그(`payments.webhook_pg_mismatch`)는 주문 id·두 상태만 남긴다 | **동등** |
+
+### 옮길까 — 제안만 한다
+
+**지금은 옮기지 않는 쪽을 권한다.** 앱 어댑터는 키트보다 약한 두 곳(본문 신뢰·열 길이)을 이번에 고쳤고 나머지 차이는 앱이 지금 안 쓰는 능력(부분 환불·가상계좌·포트원)이거나 토스가 대신 막아 주는 것이다. 옮기면 `Payment`·`WebhookDelivery`·환불 상태기계·`ledger.charges.apply_vendor_outcome` 가 걸린 에스크로 흐름(공모전 공개·원장 분개·환불 스캔)과 `kit_payments` 의 주문 해석기·`Payment` 모델이 두 갈래로 갈라 새 이중 기록이 생긴다. 옮길 이유가 생기는 날은 ① 부분 환불·가상계좌·포트원이 제품 요구가 될 때, ② 토스 쓰기 호출에 멱등 키가 필요해질 때(부분 환불), ③ `core.outbound` 관문을 앱 전체 규칙으로 삼기로 할 때다. 그때 별도 스펙으로 다룬다.

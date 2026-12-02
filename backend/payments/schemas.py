@@ -4,6 +4,7 @@ from datetime import datetime
 from uuid import UUID
 
 from ninja import Schema
+from pydantic import Field
 
 
 class InitiatePaymentIn(Schema):
@@ -37,9 +38,10 @@ class ConfirmPaymentIn(Schema):
 
 
 class WebhookIn(Schema):
-    webhook_id: str
+    # 길이는 `WebhookDelivery` 열(64·16)과 같다 — 서명한 쪽이어도 열보다 긴 값이 DB 오류(500)가 아니라 422 가 된다(#1567).
+    webhook_id: str = Field(max_length=64)
     order_id: UUID
-    status: str  # "paid" | "failed" | "refunded" | "refund_failed" (#17)
+    status: str = Field(max_length=16)  # "paid" | "failed" | "refunded" | "refund_failed" (#17)
     # PG(Fake PG 포함)만 계산할 수 있는 HMAC-SHA256 서명. 없거나 틀리면 402가
     # 아니라 401로 거부되고, 원장·Payment 상태 어느 것도 건드리지 않는다
     # (payments.webhook_security, #9 리뷰 지적 2).
