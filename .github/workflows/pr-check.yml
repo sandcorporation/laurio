@@ -599,7 +599,8 @@ jobs:
       - name: 실패를 보면 실행 취소
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/fail_fast.py watch --skip 결과 --skip "빨리 멈춤"
+        # ubuntu-slim 잡은 15분이 플랫폼 한도라(넘으면 실행 전체가 cancelled 로 보인다) 14분에 스스로 끝낸다 — 시험을 나누지 않는 지금 가장 긴 잡이 그에 가깝다
+        run: timeout 840 python3 scripts/ci/fail_fast.py watch --skip 결과 --skip "빨리 멈춤" || [ $? = 124 ]
 
   result:
     name: 결과
