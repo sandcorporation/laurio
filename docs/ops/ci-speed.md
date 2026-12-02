@@ -92,9 +92,8 @@ e2e 조각의 첫 시험이 기동 비용을 떠안는지(실행 3회째, 10조�
 
 쪼개지 않은 classroom 잡의 시험 전 시간(마이그레이션이 적용된 DB 이미지를 받는 길, 실행 46974310909): 잡 시작 → `e2e.sh` 시작 21초(체크아웃·이미지 받기 10·node·pnpm 7) →
 스택 기동~backend 준비 27초 → Playwright 이미지 받기 뒤 기다림 4 → Playwright 컨테이너 기동~전역 준비 5 → 시험 시작. 합 66초로, 같은 구성에서 DB 이미지 전에는 108초였다.
-backend 컨테이너가 뜬 뒤 준비까지의 17초는 파이썬 시작이 셋(`migrate` 4.6·`seed_dev_data` 5.2·gunicorn)이고 마이그레이션 자체는 「적용할 것 없음」 한 줄이다. 그래서
-CI backend 는 `migrate`·`seed_dev_data` 를 한 프로세스(`manage.py shell -c` 안의 `call_command`)로 돌린다 — 파이썬·Django 시작 한 번(약 4초)을 뺀다.
+backend 컨테이너가 뜬 뒤 준비까지의 17초는 파이썬 시작이 셋(`migrate` 4.6·`seed_dev_data` 5.2·gunicorn)이고 마이그레이션 자체는 「적용할 것 없음」 한 줄이었다 —
+`migrate`·`seed_dev_data` 를 한 프로세스로 합친 것(`compose.ci.yaml`)으로 한 번(약 4초)이 빠진다(실행 46977022210: 스택 기동~준비 27 → 22초).
 `e2e-two-pass.sh` 는 classroom 에 `@exclusive` 스펙이 없으면 둘째 패스(Playwright 를 한 번 더 띄워 「시험 0개」를 확인, 약 2.5초)를 건너뛴다.
 
-Playwright 이미지 받기는 스택 기동과 겹치게 앞당기면 합이 같았다는 앞선 실험(`e2e.sh` 주석) 그대로다 — 더 앞당기지 않았다. 남은 큰 몫은 시험 본문이다: 쪼개지 않은 classroom 잡은
-일꾼 하나(`CODEMIT_E2E_WORKERS: 1`)로 275건을 차례로 돌아 본문이 450초 안팎이고, 이것이 3분 한도의 주된 걸림이다.
+남은 큰 몫은 시험 본문이다: 쪼개지 않은 classroom 잡은 일꾼 하나(`CODEMIT_E2E_WORKERS: 1`)로 275건을 차례로 돌아 본문이 420~450초이고, 이것이 3분 한도의 주된 걸림이다.
