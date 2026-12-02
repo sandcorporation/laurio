@@ -343,6 +343,13 @@ jobs:
           name: pytest-test-results
           path: test-results/
           retention-days: 7
+      # 시험별 시간(junit) — 몫을 가리는 데 쓴다(docs/ops/ci-speed.md). 초록이어도 올린다
+      - if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pytest-junit
+          path: test-results/backend-junit.xml
+          retention-days: 3
 
   web:
     name: web

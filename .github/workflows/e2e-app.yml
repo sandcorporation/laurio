@@ -138,3 +138,11 @@ jobs:
           path: test-results/timings/
           retention-days: 3
           if-no-files-found: ignore
+      # 스택 로그(migrate·기동 시각) — 몫을 가리는 데 쓴다(docs/ops/ci-speed.md). 붉으면 위 산출물에 같이 있다
+      - if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-stack-${{ inputs.project }}
+          path: test-results/stack/
+          retention-days: 3
+          if-no-files-found: ignore
