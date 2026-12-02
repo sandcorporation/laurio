@@ -85,7 +85,14 @@ eager 로 돌리면 `scripts/ci/celery-broker.sh` 가 보는 beat → worker 경
 ```bash
 eval "$(sh docker/dev-env.sh)"
 docker compose -f docker/compose.dev.yaml up -d
+sh docker/dev-env.sh down            # 내리기 — 이 체크아웃의 프로젝트만 down -v
 ```
+
+**`compose.dev.yaml` 은 프로젝트 이름을 고정하지 않는다**(#1589). 이름은 `dev-env.sh` 가 내보내는 `COMPOSE_PROJECT_NAME`
+이나 `-p` 로만 받고, 둘 다 없으면 `docker compose` 가 「이름이 없다」며 멈춘다 — 이름 없는 `docker compose down -v` 가
+공용 스택(`codemit-dev`)의 볼륨을 지우던 길이 없다. 내릴 때는 위 `dev-env.sh down` 하나만 쓴다(자기 프로젝트만, 프로필
+서비스·고아 컨테이너까지). 주 워크트리의 오프셋 0 은 공용 프로젝트 `codemit-dev` 라 `sh docker/dev-env.sh down --shared`
+를 명시해야 내려가고, 없으면 거절한다. 오프셋 0 을 띄우는 길(`eval` 후 `up`)은 그대로다.
 
 `docker/dev-env.sh` 가 체크아웃 경로에서 compose 프로젝트 이름과 **모든 포트**를 파생한다 —
 DB·Redis·MinIO·이벤트 서비스·세 앱(#276부터 강의실이, #379부터 이벤트 서비스가 더해졌다)이
