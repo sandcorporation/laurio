@@ -94,11 +94,17 @@ def sponsor_profile(account: dict, *, display_name: str) -> None:
 
 
 def published_contest(
-    category, deliverable_type, *, sponsor_uid: str = "sponsor-1", deadline_at, prize: int = 1_000_000
+    category,
+    deliverable_type,
+    *,
+    sponsor_uid: str = "sponsor-1",
+    sponsor_ci: str | None = None,
+    deadline_at,
+    prize: int = 1_000_000,
 ) -> tuple[dict, dict]:
     """본인확인한 개최자가 공모전을 열고 결제까지 마쳐 공개된 상태 — (sponsor, contest)."""
 
-    sponsor = verified_user(sponsor_uid, f"{sponsor_uid}-ci")
+    sponsor = verified_user(sponsor_uid, sponsor_ci or f"{sponsor_uid}-ci")
     sponsor_profile(sponsor, display_name=f"{sponsor_uid} 개최자")
     sponsor_row = SponsorProfile.objects.get(user_id=sponsor["user_id"])
     minimum = deliverable_type.minimum_prize
@@ -129,7 +135,7 @@ def published_contest(
     )
     contest.refresh_from_db()
     assert contest.status == Contest.Status.PUBLISHED, contest.status
-    return sponsor, {"id": contest.id, "status": contest.status}
+    return sponsor, {"id": contest.id, "status": contest.status, "prize": contest.prize, "title": contest.title}
 
 
 def source_object_key(contest_id: int, developer_user_id: int) -> str:
@@ -148,10 +154,11 @@ def submit(dev: dict, contest_id: int) -> dict:
         developer=developer,
         source_access_consent_at=None,
     )
-    SubmissionAsset.objects.create(
+    source = source_object_key(contest_id, dev["user_id"])
+    asset = SubmissionAsset.objects.create(
         submission=submission,
         kind=SubmissionAsset.Kind.SOURCE,
-        value=source_object_key(contest_id, dev["user_id"]),
+        value=source,
         label="",
         test_account="",
         order=0,
@@ -159,7 +166,12 @@ def submit(dev: dict, contest_id: int) -> dict:
         repository_ref="",
         repository_commit_sha="",
     )
-    return {"id": submission.id}
+    return {
+        "id": submission.id,
+        "assets": [
+            {"id": asset.id, "kind": "source", "value": source, "label": "", "test_account": "", "order": 0}
+        ],
+    }
 
 
 def freeze(at) -> None:

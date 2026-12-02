@@ -18,7 +18,7 @@ from datetime import timedelta
 import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from tests import clock
+from tests import clock, world_factory
 
 from contests.models import Category, Contest, ContestImage, DeliverableType, Requirement
 from core.models import ClockOverride
@@ -63,11 +63,9 @@ def _verify(client, access: str, *, ci: str, name: str = "사람", birth: str = 
 
 
 def _verified_user(client, uid: str, ci: str) -> dict:
-    pair = _login(client, uid=uid)
-    _verify(client, pair["access"], ci=ci)
-    me = client.get("/api/accounts/me", **_auth_header(pair["access"]))
-    assert me.status_code == 200
-    return {"access": pair["access"], "user_id": me.json()["id"]}
+    """준비다 — 공장이 짓는다(`tests/world_factory.py`)."""
+
+    return world_factory.verified_user(uid, ci)
 
 
 def _internal_headers():
