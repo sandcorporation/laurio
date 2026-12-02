@@ -38,3 +38,5 @@ uv export --frozen --format requirements-txt --all-groups --no-emit-project -o r
 uv venv && uv pip sync --offline --no-index --find-links vendor/wheelhouse requirements.txt
 npm ci --offline --cache vendor/npm-cache
 ```
+
+> 자사 서비스 — 납품 사용권 ④ 해당 없음. 그래서 이 공개 저장소에는 휠(`python/`)만 두고 소스·npm 묶음은 두지 않는다.
