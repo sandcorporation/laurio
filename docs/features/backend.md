@@ -23,8 +23,9 @@ Django + django-ninja. 하나의 `NinjaAPI` 에 라우터를 붙여 `/api` 아�
 걸린다. 그 오리진이 어긋나면 로그인을 포함한 모든 운영자 변경 요청이 조용히 403 이 된다 —
 fail-closed 라 구멍은 아니지만 원인을 찾기 어렵다.
 
-**운영자의 로그인·로그아웃·거절은 공용 키트 감사(`kit_audit`)에도 남는다**(#1557, 스펙 #1553). 변경 기록 `auth.login.succeeded`·
-`auth.logout` 은 업무와 같은 트랜잭션이라 기록이 실패하면 로그인도 5xx 로 실패하고, 보안 기록 `auth.login.failed`(까닭
+**운영자의 로그인·로그아웃·거절은 공용 키트 감사(`kit_audit`)에도 남는다**(#1557, 스펙 #1553). 변경 기록 `auth.login.succeeded` 는
+업무와 같은 트랜잭션이라 기록이 실패하면 로그인도 5xx 로 실패하고, `auth.logout` 은 예외다 — 세션 지우기가 먼저 보장돼 기록이 실패해도
+로그아웃은 끝나고 200 이며 실패는 로그 `core.kit_audit_failed`·지표 `codemit_kit_audit_logout_failures_total` 로 남는다. 보안 기록 `auth.login.failed`(까닭
 `invalid_credentials`·`not_operator` — 감사 안에서만 가른다, 응답은 단일 문구)·`operator.access`(비운영자 세션 403)·
 `operator.manage`(슈퍼유저 아님 403)는 별도 연결이라 실패해도 응답이 그대로다(`core/kit_audit.py` 의 `security()`,
 로그 `core.kit_audit_failed`·지표 `codemit_kit_audit_security_failures_total`). 해시 사슬이 켜져 있어

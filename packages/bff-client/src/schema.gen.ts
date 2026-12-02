@@ -4423,7 +4423,7 @@ export interface paths {
         put?: never;
         /**
          * Operator Logout
-         * @description 세션을 지운다 — 다음 요청부터 그 자리에서 막힌다.
+         * @description 세션을 지운다 — 다음 요청부터 그 자리에서 막힌다. 세션 지우기는 감사 기록의 성패와 상관없다(실패는 로그·지표로 남긴다).
          */
         post: operations["accounts_operator_api_operator_logout"];
         delete?: never;

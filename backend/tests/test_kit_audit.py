@@ -203,3 +203,30 @@ def test_change_audit_failure_fails_the_business_write(client, monkeypatch):
     assert user.last_login is None  # 업무 행이 남지 않았다
     assert not _events("change").exists()
     assert client.get(ME).status_code == 401
+
+
+@pytest.mark.parametrize("mode", ["legacy", "kit"])
+def test_logout_audit_failure_still_ends_the_session(client, monkeypatch, caplog, mode):
+    """로그아웃의 변경 기록이 실패해도 세션은 지워진다 — 같은 쿠키로 `/me` 가 401, 실패는 로그·지표로 남는다."""
+
+    from django.test import override_settings
+
+    from core.kit_audit import LOGOUT_AUDIT_FAILURES
+
+    _operator()
+    with override_settings(KIT_OPERATOR_LOGIN=mode):
+        assert _login(client).status_code == 200
+        assert client.get(ME).status_code == 200
+
+        def broken(*args, **kwargs):
+            raise OperationalError("변경 기록 장애(시험)")
+
+        monkeypatch.setattr("accounts.operator_api.record_change", broken)
+        before = LOGOUT_AUDIT_FAILURES._value.get()
+        with caplog.at_level(logging.ERROR, logger="core.kit_audit_failed"):
+            response = client.post(LOGOUT, HTTP_ORIGIN=ORIGIN)
+
+    assert response.status_code == 200
+    assert client.get(ME).status_code == 401  # 같은 쿠키로 더는 들어가지 않는다
+    assert LOGOUT_AUDIT_FAILURES._value.get() == before + 1
+    assert any(r.name == "core.kit_audit_failed" for r in caplog.records)

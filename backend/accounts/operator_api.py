@@ -21,7 +21,7 @@ from ninja import Router, Schema
 from pydantic import Field
 from ninja.errors import HttpError
 
-from core.kit_audit import security
+from core.kit_audit import note_logout_audit_failure, security
 from core.operator_auth import OperatorAuth, SuperuserOperatorAuth
 from sandcorp_kit.audit.record import record_change
 from sandcorp_kit.auth.errors import InvalidCredentials, LoginLocked
@@ -156,21 +156,25 @@ def _kit_login(request: HttpRequest, payload: OperatorLoginIn):
 
 @router.post("/logout", response={200: dict})
 def operator_logout(request: HttpRequest):
-    """세션을 지운다 — 다음 요청부터 그 자리에서 막힌다."""
+    """세션을 지운다 — 다음 요청부터 그 자리에서 막힌다. 세션 지우기는 감사 기록의 성패와 상관없다(실패는 로그·지표로 남긴다)."""
 
-    with transaction.atomic():
-        record_change(
-            "auth.logout",
-            target_type="user",
-            target_id=request.auth.pk,
-            changes={},
-            meta={},
-            tenant_id=None,
-        )
-        if getattr(settings, "KIT_OPERATOR_LOGIN", "legacy") == "kit":
-            kit_logout(request)
-        else:
-            logout(request)
+    try:
+        # 기록은 안쪽 트랜잭션(세이브포인트)에서 — 실패해도 바깥 연결이 깨진 채로 남아 세션 삭제를 막지 않게 한다.
+        with transaction.atomic():
+            record_change(
+                "auth.logout",
+                target_type="user",
+                target_id=request.auth.pk,
+                changes={},
+                meta={},
+                tenant_id=None,
+            )
+    except Exception:  # noqa: BLE001 - 감사 장애가 로그아웃을 막으면 안 된다.
+        note_logout_audit_failure()
+    if getattr(settings, "KIT_OPERATOR_LOGIN", "legacy") == "kit":
+        kit_logout(request)
+    else:
+        logout(request)
     return 200, {"detail": "로그아웃되었습니다."}
 
 
