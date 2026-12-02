@@ -4402,8 +4402,8 @@ export interface paths {
          * Operator Login
          * @description 세션을 연다. `Origin` 검증은 미들웨어가 이미 통과시킨 뒤다.
          *
-         *     `authenticate()` 는 비활성 계정에 대해 None 을 돌려준다(ModelBackend 의
-         *     `user_can_authenticate`) — 그래서 여기서 따로 막지 않는다.
+         *     스위치 `KIT_OPERATOR_LOGIN`(기본 `legacy`)이 로그인 **판단**을 가른다 — `legacy` 는 아래 앱의 판단, `kit` 은 키트 세션 로그인
+         *     (같은 아이디 실패 5회/15분 잠금이 새로 생긴다). 응답 문구·401/403 구분·쿠키명·Origin 검사는 어느 쪽이든 같다.
          */
         post: operations["accounts_operator_api_operator_login"];
         delete?: never;
@@ -18553,6 +18553,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

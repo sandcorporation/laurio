@@ -195,6 +195,8 @@ INSTALLED_APPS = [
     "sandcorp_kit.audit",
     # 권한(스펙 #1553 T04) — 운영자 역할을 `is_staff`·`is_superuser`·`is_active` 의 파생으로 얹는다.
     "sandcorp_kit.perm",
+    # 세션 로그인(스펙 #1553 T07) — 운영자 로그인 판단만 스위치 `KIT_OPERATOR_LOGIN` 뒤에서 옮긴다. 참가자 JWT·소셜·자체 OAuth·MCP 는 앱 그대로.
+    "sandcorp_kit.auth",
 ]
 
 MIDDLEWARE = [
@@ -224,6 +226,9 @@ MIDDLEWARE = [
     # 아직 리버스 프록시가 없다. STATIC_ROOT 에 산출물이 없으면 그냥 통과시킬
     # 뿐이라 아무 비용도 들지 않는다.
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    # 키트 세션·Bearer 경계(스펙 #1553 T07) — 세션 쿠키와 Bearer 가 한 요청에 함께 오면 400, Bearer 만이면 CSRF 면제.
+    # `SessionMiddleware`·`CsrfViewMiddleware` 앞이어야 한다. 운영자는 Bearer 를 안 보내고 참가자 BFF 는 쿠키를 넘기지 않는다.
+    "sandcorp_kit.auth.middleware.CredentialBoundary",
     "django.contrib.sessions.middleware.SessionMiddleware",
     # 운영자 경로의 변경 요청에 Origin 검증을 건다(#43, ADR-0016 의 성립 조건).
     # 세션 미들웨어 뒤에 두어 request.scheme·get_host() 가 준비된 상태에서 본다.
@@ -268,11 +273,26 @@ EMAIL_BACKEND = "sandcorp_kit.core.mail.GuardedBackend"
 KIT_OPERATOR_AUTH = _env("CODEMIT_KIT_OPERATOR_AUTH", "legacy")
 if KIT_OPERATOR_AUTH not in {"legacy", "kit"}:
     raise ImproperlyConfigured(f"CODEMIT_KIT_OPERATOR_AUTH 는 legacy 또는 kit 이다: {KIT_OPERATOR_AUTH!r}")
+
+# 운영자 로그인 판단 스위치(스펙 #1553 T07). `legacy`(기본)는 앱의 로그인 뷰가 판단하고, `kit` 은 키트 `auth.session` 이 판단한다 — 같은
+# 아이디 실패 5회/15분 잠금(429 `login_locked`)이 새로 생긴다. 응답 문구·401/403 구분·쿠키명·Origin 검사는 같다. 어느 모드에서든 세션에는
+# `ModelBackend` 경로만 박혀 스위치를 되돌려도 만들어진 세션이 산다. 되돌리기는 환경변수 `legacy` + 재시작.
+KIT_OPERATOR_LOGIN = _env("CODEMIT_KIT_OPERATOR_LOGIN", "legacy")
+if KIT_OPERATOR_LOGIN not in {"legacy", "kit"}:
+    raise ImproperlyConfigured(f"CODEMIT_KIT_OPERATOR_LOGIN 는 legacy 또는 kit 이다: {KIT_OPERATOR_LOGIN!r}")
+# 키트 인증 백엔드: 「운영자만 로그인」을 인증 단계에서 건다. 둘째 `ModelBackend` 는 세션 복원용이다(`accounts/auth_backends.py`).
+AUTHENTICATION_BACKENDS = [
+    "accounts.auth_backends.OperatorOnlyBackend",
+    "django.contrib.auth.backends.ModelBackend",
+]
 # 감사 해시 사슬 — 행마다 앞 행의 해시를 이어 사후 변조를 잡는다(`manage.py kit_audit_verify`).
 SANDCORP_KIT["AUDIT"] = {"HASH_CHAIN": True}
 # 운영자 전역 역할 둘 — 값은 `{"name", "scopes"(목록)}` 사전이다(집합이면 부팅이 실패한다). 스코프는 현재 `OperatorAuth` 가
 # 가르는 것과 같다: `operator.access`(운영자 표면), `operator.manage`(운영자 관리 — 지금의 `SuperuserOperatorAuth`).
 # 키트 기본 역할 넷(owner·admin·staff·viewer)은 만들어지지만 배정하지 않는다. 배정은 `accounts/kit_roles.py` 가 파생한다.
+# 로그인 감사에 입력한 아이디를 어떻게 남기나 — `hash`(같은 아이디의 반복 시도는 묶이고 원문은 남지 않는다). 잠금은 키트 기본(같은 아이디
+# 실패 5회/15분). `MODES` 는 세션뿐이다 — 인가 서버·자원 서버는 켜지 않는다(앱의 자체 OAuth·MCP 가 그대로다).
+SANDCORP_KIT["AUTH"] = {"MODES": ["session"], "LOGIN_ID_IN_AUDIT": "hash"}
 SANDCORP_KIT["PERM"] = {
     "ROLES": {
         "operator": {"name": "운영자", "scopes": ["operator.access"]},
@@ -1361,6 +1381,10 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = IS_PRODUCTION_DEPLOYMENT
 SECURE_HSTS_PRELOAD = IS_PRODUCTION_DEPLOYMENT
 SESSION_COOKIE_SECURE = IS_PRODUCTION_DEPLOYMENT
 CSRF_COOKIE_SECURE = IS_PRODUCTION_DEPLOYMENT
+# 키트 시스템 검사 `kit_auth.W001`(세션 쿠키 Secure 꺼짐)은 deploy 전용이 아니라 일반 `check` 에서도 돈다. 개발·CI 는 HTTP 라 보안 쿠키가
+# 꺼져 있고(위), 전 환경에서 켜면 HTTP 개발 로그인이 깨진다. 그래서 이 ID 하나만 가린다 — 운영 대상에서는 목록이 비어 `check --deploy` 가
+# 회귀를 계속 잡는다. 키트가 이 검사를 배포 점검 전용으로 옮기면 이 줄을 지운다.
+SILENCED_SYSTEM_CHECKS = [] if IS_PRODUCTION_DEPLOYMENT else ["kit_auth.W001"]
 if IS_PRODUCTION_DEPLOYMENT:
     # AWS/OCI 배포는 로드밸런서가 TLS를 종단하고 백엔드까지는 평문 HTTP로 붙는다 —
     # 그 앞단이 원본 스킴을 이 헤더로 넘겨준다는 전제다. 이 헤더를 신뢰하는 로드밸런서를

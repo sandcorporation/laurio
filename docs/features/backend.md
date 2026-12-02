@@ -40,6 +40,15 @@ fail-closed 라 구멍은 아니지만 원인을 찾기 어렵다.
 한다(#1559, `core/kit_authz.py`): 앱과 키트가 다르면 로그 `core.kit_shadow_mismatch` 와 지표 `codemit_kit_shadow_mismatch_total` 만 남고
 응답은 앱 판정 그대로다(`codemit_kit_shadow_compared_total` 이 비교가 돌았다는 증거). 설정 `KIT_OPERATOR_AUTH` 기본 `legacy`.
 
+**운영자 로그인 판단은 스위치 `KIT_OPERATOR_LOGIN`(기본 `legacy`) 뒤에서 키트 세션 로그인으로 옮길 수 있다**(#1561). `kit` 이면 키트
+`auth.session.login_password` 가 판단하고 **같은 아이디의 실패가 15분 안에 5회면 맞는 비밀번호도 막는 잠금**이 새로 생긴다 — 응답은 429
+`{detail, code: "login_locked"}`(없는 아이디도 같이 잠겨 존재가 드러나지 않는다). 그 밖은 같다: 단일 실패 문구(401), 비운영자의 올바른
+비밀번호도 인증 단계(`accounts/auth_backends.py` 의 `OperatorOnlyBackend`)에서 막혀 같은 401·실패 한 번으로 세고 세션이 생기지 않는다,
+쿠키명·Origin 검사·운영자 서로소. 로그인 감사는 키트가 `auth.login.succeeded`·`auth.login.failed` 로 남기고(앱 쪽 호출은 건너뛴다) 입력한
+아이디 원문은 싣지 않는다(`LOGIN_ID_IN_AUDIT=hash`). 어느 모드에서든 세션에는 `ModelBackend` 경로만 박혀 스위치·설정을 되돌려도 만들어진
+세션이 산다. 잠긴 운영자는 15분을 기다리거나 서버에서 `manage.py unlock_operator_logins [--username U]` 로 푼다. TOTP·키트 로그인 엔드포인트·
+`/kit/auth/…` 는 쓰지 않는다. 개발·CI 의 `kit_auth.W001`(HTTP 라 보안 쿠키가 꺼짐)만 가리고 운영 대상에서는 목록이 비어 있다.
+
 **내부 표면과 운영자 표면은 다른 것이다.** 내부는 사람이 판단하지 않는 자동 스캔 전용이고,
 사람이 판단하는 행위는 전부 운영자 표면에서 신원과 함께 이루어진다(ADR-0019).
 

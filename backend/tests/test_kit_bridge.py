@@ -155,15 +155,16 @@ def test_operator_request_has_session_principal_with_default_tenant():
 
 
 @probe
-def test_operator_session_wins_over_participant_bearer(client):
+def test_operator_session_with_participant_bearer_is_rejected_at_the_boundary(client):
+    """세션 쿠키와 Bearer 가 한 요청에 함께 오면 키트 `CredentialBoundary`(T07)가 먼저 400 으로 거절한다. 실제 표면은 섞지 않는다 —
+    운영자 앱은 Bearer 를 안 보내고 참가자 BFF 는 쿠키를 넘기지 않는다. (다리의 「세션이 이긴다」는 아래 직접 호출 시험이 지킨다.)"""
+
     pair = _participant(client)
     operator = _operator()
-    user = get_user_model().objects.get(username="kit-op")
 
-    principal = operator.get(PROBE, **_bearer(pair["access"])).json()["principal"]
+    response = operator.get(PROBE, **_bearer(pair["access"]))
 
-    assert principal["iss"] == "kit:session"
-    assert principal["user_id"] == str(user.pk)
+    assert response.status_code == 400 and response.json()["error"] == "ambiguous_credentials"
 
 
 @probe
@@ -182,7 +183,7 @@ def test_single_tenant_mode_ignores_tenant_headers_and_subdomains(client):
     assert client.get(PROBE, HTTP_X_TENANT="nonexistent").status_code == 200
 
 
-def test_bridge_does_nothing_when_a_session_user_is_present():
+def test_operator_session_wins_over_participant_bearer():
     """직접 호출 — 세션 사용자가 있으면 주입하지 않고, 없고 `auth_user` 만 있으면 주입한다."""
 
     class _User:
