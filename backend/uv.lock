@@ -471,7 +471,7 @@ requires-dist = [
     { name = "pypdf", specifier = ">=5" },
     { name = "python-dotenv", specifier = ">=1.2.3" },
     { name = "requests", specifier = ">=2.32" },
-    { name = "sandcorp-kit", extras = ["auth", "mcp"], path = "../vendor/python/sandcorp_kit-0.1.0-py3-none-any.whl" },
+    { name = "sandcorp-kit", extras = ["auth", "mcp"], path = "../vendor/python/sandcorp_kit-0.4.0-py3-none-any.whl" },
     { name = "segno", specifier = ">=1.6" },
     { name = "sentry-sdk", specifier = ">=2.30" },
     { name = "tree-sitter", specifier = ">=0.26.0" },
@@ -1282,13 +1282,13 @@ wheels = [
 
 [[package]]
 name = "sandcorp-kit"
-version = "0.1.0"
-source = { path = "../vendor/python/sandcorp_kit-0.1.0-py3-none-any.whl" }
+version = "0.4.0"
+source = { path = "../vendor/python/sandcorp_kit-0.4.0-py3-none-any.whl" }
 dependencies = [
     { name = "django" },
 ]
 wheels = [
-    { filename = "sandcorp_kit-0.1.0-py3-none-any.whl", hash = "sha256:1ea96133b454b1d78383609b67eacc06d3903a0fbc47ed32595496cac07c2187" },
+    { filename = "sandcorp_kit-0.4.0-py3-none-any.whl", hash = "sha256:432bf404d0f394fbd89535db780cc460970ed8f97b192d11793ed5af1ff9cddb" },
 ]
 
 [package.optional-dependencies]
@@ -1304,13 +1304,17 @@ mcp = [
 [package.metadata]
 requires-dist = [
     { name = "authlib", marker = "extra == 'auth'", specifier = ">=1.6" },
+    { name = "boto3", marker = "extra == 's3'", specifier = ">=1.35" },
+    { name = "cryptography", marker = "extra == 'privacy'", specifier = ">=44" },
     { name = "django", specifier = ">=5.2,<6.2" },
     { name = "openpyxl", marker = "extra == 'sheets'", specifier = ">=3.1" },
     { name = "pydantic", marker = "extra == 'mcp'", specifier = ">=2.10" },
     { name = "pyjwt", extras = ["crypto"], marker = "extra == 'auth'", specifier = ">=2.10" },
     { name = "pyjwt", extras = ["crypto"], marker = "extra == 'mcp'", specifier = ">=2.10" },
+    { name = "pypdf", marker = "extra == 'documents'", specifier = ">=6" },
+    { name = "weasyprint", marker = "extra == 'documents'", specifier = ">=70,<71" },
 ]
-provides-extras = ["auth", "mcp", "sheets"]
+provides-extras = ["auth", "documents", "mcp", "privacy", "s3", "sheets"]
 
 [[package]]
 name = "segno"

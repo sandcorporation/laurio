@@ -1381,10 +1381,7 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = IS_PRODUCTION_DEPLOYMENT
 SECURE_HSTS_PRELOAD = IS_PRODUCTION_DEPLOYMENT
 SESSION_COOKIE_SECURE = IS_PRODUCTION_DEPLOYMENT
 CSRF_COOKIE_SECURE = IS_PRODUCTION_DEPLOYMENT
-# 키트 시스템 검사 `kit_auth.W001`(세션 쿠키 Secure 꺼짐)은 deploy 전용이 아니라 일반 `check` 에서도 돈다. 개발·CI 는 HTTP 라 보안 쿠키가
-# 꺼져 있고(위), 전 환경에서 켜면 HTTP 개발 로그인이 깨진다. 그래서 이 ID 하나만 가린다 — 운영 대상에서는 목록이 비어 `check --deploy` 가
-# 회귀를 계속 잡는다. 키트가 이 검사를 배포 점검 전용으로 옮기면 이 줄을 지운다.
-SILENCED_SYSTEM_CHECKS = [] if IS_PRODUCTION_DEPLOYMENT else ["kit_auth.W001"]
+# 키트 `kit_auth.W001`(세션 쿠키 Secure 꺼짐)은 0.4.0 부터 `check --deploy` 에서만 난다 — 개발·CI 의 일반 `check` 는 억제할 것이 없다.
 if IS_PRODUCTION_DEPLOYMENT:
     # AWS/OCI 배포는 로드밸런서가 TLS를 종단하고 백엔드까지는 평문 HTTP로 붙는다 —
     # 그 앞단이 원본 스킴을 이 헤더로 넘겨준다는 전제다. 이 헤더를 신뢰하는 로드밸런서를

@@ -63,7 +63,7 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-sandcorp-kit = { path = "../vendor/python/sandcorp_kit-0.1.0-py3-none-any.whl" }
+sandcorp-kit = { path = "../vendor/python/sandcorp_kit-0.4.0-py3-none-any.whl" }
 
 [tool.uv]
 # 배포 가능한 패키지가 아니라 의존성 묶음이다. 빌드 백엔드가 필요 없다.

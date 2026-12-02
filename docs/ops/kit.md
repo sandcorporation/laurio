@@ -5,7 +5,7 @@
 ## vendor 올리기 — 키트 태그로 고정한다
 
 키트는 `vendor/python/` 의 **휠 하나**로 들어온다(`backend/pyproject.toml` 의 `[tool.uv.sources]`). 키트 물결마다 `django-vX.Y.Z` 태그가 붙고, **언제나 태그로 고정한다**(브랜치·
-임의 커밋 금지). 지금 고정: `django-v0.1.0`.
+임의 커밋 금지). 지금 고정: `django-v0.4.0`(cf56c52).
 
 ```sh
 git clone <키트 저장소> && cd sandcorp-kit && git checkout django-vX.Y.Z
@@ -15,11 +15,14 @@ python3 -c "import sys; sys.path.insert(0, '<키트>/tools'); import kit_vendor,
 <키트>/tools/kit-vendor check .                # 통과해야 한다
 ```
 
-- 판 번호(`0.1.0`)가 바뀌면 휠 파일 이름이 바뀐다 — `backend/pyproject.toml` 의 경로, `docker/backend.Dockerfile`·`docker/ci.Dockerfile` 의 `COPY vendor/python/<휠>`,
+- 판 번호(`0.4.0`)가 바뀌면 휠 파일 이름이 바뀐다 — `backend/pyproject.toml` 의 경로, `docker/backend.Dockerfile`·`docker/ci.Dockerfile` 의 `COPY vendor/python/<휠>`,
   `scripts/ci/image_context.py`(경로 `vendor/python` 은 그대로), 시험의 휠 이름 정규식을 같이 고친다. 번호가 그대로여도 내용이 바뀌면 해시가 바뀌니
   `cd backend && uv lock --upgrade-package sandcorp-kit --refresh-package sandcorp-kit` 로 잠금을 갱신한다.
 - `vendor/python/.gitignore`(`*`)가 있어 `git add -f vendor` 로 넣는다.
 - 소스·npm 묶음을 빼는 까닭: 휠만 설치하면 되고, 사용권의 소스 공개 제한 때문에 소스 묶음은 공개 저장소에 두지 않는다. 자사 서비스라 ④ 의 대상은 아니라는 대표 결정(2026-12-02)으로 휠은 둔다(`vendor/README.md`).
+- 0.4.0 으로 올릴 때 본 것(#1555): 새 마이그레이션 아홉 중 이 앱이 설치한 앱의 것은 `kit_auth 0006`(MySQL·MariaDB 열 collation — PostgreSQL 은 변화 없음) 하나뿐이다. `kit_storage`·`kit_documents`·`kit_payments`·`kit_privacy`·`kit_notify` 는 설치하지
+  않아 마이그레이션도, `KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`(웹훅 비밀 봉인, E172·E173)도 필요 없다(`kit_notify` 를 켜는 날 그때 정한다). `AUTH["ON_BEARER_REJECTED"]` 는 쓰지 않는다(기본값). `kit_auth.W001` 은 0.4.0 부터 `check --deploy` 에서만 나서
+  `config/settings.py` 의 `SILENCED_SYSTEM_CHECKS` 한 줄을 지웠다(`manage.py check`·`check --deploy` 모두 0 issues).
 - 올린 뒤: 키트 시험을 아래 「호환 행렬」 조합으로 돌리고, `tests/test_kit_*`·`tests/test_auth_behavior_pinned*.py`·`classroom/tests/test_classroom_kit_rules.py` 가 초록이어야 한다.
   `vendor/` 가 바뀐 PR 은 PR 검사가 전부를 돈다(`scripts/ci/paths.py` 의 공통 경로).
 
@@ -33,6 +36,7 @@ cd <키트>/django && uv sync --python 3.14 --group django52 && uv run --no-sync
 
 | 키트 판 | 조합 | 결과 |
 | --- | --- | --- |
+| `django-v0.4.0`(cf56c52) | Python 3.14 × Django 5.2 | 4108 통과 · 49 건너뜀 · 실패 1(`test_ops_scripts` 백업 보관 시험 — 키트 운영 스크립트·호스트 macOS 의 날짜 도구, 앱과 무관) · 제외 1파일(`test_documents_render` — WeasyPrint 시스템 라이브러리가 호스트에 없다) |
 | `django-v0.1.0`(92ef2bd) | Python 3.14 × Django 5.2 | 2764 통과 · 26 건너뜀 · 실패 0 |
 | 765d796(`django-v0.1.0` 전 main) | Python 3.14 × Django 5.2 | 2598 통과 · 26 건너뜀 · 실패 0 |
 
@@ -76,9 +80,7 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
 - `manage.py sync_operator_roles --all` — 운영자 역할(키트 `kit_perm`)을 `is_staff`·`is_superuser`·`is_active` 에 다시 맞춘다. User 저장 신호가 없는 길(`QuerySet.update`·`bulk_update`·원시 SQL)로 원천을 바꿨을 때 쓴다. 멱등이고 바뀐 수를 출력한다.
 - `manage.py kit_audit_verify` — 감사 해시 사슬의 끊김(사후 변조)을 찾는다. 사슬마다 한 줄(`ok <사슬> <행 수>` 또는 `BROKEN …`), 끊긴 사슬이 있으면 종료 코드 1.
 - **첫 `migrate` 로그에 `kit_core.W131` 이 한 번 나온다** — `kit_core` 마이그레이션이 아직 남았다는 경고다. 적용이 끝나면 다음 `migrate` 부터 나오지 않는다. 막지 않는다.
-- **개발·CI 의 `kit_auth.W001`** — 키트의 세션 쿠키 `Secure` 검사는 deploy 전용이 아니라 일반 `check` 에서도 돈다. 개발·CI 는 HTTP 라 보안 쿠키가 꺼져 있어(전 환경에서 켜면 개발 로그인이 깨진다)
-  `config/settings.py` 가 `SILENCED_SYSTEM_CHECKS = [] if IS_PRODUCTION_DEPLOYMENT else ["kit_auth.W001"]` 로 **그 ID 하나만** 가린다. 운영 대상에서는 목록이 비어 `check --deploy` 가 회귀를 잡는다.
-  키트 쪽 sandcorporation/sandcorp-kit#133 이 이 검사를 배포 점검 전용으로 옮기면 그 한 줄을 지운다.
+- **`kit_auth.W001`(세션 쿠키 `Secure` 꺼짐)** — 키트 0.4.0 부터 `check --deploy` 에서만 난다(sandcorporation/sandcorp-kit#133). 개발·CI 의 일반 `check` 는 억제 없이 깨끗하고(`SILENCED_SYSTEM_CHECKS` 는 비었다), 운영 대상의 `check --deploy` 가 쿠키 회귀를 잡는다(`tests/test_kit_operator_login.py`).
 - 감사 IP 는 `REMOTE_ADDR` 라 BFF 뒤에서는 컨테이너 주소다(키트 기본 raw). 실제 방문자 주소가 필요해지면 키트의 `AUDIT["TRUSTED_PROXIES"]`·`IP_STORAGE`(raw·truncate·hash·omit)로 따로 정한다.
 
 ## 롤백 리허설

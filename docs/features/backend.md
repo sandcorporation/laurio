@@ -48,7 +48,7 @@ fail-closed 라 구멍은 아니지만 원인을 찾기 어렵다.
 쿠키명·Origin 검사·운영자 서로소. 로그인 감사는 키트가 `auth.login.succeeded`·`auth.login.failed` 로 남기고(앱 쪽 호출은 건너뛴다) 입력한
 아이디 원문은 싣지 않는다(`LOGIN_ID_IN_AUDIT=hash`). 어느 모드에서든 세션에는 `ModelBackend` 경로만 박혀 스위치·설정을 되돌려도 만들어진
 세션이 산다. 잠긴 운영자는 15분을 기다리거나 서버에서 `manage.py unlock_operator_logins [--username U]` 로 푼다. TOTP·키트 로그인 엔드포인트·
-`/kit/auth/…` 는 쓰지 않는다. 개발·CI 의 `kit_auth.W001`(HTTP 라 보안 쿠키가 꺼짐)만 가리고 운영 대상에서는 목록이 비어 있다.
+`/kit/auth/…` 는 쓰지 않는다. `kit_auth.W001`(보안 쿠키 꺼짐)은 키트 0.4.0 부터 `check --deploy` 에서만 나서 가릴 것이 없다.
 
 **내부 표면과 운영자 표면은 다른 것이다.** 내부는 사람이 판단하지 않는 자동 스캔 전용이고,
 사람이 판단하는 행위는 전부 운영자 표면에서 신원과 함께 이루어진다(ADR-0019).

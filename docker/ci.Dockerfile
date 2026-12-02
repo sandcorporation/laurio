@@ -30,7 +30,7 @@ RUN ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack 
 WORKDIR /repo
 
 # 의존이 같으면 이 두 층은 캐시에서 온다. 공용 키트 휠(#1553)은 backend/pyproject.toml 의 `../vendor/python/…` 자리다.
-COPY vendor/python/sandcorp_kit-0.1.0-py3-none-any.whl vendor/python/
+COPY vendor/python/sandcorp_kit-0.4.0-py3-none-any.whl vendor/python/
 COPY backend/pyproject.toml backend/uv.lock backend/
 RUN --mount=type=cache,target=/root/.cache/uv \
     cd backend && uv sync --locked
