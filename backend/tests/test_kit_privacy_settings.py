@@ -49,9 +49,13 @@ def test_production_with_both_keys_turns_sealing_on_and_silences_nothing():
     )
 
 
+# 시험이 보는 것은 키 검사(`models` 태그의 `kit_core.E173`)와 배포 보안 경고(`security`)와 이 저장소의 부팅 검사(`codemit`)다 —
+# 태그 없이 `check` 를 부르면 URLconf 적재(라우터 179개의 스키마, CPU 0.5초+)가 따라온다(`test_deployment_config._run_check` 와 같은 이유).
+_TAGS = "tags=['models', 'security', 'codemit']"
+
 _DEPLOY_CHECK = (
     "import django; django.setup(); from django.core.management import call_command; "
-    "call_command('check', deploy=True, fail_level='WARNING')"
+    f"call_command('check', {_TAGS}, deploy=True, fail_level='WARNING')"
 )
 
 
@@ -67,7 +71,7 @@ def test_production_with_a_malformed_key_does_not_boot_clean():
     """키가 주입됐는데 틀렸으면 E173 이 가려지지 않아 점검이 실패한다 — 틀린 키로 조용히 뜨지 않는다."""
     code = (
         "import django; django.setup(); from django.core.management import call_command; "
-        "call_command('check', fail_level='ERROR')"
+        f"call_command('check', {_TAGS}, fail_level='ERROR')"
     )
     result = boot_process.run(
         ["-c", code], {**_production_env(), "KIT_ENCRYPTION_KEYS": "ci1:not-a-key", "KIT_BLIND_INDEX_KEY": _FAKE_INDEX_KEY}
