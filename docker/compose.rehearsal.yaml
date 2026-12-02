@@ -1,0 +1,14 @@
+# 키트 롤백 리허설(#1565) — 이 워크트리의 dev 스택에서 backend 컨테이너만 **판을 갈아 끼운다**.
+#
+#   docker compose -f docker/compose.dev.yaml -f docker/compose.rehearsal.yaml up -d --no-deps --force-recreate backend
+#
+# 같은 프로젝트의 db·redis 는 그대로 두고(세션은 Redis DB 1, `config/settings.py`) backend 만 다시 띄우므로 판이 바뀌어도 같은 DB·세션을 쓴다.
+# `/app` 마운트를 `CODEMIT_REHEARSAL_SRC`(연습할 판의 `backend/` 경로 — `git worktree` 로 따로 만든 것, 체크아웃만 바꾸면 `.pyc`·마이그레이션 상태가
+# 섞인다)로 돌리고, 키트 스위치 둘을 환경변수로 통과시킨다. `scripts/kit-rollback-rehearsal.sh` 가 이 파일을 쓴다. 운영에는 닿지 않는다(dev 전용).
+services:
+  backend:
+    volumes:
+      - ${CODEMIT_REHEARSAL_SRC:?연습할 판의 backend/ 경로를 CODEMIT_REHEARSAL_SRC 에 준다}:/app
+    environment:
+      CODEMIT_KIT_OPERATOR_AUTH: ${CODEMIT_KIT_OPERATOR_AUTH:-legacy}
+      CODEMIT_KIT_OPERATOR_LOGIN: ${CODEMIT_KIT_OPERATOR_LOGIN:-legacy}
