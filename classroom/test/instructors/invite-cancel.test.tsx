@@ -28,7 +28,7 @@ describe("공동 강사 초대", () => {
       "/api/classroom/classes/{class_id}/co-instructor-invites/{invite_id}/cancel",
       () => {
         invites = [];
-        return {} as never;
+        return undefined;
       },
       204,
     );

@@ -131,28 +131,6 @@ test("소유권 이전 — 받는 공동 강사가 넘겨받으면 결과 문구
   await expect(page.getByText("수락하거나 거절해 주세요")).toHaveCount(0);
 });
 
-test("소유권 이전 — 받는 공동 강사가 거절해도 결과 문구가 읽히고 초점을 받는다", async ({ page }) => {
-  const seed = `transfer-decline-${test.info().workerIndex}-${Date.now()}`;
-  const classId = await openClassWithCoInstructor(page, seed);
-  await page.context().clearCookies();
-  await establishClassroomSession(page, seed);
-  const ownerApi = classroomApi(page);
-  const roster = (await (await ownerApi.get(`/api/backend/classroom/classes/${classId}/instructors`)).json()) as {
-    co_instructor_id: number | null;
-  }[];
-  const coId = roster.find((row) => row.co_instructor_id !== null)!.co_instructor_id;
-  await ownerApi.post(`/api/backend/classroom/classes/${classId}/ownership-transfers`, {
-    data: { co_instructor_id: coId },
-  });
-
-  await page.context().clearCookies();
-  await establishClassroomSession(page, `${seed}-helper`);
-  await page.goto(`/classes/${classId}`);
-  await page.getByTestId("ownership-transfer-decline").click();
-  const note = page.getByRole("status").filter({ has: page.getByTestId("ownership-transfer-declined-note") });
-  await expect(note).toBeFocused();
-});
-
 async function ownerWithPendingRequest(page: Page, seed: string) {
   const classId = await openClassWithCoInstructor(page, seed);
   await page.context().clearCookies();

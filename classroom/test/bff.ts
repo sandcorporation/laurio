@@ -10,8 +10,8 @@ type Method = "get" | "post" | "put" | "patch" | "delete";
 type SuccessBody<P extends keyof paths, M extends Method> = M extends keyof paths[P]
   ? paths[P][M] extends { responses: infer R }
     ? {
-        [S in keyof R & (200 | 201 | 202)]: R[S] extends { content: { "application/json": infer B } } ? B : undefined;
-      }[keyof R & (200 | 201 | 202)]
+        [S in keyof R & (200 | 201 | 202 | 204)]: R[S] extends { content: { "application/json": infer B } } ? B : undefined;
+      }[keyof R & (200 | 201 | 202 | 204)]
     : never
   : never;
 
