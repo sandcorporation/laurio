@@ -161,15 +161,25 @@ jobs:
           E2E_IMAGES: ${{ steps.plan.outputs.e2e_images }}
         run: |
           bash scripts/ci/pr-images.sh login
+          # 확인은 한꺼번에 — 태그마다 한 줄씩 하면 레지스트리가 느린 날 plan 이 30초를 넘겼다(#1572)
+          tmp=$(mktemp -d)
           ci_tag=$(bash scripts/ci/pr-images.sh ci-tag)
-          have=''; bash scripts/ci/pr-images.sh have "$ci_tag" && have=1
-          echo "CI 의존 이미지 $ci_tag ${have:+있다}${have:-없다}"
-          build='[]'
+          { bash scripts/ci/pr-images.sh have "$ci_tag" && echo 1 >"$tmp/ci"; } &
           if [ "$E2E" = 1 ]; then
             for app in $(jq -r '.[]' <<<"$E2E_IMAGES"); do
               t=$(bash scripts/ci/pr-images.sh e2e-tag "$app")
-              if bash scripts/ci/pr-images.sh have "$t"; then echo "e2e $app $t 있다"; else echo "e2e $app $t 없다"; build=$(jq -c --arg a "$app" '. + [$a]' <<<"$build"); fi
+              echo "e2e $app $t" >>"$tmp/list"
+              { bash scripts/ci/pr-images.sh have "$t" && echo 1 >"$tmp/e2e-$app"; } &
             done
+          fi
+          wait
+          have=''; [ -e "$tmp/ci" ] && have=1
+          if [ -n "$have" ]; then echo "CI 의존 이미지 $ci_tag 있다"; else echo "CI 의존 이미지 $ci_tag 없다"; fi
+          build='[]'
+          if [ -e "$tmp/list" ]; then
+            while read -r _ app t; do
+              if [ -e "$tmp/e2e-$app" ]; then echo "e2e $app $t 있다"; else echo "e2e $app $t 없다"; build=$(jq -c --arg a "$app" '. + [$a]' <<<"$build"); fi
+            done <"$tmp/list"
           fi
           { echo "ci_deps_have=$have"; echo "e2e_build=$build"; } >>"$GITHUB_OUTPUT"
 
