@@ -176,7 +176,8 @@ def _cpu_key(nodeid: str) -> str:
 # 워커당 첫 시험의 setup 에 복제 비용(1초 미만)만 남고 마이그레이션(약 7.5초)은 어느 시험에도
 # 붙지 않는다(`-n 0` 은 픽스처가 처음 쓰일 때 만들어 그 시험 하나에 붙는다).
 # `--reuse-db`·`--no-migrations` 는 이 길에 없다 — CI 는 매번 새 DB 컨테이너이고, 마이그레이션
-# 자체를 시험하는 것(#453, 배포 가드)과 syncdb 는 어긋난다.
+# 자체를 시험하는 것(#453, 배포 가드)과 syncdb 는 어긋난다. 템플릿은 스키마 파일의 내용 해시를 표로 삼아 세션 사이에
+# 재사용한다(#1575) — 마이그레이션·모델이 바뀌면 해시가 달라 새로 만든다.
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -211,20 +212,6 @@ def pytest_sessionstart(session):
 
     with config.stash[blocking_manager_key].unblock():
         prebuild_template(connections, token=session_token(config), verbosity=config.option.verbose)
-
-
-@pytest.hookimpl(trylast=True)
-def pytest_sessionfinish(session):
-    # 컨트롤러(또는 -n 0 의 단일 프로세스)에서 워커가 전부 내려간 뒤(trylast — xdist 의 노드
-    # 정리 다음) 템플릿을 지운다. 워커 DB 는 pytest-django 의 보통 teardown 이 지운다.
-    if hasattr(session.config, "workerinput"):
-        return
-    from django.conf import settings
-
-    from tests.db_template import drop_template, template_db_name
-
-    default = settings.DATABASES["default"]
-    drop_template(default, template_db_name(default["TEST"]["NAME"], None))
 
 
 @pytest.fixture(scope="session")

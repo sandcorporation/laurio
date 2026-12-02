@@ -24,7 +24,7 @@ from unittest.mock import patch
 
 import pytest
 from django.conf import settings
-from tests import clock
+from tests import clock, world_factory
 
 from awards.models import Award
 from contests.models import Category, Contest, DeliverableType, JudgingExtensionPayment
@@ -77,11 +77,9 @@ def _verify(client, access: str, *, ci: str, name: str = "사람", birth: str = 
 
 
 def _verified_user(client, uid: str, ci: str) -> dict:
-    pair = _login(client, uid=uid)
-    _verify(client, pair["access"], ci=ci)
-    me = client.get("/api/accounts/me", **_auth_header(pair["access"]))
-    assert me.status_code == 200
-    return {"access": pair["access"], "user_id": me.json()["id"]}
+    """준비다 — 공장이 짓는다(`tests/world_factory.py`)."""
+
+    return world_factory.verified_user(uid, ci)
 
 
 def _sign(*, webhook_id: str, order_id: str, status: str) -> str:
@@ -91,6 +89,37 @@ def _sign(*, webhook_id: str, order_id: str, status: str) -> str:
 
 
 def _publish_contest(
+    client,
+    *,
+    category,
+    deliverable_type,
+    sponsor_uid="sponsor-1",
+    sponsor_ci="sponsor-ci-1",
+    deadline_at=None,
+    requirements=None,
+) -> tuple[dict, dict]:
+    """요구사항이 없으면 준비를 공장이 짓는다(`tests/world_factory.py`). 요구사항이 붙는 개최는 뷰의 검증이 얽혀 HTTP 로 남긴다."""
+
+    if requirements:
+        return _publish_contest_over_http(
+            client,
+            category=category,
+            deliverable_type=deliverable_type,
+            sponsor_uid=sponsor_uid,
+            sponsor_ci=sponsor_ci,
+            deadline_at=deadline_at,
+            requirements=requirements,
+        )
+    return world_factory.published_contest(
+        category,
+        deliverable_type,
+        sponsor_uid=sponsor_uid,
+        sponsor_ci=sponsor_ci,
+        deadline_at=deadline_at or (clock.now() + timedelta(days=7)),
+    )
+
+
+def _publish_contest_over_http(
     client,
     *,
     category,
@@ -157,6 +186,14 @@ def _source_object_key(contest_id: int, developer_user_id: int) -> str:
 
 
 def _submit(client, dev: dict, contest_id: int, *, requirement_responses=None) -> dict:
+    """자가 응답이 없으면 공장이 짓는다. 응답이 붙는 제출은 뷰의 검증이 얽혀 HTTP 로 남긴다."""
+
+    if requirement_responses:
+        return _submit_over_http(client, dev, contest_id, requirement_responses=requirement_responses)
+    return world_factory.submit(dev, contest_id)
+
+
+def _submit_over_http(client, dev: dict, contest_id: int, *, requirement_responses=None) -> dict:
     response = client.post(
         f"{CONTESTS_URL}/{contest_id}/submissions",
         data={"assets": [{"kind": "source", "value": _source_object_key(contest_id, dev["user_id"])}], "requirement_responses": requirement_responses or []},
@@ -168,10 +205,7 @@ def _submit(client, dev: dict, contest_id: int, *, requirement_responses=None) -
 
 
 def _close_contest(client, contest: dict, *, deadline) -> None:
-    _freeze(deadline + timedelta(minutes=1))
-    tick_resp = client.post(TICK_URL, **_internal_headers())
-    assert tick_resp.status_code == 200
-    assert Contest.objects.get(id=contest["id"]).status == Contest.Status.CLOSED
+    world_factory.close_contest(contest, deadline=deadline)
 
 
 def _initiate_extension(client, sponsor: dict, contest_id: int) -> dict:
@@ -386,8 +420,8 @@ def test_firing_tick_twice_ends_judging_period_only_once(client, category, landi
 
     assert first.status_code == 200
     assert second.status_code == 200
-    first_matches = [t for t in first.json()["rows"] if t["pk"] == contest["id"]]
-    second_matches = [t for t in second.json()["rows"] if t["pk"] == contest["id"]]
+    first_matches = [t for t in first.json()["rows"] if t.get("pk") == contest["id"]]
+    second_matches = [t for t in second.json()["rows"] if t.get("pk") == contest["id"]]
     assert len(first_matches) == 1
     assert second_matches == []
     assert Contest.objects.get(id=contest["id"]).status == Contest.Status.JUDGING_ENDED
