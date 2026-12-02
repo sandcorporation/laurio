@@ -6,6 +6,8 @@
 가 같은 흐름을 두 길로 지어 행마다 대조한다(공장이 뷰를 흉내 내다 어긋나면 거기서 빨갛다).
 
 HTTP 로 남기는 것(서비스 함수가 없고 로직이 뷰 안에만 있어 흉내 내면 어긋날 자리):
+- 강의실 채점 키 저장(`PUT /classes/{id}/openai-key`, 뷰 안의 `_save_vendor_key`)·공동 강사 초대·소유권 이전·문제 개설 뒤의 편집은
+  `tests/classroom_scenarios.py` 가 HTTP 로 그대로 부른다. 공장은 클래스 만들기·문제 만들기·체크리스트·열기·참여만 짓는다(아래 「강의실」).
 - 요구사항이 붙은 공모전 개최(`POST /contests` 의 요구사항·금칙어 검사) — 공장은 요구사항 없는 개최만 짓는다.
 - 제출의 자료 검증·자가 응답(`_clean_assets_in`·`_replace_requirement_responses`) — 공장은 소스 자료 하나짜리 제출만 짓는다.
 - 채점·이의·배분처럼 시험이 직접 검사하는 흐름은 각 시험이 HTTP 로 부른다.
@@ -25,8 +27,13 @@ from accounts.identity import attach_social_account, decide_email
 from accounts.models import DeveloperProfile, SocialAccount, SponsorProfile
 from accounts.sanitize import sanitize_free_text
 from accounts.social import get_adapter as social_adapter
-from accounts.tokens import issue_token_pair
+from accounts.tokens import decode_token, issue_token_pair
 from awards.api import award_contest_submission
+from classroom import class_authoring, problem_authoring
+from classroom.events import publish_instructors_changed
+from classroom.models import Class, ClassMember
+from classroom.problem_transitions import execute_transition
+from classroom.schemas import ChecklistItemIn, ClassIn, ProblemIn
 from contests.models import Contest, ContestSubmission
 from core.clock import Clock
 from core.models import ClockOverride
@@ -213,3 +220,75 @@ def ready_for_payout(
     award(contest["id"], submission["id"])
     accept_handover(contest["id"])
     return sponsor, dev, contest, submission
+
+
+# --- 강의실 -----------------------------------------------------------------
+#
+# 강의실 시험의 준비(클래스 → 문제 → 체크리스트 → 열기 → 참여)도 요청당 7~13ms 가 시험마다 수십 번 든다. 뷰가 부르는 서비스
+# 함수(`class_authoring.create_class`·`problem_authoring.create_problem`/`add_checklist_item`·`execute_transition`)를 그대로 부르고,
+# 서비스 함수가 없는 참여(`POST /join/{code}` 의 몸)만 같은 행을 ORM 으로 남긴다. 강사 범위 확인(뷰의 `class_scope`)은 빠진다 — 준비는
+# 늘 그 클래스의 강사가 한다. 같은 행인지는 `tests/integration/test_classroom_factory.py` 가 HTTP 길과 모든 테이블을 대조한다.
+
+
+def user_id_of(access: str) -> int:
+    """접근 토큰의 사용자 번호 — 뷰의 `request.auth_user.id` 와 같다."""
+
+    return int(decode_token(access, expected_type="access")["sub"])
+
+
+def classroom_class(access: str, *, name: str = "웹 스터디", instructor_display_name: str = "강사") -> int:
+    """`POST /classroom/classes` 의 몸 — 만든 클래스의 번호. 채점 키는 심지 않는다(뷰 안의 로직이라 HTTP 로 넣는다)."""
+
+    payload = ClassIn(name=name, instructor_display_name=instructor_display_name)
+    return class_authoring.create_class(user_id_of(access), payload).id
+
+
+def classroom_open_problem(
+    class_id: int,
+    *,
+    title: str,
+    submission_formats: list[str],
+    model: str = "",
+    reasoning_effort: str = "",
+    model_is_reasoning: bool = False,
+    required_labels: list[str],
+    optional_labels: list[str],
+    syntax_check_enabled: bool = True,
+    open: bool = True,
+) -> tuple[int, list[int]]:
+    """문제 만들기 → 필수·선택 체크리스트 채우기 → (기본) 열기 — HTTP 길과 같은 순서의 서비스 호출. (문제 번호, 항목 번호들)."""
+
+    class_obj = Class.objects.get(id=class_id)
+    problem = problem_authoring.create_problem(
+        class_obj,
+        ProblemIn(
+            title=title,
+            submission_formats=submission_formats,
+            syntax_check_enabled=syntax_check_enabled,
+            model=model,
+            reasoning_effort=reasoning_effort,
+            model_is_reasoning=model_is_reasoning,
+            open=False,
+        ),
+    )
+    item_ids = [
+        problem_authoring.add_checklist_item(problem, ChecklistItemIn(label=label, required=required)).id
+        for required, labels in ((True, required_labels), (False, optional_labels))
+        for label in labels
+    ]
+    if open:
+        execute_transition("open", problem)
+    return problem.id, item_ids
+
+
+def classroom_join(access: str, class_id: int, *, display_name: str = "참여자") -> None:
+    """`POST /classroom/join/{code}` 의 몸 — 보관된 클래스·금칙어는 뷰와 같이 거절한다(서비스 함수가 없어 ORM)."""
+
+    class_obj = Class.objects.get(id=class_id)
+    assert class_obj.archived_at is None, "보관된 클래스에는 가입할 수 없다"
+    class_authoring.reject_banned_name(display_name)
+    _member, created = ClassMember.objects.get_or_create(
+        classroom=class_obj, user_id=user_id_of(access), defaults={"display_name": display_name}
+    )
+    if created:
+        publish_instructors_changed(class_obj)

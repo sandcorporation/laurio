@@ -64,7 +64,7 @@ Actions `PR 검사`(`pr-check.yml`)가 검사 묶음과 amd64 이미지 부팅 �
   띄우고(출력은 파일로, `| tail` 하면 안 돌아온다) 끝나면 `stop-all` 한다.
 - **`.env` 의 OpenAI 키는 잔고가 0원이다.** `live_vendor` 시험과 실제 OpenAI 를 부르는 확인은 하지 않는다 — 흉내
   어댑터나 로컬 흉내 서버로 한다. 풀러·Redis·OpenSearch 실물 시험(`live_infra`)은 dev 프로필을 띄워 돌려도 된다.
-- **시임은 마운트된 HTTP API** (`backend/tests/classroom_scenarios.py` 빌더 — ORM 으로 상태를 만들지 않는다)와 앱별
+- **시임은 마운트된 HTTP API** (`backend/tests/classroom_scenarios.py` 빌더 — 시험이 검사하는 요청이 시임이고, 클래스·문제·참여의 준비는 서비스 함수로 짓는다, #1575)와 앱별
   e2e 다. 시험 한도는 `testing.md`(CPU 1초)·`frontend.md`(e2e 3초) — 넘으면 한도를 늘리지 말고 원인을 줄인다.
 - **병합 = 승격 = prod 배포다**(ADR-0068·ADR-0077). release 가 빨가면 production 이 움직이지 않는다 — 그 실행의 실패 줄을 보고 고친다. 문서만 바뀐 병합은 `codemit/deploy` 가 교체 없이 표식만 옮긴다. 배포가 돌았다면 prod
   `/api/health` 200 과 콘솔의 「디스코드 알림 실패」 0건을 확인한다(읽기만 — Jenkins 자격증명은 셸 env 의

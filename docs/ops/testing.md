@@ -16,6 +16,10 @@
 서비스 함수가 없고 로직이 뷰 안에만 있는 준비는 HTTP 로 남긴다(요구사항이 붙는 개최, 자가 응답이 붙는 제출 — 각 시험 파일의
 `_publish_contest`·`_submit` 이 요구사항·응답이 있으면 `*_over_http` 로 넘어간다). 공장의 마감은 마감 스캔(`contest-close`)만
 돌린다 — 틱 전체가 남기는 부산물(채점 시도·경보 상태·색인 진행 표시)에 기대는 시험은 틱을 직접 쏜다.
+강의실도 같다(#1575) — 클래스 만들기·문제 만들기·체크리스트·열기·참여는 `tests/classroom_scenarios.py` 의 `create_class`·`create_open_problem`·`join_class` 가
+뷰가 부르는 서비스 함수(`class_authoring.create_class`·`problem_authoring.create_problem`/`add_checklist_item`·`execute_transition`)와 참여 ORM 으로 짓고
+(`tests/world_factory.py` 「강의실」, 대조는 `tests/integration/test_classroom_factory.py`), 채점 키 저장(뷰 안의 `_save_vendor_key`)·로그인·공동 강사 초대·
+소유권 이전·제출·채점 스캔은 HTTP 로 그대로다. 그 요청 자체를 검사하는 시험(클래스 만들기·가입)은 `client.post` 로 직접 부르거나 `join()` 을 쓴다.
 
 시간은 시임이 아니라 주입 가능한 의존성이다(티켓 02, ADR-0003).
 
@@ -312,13 +316,19 @@ DATABASE … TEMPLATE` 로 복제한다 — **워커당 첫 시험의 setup 은 
 파일의 내용 해시다**(#1575, `schema_fingerprint`). 세션이 끝나도 템플릿을 지우지 않아, 마이그레이션·모델이 그대로면 다음 실행이 지난
 템플릿을 복제만 한다(로컬 `scripts/test.sh backend tests/test_cpu_speed.py` 벽시계 **13.0초 → 4.0초**). 새 마이그레이션이 있으면 해시가
 달라 그대로 migrate 해서 새로 만든다(체크아웃마다 템플릿 하나). `--reuse-db`·`--no-migrations` 는 쓰지 않는다 — 시험이 쓴 DB 를 다시
-쓰는 것이 아니고 템플릿은 복제만 된다. PR 검사의 postgres 는 잡마다 새 tmpfs 컨테이너라 거기서는 늘 처음 만든다 — 이 재사용은
-DB 가 오래 사는 로컬에서 듣는다. `-n` 으로 띄운 실행은 DB 를 안 쓰는 시험만 골라도 템플릿 값을 치른다(처음 한 번 약 9초, 재사용이면
+쓰는 것이 아니고 템플릿은 복제만 된다. PR 검사의 postgres 는 잡마다 새 tmpfs 컨테이너라 거기서는 템플릿을 덤프로 건넨다 — pytest 조각 잡이
+`actions/cache`(키 = 마이그레이션·모델·앱 설정·`db_template.py`·`uv.lock` 해시)로 `pgtpl-…` 폴더를 복원하면 `scripts/ci/pgtpl.sh restore` 가
+`pg_restore` 로 템플릿 DB 를 되살리고(약 1초, 덤프 0.5MB), 시험 뒤 `save` 가 덤프를 남긴다(복원한 덤프가 있으면 다시 쓰지 않는다).
+맞는지는 덤프가 아니라 DB COMMENT 의 표가 가른다 — 낡은 덤프는 `ensure_template` 이 지우고 다시 migrate 하니 느려질 뿐 틀리지 않는다.
+캐시는 같은 ref 의 다음 실행이 받는다(PR 의 재 push, main 뒤따른 검사가 채우면 다른 PR 도 — 병합 대기열 ref 의 캐시는 PR 이 못 읽는다). `-n` 으로 띄운 실행은 DB 를 안 쓰는 시험만 골라도 템플릿 값을 치른다(처음 한 번 약 9초, 재사용이면
 복제 몫) — 컨트롤러는 어느 시험이 DB 를 쓰는지 모른다.
 
 **수집은 컴파일이 반이다**(#1575 측정, 백엔드 시험 전부 `--collect-only` 한 프로세스): pyc 가 없으면(CI 이미지) 8.2초, 있으면
 3.6초. 한 모듈이 몫을 크게 먹는 것은 없다(가장 큰 `config/api.py` 0.34초, 나머지는 pytest 의 픽스처 매칭 약 1.3초와 장고·ninja·celery·boto3
-가져오기에 흩어진다) — 가를 import 는 없다.
+가져오기에 흩어진다) — 가를 import 는 없다. `-X importtime` 으로 다시 쟀다(`-s` 로 캡처를 꺼야 stderr 가 보인다): 가져오기 자기 몫의 합이
+1.4초뿐이고 그 가운데 시험 쪽은 `tests.*` 합 0.03초 — 나머지는 운영 코드(`config.api`·`classroom`·`contests`·`pypdf`·장고)다. 수집의 남은 몫(약 2초)은 pytest 의
+픽스처 닫힘(시험마다 루트 conftest 의 autouse 16개를 포함해 `getfixtureclosure` 4,138번, cProfile 로 수집의 약 1/3)이다 — autouse 를 하나 줄여도 수집이
+수십 ms 줄 뿐이라 건드리지 않는다. 한 모듈의 import 가 커 보여도(`test_banned_word_field_registration.py` 0.35초) 그 앱 모듈은 다른 시험이 어차피 읽는다.
 
 **테스트는 서로를 밟지 않는다 — 손으로 갈라 줄 것이 없다.**
 
