@@ -82,13 +82,8 @@ apps=()
 [ "$want_operator" = 1 ] && apps+=(operator)
 [ "$want_classroom" = 1 ] && apps+=(classroom)
 echo "앱: ${apps[*]}"
-# 노드 코어의 1/3 — Playwright 일꾼은 코어 둘에 하나보다 적게 둔다. 같은 노드의 Docker VM 안에서
-# 앱 셋·백엔드 넷·DB 가 함께 돈다.
-WORKERS=$(( $(getconf _NPROCESSORS_ONLN) / 3 ))
-[ "$WORKERS" -ge 2 ] || WORKERS=2
-# 코어가 적은 노드(GitHub 호스팅 실행기, #930)는 일꾼 수를 직접 준다 — 한도(3초)는 그대로다.
-WORKERS="${CODEMIT_E2E_WORKERS:-$WORKERS}"
-echo "코어 $(getconf _NPROCESSORS_ONLN) · Playwright 일꾼 $WORKERS"
+# Playwright 일꾼은 하나다 — 시험을 일꾼으로 갈라 돌리지 않는다(PR 검사 잡 하나는 3분 이하이고 시험을 쪼개 맞추지 않는다, docs/ops/ci-speed.md). 늘리는 길이 없다(playwright.config.ts 도 workers: 1).
+echo "코어 $(getconf _NPROCESSORS_ONLN) · Playwright 일꾼 1"
 
 # 스택 로그는 **서비스마다 통째로** `test-results/stack/<서비스>.log` 에 남긴다(#699). 예전의
 # `--tail 80` 한 파일은 앞선 celery 줄로 다 차서, 시험이 붉어진 그 몇 초의 줄이 하나도 없었다
@@ -234,7 +229,7 @@ fi
 export E2E_TIMINGS_DIR="$PWD/test-results/timings"
 run_target() {
   if [ -n "${CODEMIT_E2E_PATHS:-}" ]; then export E2E_ALLOW_EMPTY=1; fi
-  export PLAYWRIGHT_WORKERS=$WORKERS
+  export PLAYWRIGHT_WORKERS=1
   export E2E_OUTPUT_DIR="../test-results/playwright/$1"
   export E2E_EXCLUSIVE_OUTPUT_DIR="../test-results/playwright/$1-exclusive"
   if [ -z "$pw_image" ]; then

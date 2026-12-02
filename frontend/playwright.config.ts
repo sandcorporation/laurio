@@ -32,46 +32,15 @@ const publicBaseURL = process.env.CODEMIT_E2E_BASE_URL ?? "http://127.0.0.1:5300
 const operatorBaseURL = process.env.CODEMIT_OPERATOR_E2E_BASE_URL ?? "http://127.0.0.1:53001";
 const classroomBaseURL = process.env.CODEMIT_CLASSROOM_E2E_BASE_URL ?? "http://127.0.0.1:53002";
 
-function workersFromEnv(value: string | undefined): number | string | undefined {
-  if (value === undefined || value.trim() === "") return undefined;
-  return /^\d+$/.test(value.trim()) ? Number(value) : value;
-}
-
 export default defineConfig({
   // 운영자 큐 시드가 "이번 실행"과 "이전 실행"을 구별할 토큰을 스위트 시작 시
   // 한 번 발급한다(코드리뷰 지적, #70 — e2e/lib/run-id.ts 상단 주석 참고).
   globalSetup: require.resolve("./e2e/global-setup.ts"),
   fullyParallel: true,
-  // **워커 여럿으로 돈다** (#104). 예전에는 `workers: 1` 이었다 —
-  // `e2e/tokens.spec.ts` 가 app/tokens.css 를 실제로 편집해(FE-02 #27 의 핵심
-  // 승인 기준) 그 창 동안 다른 워커가 여는 모든 페이지가 바뀐 색을 보기
-  // 때문이었다(그 스펙 자체는 01a4ae3 에서 지워졌다 — 아래 장치는 남는다:
-  // 전역 상태를 건드리는 스펙은 언제든 다시 생긴다). `fullyParallel` 과 `describe.configure({ mode: "serial" })` 는
-  // 같은 파일 안에서만 순서를 강제해 그것을 막지 못한다.
-  //
-  // 이제 그 보장은 워커 수가 아니라 **실행을 두 패스로 나누는 것**이 진다
-  // (scripts/e2e-two-pass.sh — package.json 의 test 스크립트·CI·scripts/test.sh 가 부른다) — `@exclusive` 태그가 없는 것을 먼저 병렬로,
-  // 그 다음 태그가 붙은 것만 워커 하나로 돌린다. 스펙 파일이 늘어도 그 보장은
-  // 유지된다: 전역 상태를 건드리는 스펙은 그 태그를 붙이면 된다.
-  //
-  // 시드 충돌은 다른 방식으로 막았다 — `seed_e2e_contests` 가 워커별
-  // 네임스페이스로 자기 범위만 지운다(e2e/lib/seed.ts 의 workerNamespace).
-  // 운영자 프로젝트도 이 값을 쓴다 — 예전에는 package.json 의 test:operator 가
-  // `--workers=1` 로 못 박았다(큐의 전체 건수를 단언하는 스펙이 다른 워커의 시드에
-  // 깨졌다). 지금은 세 프로젝트가 같은 두 패스(scripts/e2e-two-pass.sh, #702)를 돌고,
-  // 워커 하나가 필요한 스펙은 `@exclusive` 로 둘째 패스에 간다.
-  // 기본값은 머신에 맞춰 정해진다("50%" = 코어의 절반) — 하드코딩하면 작은
-  // 머신에서는 죽고 큰 머신에서는 논다. 실측: 이 저장소의 개발 머신에서 공개
-  // 스위트가 직렬 7.4분 → 4워커 4.4분(병렬 패스 2.8분 + 배타 패스 1.6분).
-  //
-  // **메모리가 워커 수의 실제 상한이다.** Docker VM 이 8GB 였을 때는 2워커에서도
-  // `next dev` 컨테이너가 OOM 으로 죽어 절반이 ERR_CONNECTION_REFUSED 로
-  // 실패했다 — 24GB 로 올린 뒤에야 4워커가 성립했다. 이 값을 올리기 전에
-  // `docker stats` 로 여유를 먼저 본다.
-  // `PLAYWRIGHT_WORKERS` 는 숫자("4")와 퍼센트("50%") 둘 다 받는다 — 문자열 "4" 를 그대로 넘기면
-  // Playwright 가 "config.workers must be a number or percentage" 로 **설정 로딩 단계에서** 죽는다
-  // (CLAUDE.md 가 이 변수로 워커를 낮추라고 안내하는데 그 말대로 하면 실행조차 안 됐다).
-  workers: workersFromEnv(process.env.PLAYWRIGHT_WORKERS) ?? "50%",
+  // **일꾼 하나다** — 시험을 일꾼으로 갈라 돌리지 않는다(PR 검사 잡 하나는 3분 이하이고 그 한도는 시험·준비를 줄여 맞춘다, docs/ops/ci-speed.md).
+  // 환경변수로 늘리는 길도 없다. 예전(#104)에는 워커 여럿으로 돌았고 `@exclusive` 둘째 패스(scripts/e2e-two-pass.sh)가 전역 상태를 건드리는 스펙을
+  // 하나만 돌리는 보장을 졌다 — 그 두 패스는 그대로다. 시드 충돌을 막던 워커별 네임스페이스(e2e/lib/seed.ts 의 workerNamespace)도 남는다(일꾼 하나면 하나뿐).
+  workers: 1,
   forbidOnly: !!process.env.CI,
   // **재시도하지 않는다**(2026-10-02). 예전에는 CI 에서 한 번 재시도했는데, 그것이
   // 흔들리는 시험을 초록으로 덮었다 — 강의실 「죽은 세션」 시험이 30초 타임아웃으로

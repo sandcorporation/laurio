@@ -4,7 +4,7 @@
 #
 #   frontend/scripts/e2e-two-pass.sh <public|operator|classroom|all> [playwright 인자…]
 #
-# ① `--grep-invert @exclusive` — 일꾼 수는 PLAYWRIGHT_WORKERS(없으면 playwright.config 의 기본값).
+# ① `--grep-invert @exclusive` — 일꾼은 하나다(playwright.config.ts).
 # ② `--grep @exclusive --workers=1` — 전역 상태를 건드리는 스펙을 일꾼 하나로 따로.
 # 첫 패스가 붉어도 둘째 패스를 돈다 — 한 번의 실행에서 실패를 더 많이 남기려는 것이다(#700).
 # 어느 쪽이든 붉으면 그 종료코드로 끝난다.

@@ -203,11 +203,11 @@ jobs:
           persist-credentials: false
       # 시험 쪼개기 금지(split-lint) — 워크플로·시험 설정의 matrix 샤드·동적 matrix(fromJSON)·pytest xdist/-n/--numprocesses·--shard 를 막는다.
       # PR 검사 잡 하나는 3분 이하이고 그 한도는 시험을 줄여 맞춘다(docs/ops/ci-speed.md). 예외 주석(allow-split)은 쓰지 않는다.
-      # 검사기는 공개 저장소의 ops-shared/split-lint.py — 받는 커밋을 고정한다(올리려면 이 SHA 와 docs/ops/ci-speed.md 를 함께 고친다).
+      # 검사기는 공개 저장소의 ops-shared/split-lint.py — 받는 커밋을 고정한다(판 8f7ae65: 일꾼 수 검사 포함. 올리려면 이 SHA 와 docs/ops/ci-speed.md 를 함께 고친다).
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: farrar142/dev-kit
-          ref: 82a02d7946a787aed510433b2ab84f8baeab3cf6
+          ref: 8f7ae65927cfc56235a8a662a32fbc0b2768e236
           path: .dev-kit
           sparse-checkout: ops-shared
           persist-credentials: false

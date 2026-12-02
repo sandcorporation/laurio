@@ -30,9 +30,7 @@ else
 fi
 CPUS=$((NCPU / 3))
 [ "$CPUS" -ge 1 ] || CPUS=1
-# e2e 일꾼은 코어 둘에 하나(web-rpg 와 같은 비율) — 정하지 않으면 Playwright 가 호스트 코어를 보고
-# 여섯을 띄워 칸이 넘친다.
-E2E_WORKERS=$(((CPUS + 1) / 2))
+# 일꾼은 하나다(pytest 도 Playwright 도 vitest 도) — 시험을 일꾼으로 갈라 돌리지 않는다.
 LOCK_DIR="${CODEMIT_TEST_LOCK_DIR:-/tmp/codemit-test-slots}"
 
 usage() { sed -n '2,18p' "$0"; exit 2; }
@@ -103,7 +101,7 @@ if command -v taskset >/dev/null 2>&1; then
   PIN=(taskset -c "$CPUSET")
   echo "시험 칸 $slot — 코어 $CPUSET (호스트 ${NCPU}코어의 1/3)"
 else
-  echo "시험 칸 $slot — taskset 없음: CPU 고정 없이 돈다(일꾼 $CPUS)"
+  echo "시험 칸 $slot — taskset 없음: CPU 고정 없이 돈다"
 fi
 # conftest·playwright.config 가 이 표식이 없는 로컬 실행을 거절한다 — 칸을 건너뛴 실행을 막는다.
 export CODEMIT_TEST_ENTRY="scripts/test.sh 칸 $slot"
@@ -183,7 +181,7 @@ case "$kind" in
     # 건드리는 `@exclusive` 는 일꾼 하나로 따로 돈다. 뒤 패스의 출력은 `test-results/exclusive/` 다 — 같은
     # 폴더면 뒤 패스(시험 0개여도)가 앞 패스의 실패 trace 를 지운다(#699). 파일 하나로 좁히면 한쪽 패스가
     # 빌 수 있어 E2E_ALLOW_EMPTY 로 두 패스 모두 「시험 없음」을 통과로 친다.
-    PLAYWRIGHT_WORKERS="$E2E_WORKERS" E2E_ALLOW_EMPTY=1 \
+    PLAYWRIGHT_WORKERS=1 E2E_ALLOW_EMPTY=1 \
       ${PIN[@]+"${PIN[@]}"} frontend/scripts/e2e-two-pass.sh all "$@"
     ;;
 esac

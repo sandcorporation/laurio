@@ -127,8 +127,6 @@ jobs:
           CODEMIT_E2E_PLAYWRIGHT_IMAGE: 1
           # 굽지 않고 받아 온 이미지를 띄운다(#1572, 위 이미지 받기) — 못 받았거나 직접 굽는 길이면 비어 e2e.sh 가 직접 굽는다
           CODEMIT_E2E_PREBUILT: ${{ steps.imgs.outputs.prebuilt }}
-          # 호스팅 실행기는 코어가 적어(비공개 2·공개 4) 앱 셋·백엔드와 일꾼 둘이 다투면 3초 한도를 넘는다
-          CODEMIT_E2E_WORKERS: 1
           CODEMIT_E2E_TARGETS: ${{ inputs.project }}
           CODEMIT_E2E_PATHS: ${{ inputs.paths }}
         run: bash scripts/ci/e2e.sh
