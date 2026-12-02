@@ -432,7 +432,9 @@ Escrow 해제·지급 절차 자체가 없다. 그 결과 `POST/GET .../handover
 공동 강사는 자기 이름을 `PATCH .../instructors/me` 로 바꾼다(#565 — 같은 칸이 부르는 사람마다 다른 사람을
 가리키지 않게).
 공동 강사가 부르면 403이다(클래스는 보이므로 404 가 아니다, `classroom.instructor_scope` 의
-`owner=True`). 강사 전용 라우트 전부를 세 사람(소유자·공동 강사·남)으로 훑는 표가
+`owner=True`). 같은 판정을 공용 키트 `@rule` 로도 **등록만** 해 두었다(#1562, `classroom/kit_rules.py` — 스코프 `class_instructor.read`·
+`.write`(보관 아님)·`.owner`, `classroom.instructors` 술어 짝을 쓴다). 라우트는 아직 이 규칙을 부르지 않고 `class_scope` 가 문이며,
+두 판정이 같은 답을 내는지는 `classroom/tests/test_classroom_kit_rules.py` 가 지킨다. 강사 전용 라우트 전부를 세 사람(소유자·공동 강사·남)으로 훑는 표가
 `classroom/tests/test_classroom_co_instructor_permissions.py` 에 있다. 달성률 분모·명단·격자에서 빠지는
 「강사」는 지금 강사인 사람 전원이다 — 참여자였다가 공동 강사가 된 사람도 빠지고, 그 사람의
 지난 시도는 남는다. 공동 강사와 소유자의 시도만 있는 문제는 지울 수 있다. 강사용 실시간

@@ -10,6 +10,9 @@ class ClassroomConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
 
     def ready(self) -> None:
+        # 클래스 강사 판정의 키트 `@rule` 등록(#1562) — import 때 등록되고, 등록 안 된 규칙은 키트 `check` 가 통과시킨다.
+        from . import kit_rules  # noqa: F401
+
         # 강의실 채점 스캔(#287) — 등록부에 올라 beat가 주기적으로 돌린다.
         # `scoring.apps.ScoringConfig.ready()`와 같은 패턴이다.
         from django.core.checks import register
