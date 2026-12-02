@@ -33,6 +33,9 @@ export interface BffClientOptions {
   revive?: () => Promise<unknown>;
   /** 되살리기·재시도를 포함한 최대 시도 횟수. */
   maxAttempts?: number;
+  /** 문서가 올 때 미리 보내 둔 같은 GET 의 응답이 있으면 내준다(강의실 첫 방문, #1588). `null` 이면 평소처럼 새로
+   * 보낸다. 내준 응답은 이 호출의 첫 시도로만 쓰이고, 401 이면 평소의 되살리기·재시도로 이어진다. */
+  takeEarly?: (path: string) => Promise<Response | null> | null;
 }
 
 /** `RequestInit` 에 이 클라이언트만 아는 스위치 하나를 더한 것. */
@@ -97,7 +100,12 @@ export function createBffClient(options: BffClientOptions): BffClient {
     // 빈 본문을 보내게 된다.
     const attempt = () => (typeof input === "string" ? fetch(input, init) : fetch(input.clone()));
 
-    let response = await attempt();
+    // 첫 시도만 미리 보내 둔 응답을 쓴다 — 401 은 `takeEarly` 가 버려 평소 길(되살리기·재시도)이 처음부터 간다.
+    const early =
+      options.takeEarly && typeof input === "string" && (init?.method ?? "GET") === "GET"
+        ? await options.takeEarly(input)
+        : null;
+    let response = early ?? (await attempt());
     if (options.revive) {
       for (let tries = 1; response.status === 401 && tries < maxAttempts; tries += 1) {
         await reviveOnce();
