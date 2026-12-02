@@ -111,3 +111,18 @@ describe("알림 줄", () => {
     expect(row).toHaveFocus();
   });
 });
+
+describe("같은 문제의 묶음 줄", () => {
+  it("서버가 말하는 지금 상태와 시도 수를 적는다", async () => {
+    const scored = (id: number, attempt: number, passed: boolean) =>
+      notificationOut({
+        id,
+        notification_type: "classroom_submission_scored",
+        context: { class_name: "알림 묶음 클래스", class_id: 7, problem_id: 21, problem_title: "묶음 문제", attempt_number: attempt, passed },
+        problem_status: { attempt_count: 2, passed: true },
+      });
+    openNotifications([scored(9002, 2, false), scored(9001, 1, true)]);
+
+    expect(await screen.findByTestId("notification-group-21")).toHaveTextContent("'묶음 문제' 문제 — 지금 상태 통과 (시도 2건)");
+  });
+});

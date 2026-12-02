@@ -130,7 +130,7 @@ describe("템플릿 신고", () => {
   it("신고를 접수하면 접수 안내로 초점이 가고 상태로 읽힌다", async () => {
     const user = userEvent.setup();
     const bff = openTemplate();
-    bff.on("post", "/api/classroom/problem-templates/{share_code}/report", () => problemTemplate(), 200);
+    bff.on("post", "/api/classroom/problem-templates/{share_code}/report", { reported: true }, 200);
 
     await user.click(await screen.findByRole("button", { name: "부적절한 템플릿 신고" }));
     await user.type(screen.getByLabelText("신고 사유"), "부적절합니다");

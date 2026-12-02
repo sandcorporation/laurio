@@ -82,7 +82,7 @@ describe("템플릿 종류 탭", () => {
     const user = userEvent.setup();
     const bff: BffMock = mockBff();
     bff.on("get", "/api/classroom/problem-templates", { count: 0, items: [] });
-    bff.on("get", "/api/classroom/class-templates", { count: 0, items: [] } as never);
+    bff.on("get", "/api/classroom/class-templates", { count: 0, items: [] });
     renderScreen(<TemplatesPage />, { bff, route: { pathname: "/templates" } });
 
     const problemKind = await screen.findByRole("tab", { name: "문제" });

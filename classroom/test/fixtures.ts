@@ -396,3 +396,38 @@ export function problemTemplate(over: Partial<S["ProblemTemplateOut"]> = {}): S[
     ...over,
   };
 }
+
+/** 채점이 끝난 시도 — 필수 항목과 문법 검사가 모두 충족이다. */
+export function scoredSubmission(over: Partial<S["ClassroomInstructorSubmissionOut"]> = {}): S["ClassroomInstructorSubmissionOut"] {
+  return {
+    attempt_number: 1,
+    commit_sha: null,
+    contest_entry: null,
+    created_at: "2026-12-03T00:00:00Z",
+    download_url: null,
+    id: 301,
+    is_current_contest_entry: false,
+    late: null,
+    member_display_name: "서지우",
+    member_id: 31,
+    passed: true,
+    pending_reason: null,
+    perfect: null,
+    problem_id: 21,
+    rejection: null,
+    score: {
+      corrected: false,
+      created_at: "2026-12-03T00:01:00Z",
+      is_platform_failure: false,
+      model_version: "gpt-4.1-mini",
+      reasoning: [{ checklist_item_id: 11, is_met: true, reasoning: "충족", verdict: "met" }],
+      reused: false,
+      syntax_check: { findings: [], is_met: true, judged_by: "static", reasoning: "문법 이상 없음" },
+      unseen_files: 0,
+    },
+    status: "scored",
+    submission_format: "repository",
+    value: "https://github.com/octocat/e2e",
+    ...over,
+  };
+}
