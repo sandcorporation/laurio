@@ -1,12 +1,14 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { classroomApi, establishClassroomSession } from "./lib/cross-app-session";
+import { tapSignals, untilQuiet } from "./lib/stream-signals";
 
 // #1484 ④ — 내가 보낸 변경(초대 만들기·취소, 이전 요청·취소)의 재조회는 신호가 응답과 얼마나 벌어져도 클래스·강사·초대
-// 한 번씩이다. 시간 창이 아니라 신호 본문의 변경 번호와 클래스 응답의 번호로 이미 읽은 신호를 알아본다 — 신호를 응답보다
-// 늦게(스트림에서 1.5초 지연) 또는 응답을 신호보다 늦게(요청 1.5초 지연) 오게 한다.
+// 한 번씩이다. 시간 창이 아니라 신호 본문의 변경 번호와 클래스 응답의 번호로 이미 읽은 신호를 알아본다 — 신호를 응답과
+// 재조회가 끝난 뒤에(신호를 붙잡았다 놓는다) 또는 응답을 신호가 닿은 뒤에(응답을 붙잡았다 놓는다) 오게 한다. 보증하는 것은
+// 간격이 아니라 순서라서 시계로 당기지 않고 사건에서 푼다(#1577).
 
-const SKEW_MS = 1500;
+const INSTRUCTORS_CHANGED = "instructors-changed";
 
 async function otherSession(browser: Browser, seed: string) {
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
@@ -47,28 +49,16 @@ for (const mode of ["signal-late", "response-late"] as const) {
     ).toBeTruthy();
     await helper.context.close();
 
-    if (mode === "signal-late") {
-      await page.addInitScript((delay) => {
-        const original = EventSource.prototype.addEventListener;
-        EventSource.prototype.addEventListener = function (this: EventSource, kind: string, listener: unknown, ...rest: unknown[]) {
-          if (kind === "instructors-changed" && typeof listener === "function") {
-            const late = (event: Event) => {
-              // TEST-WAIT-EXCEPTION: 서버 신호를 일부러 늦게 닿게 한다.
-              window.setTimeout(() => (listener as (e: Event) => void)(event), delay);
-            };
-            return (original as (...args: unknown[]) => void).call(this, kind, late, ...rest);
-          }
-          return (original as (...args: unknown[]) => void).call(this, kind, listener, ...rest);
-        } as typeof EventSource.prototype.addEventListener;
-      }, SKEW_MS);
-    } else {
+    // 신호가 늦는 쪽은 신호를 붙잡아 두고, 응답이 늦는 쪽은 명령 응답을 신호가 닿을 때까지 붙잡는다.
+    const tap = await tapSignals(page, { hold: mode === "signal-late" ? [INSTRUCTORS_CHANGED] : [] });
+    if (mode === "response-late") {
       await page.route(
         (url) => /\/classes\/\d+\/(co-instructor-invites|ownership-transfers)/.test(url.pathname),
         async (route) => {
           if (route.request().method() === "GET") return route.continue();
+          const signal = tap.next(INSTRUCTORS_CHANGED);
           const response = await route.fetch();
-          // TEST-WAIT-EXCEPTION: 서버 신호가 명령 응답보다 먼저 닿게 응답을 붙잡는다.
-          await new Promise((resolve) => setTimeout(resolve, SKEW_MS));
+          await signal;
           await route.fulfill({ response });
         },
       );
@@ -92,17 +82,28 @@ for (const mode of ["signal-late", "response-late"] as const) {
     });
     await openWithStream(page, `/classes/${classId}?tab=instructors`);
     await invitesReadTwice;
-    // TEST-WAIT-EXCEPTION: 열릴 때의 재조회 사슬이 조용해질 때까지 기다린다 — 사건이 없는 부정 단언의 앞자리.
-    await page.waitForLoadState("networkidle");
+    await untilQuiet(page);
+
+    const isRead = (path: string) => (r: { request(): { method(): string }; url(): string }) =>
+      r.request().method() === "GET" && new URL(r.url()).pathname === path;
 
     async function measure(act: () => Promise<void>, done: () => Promise<void>) {
       reads.classes = reads.roster = reads.invites = 0;
+      const signal = tap.next(INSTRUCTORS_CHANGED);
+      // 신호가 늦는 쪽: 명령의 응답이 부른 재조회가 다 끝난 뒤에 붙잡아 둔 신호를 놓는다.
+      const ownReads =
+        mode === "signal-late"
+          ? Promise.all([base, `${base}/instructors`, `${base}/co-instructor-invites`].map((path) => page.waitForResponse(isRead(path))))
+          : null;
       await act();
       await done();
-      // TEST-WAIT-EXCEPTION: 「더 오는 요청이 없다」는 사건이 없는 부정 단언이라, 지연한 신호가 닿은 뒤까지 기다린다.
-      await page.waitForTimeout(SKEW_MS + 1500);
-      // TEST-WAIT-EXCEPTION: 지연한 신호 뒤 요청이 더 없음을 보는 부정 단언.
-      await page.waitForLoadState("networkidle");
+      if (ownReads) {
+        await ownReads;
+        await signal; // 신호는 이미 화면에 닿아 붙잡혀 있다
+        await tap.release();
+      }
+      await signal;
+      await untilQuiet(page);
       return { ...reads };
     }
 

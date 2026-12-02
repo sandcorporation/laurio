@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { classroomApi, establishClassroomSession } from "./lib/cross-app-session";
+import { tapSignals, untilQuiet } from "./lib/stream-signals";
 
 // 강의실 — 집계 대상이 바뀌면 열어 둔 참여자 격자와 문제 목록이 새로고침 없이 다시 읽는다(#1471 ⑦).
 // 참여자가 공동 강사가 되면(instructors-changed) 그 행은 강사 행이 되고, 문제가 열리면(participation-changed)
@@ -53,18 +54,18 @@ async function openParticipantsTab(page: Page, classId: number) {
     if (path === `${base}/roster-grid`) reads.grid += 1;
     else if (path === `${base}/problems`) reads.problems += 1;
   });
+  const tap = await tapSignals(page);
   const stream = page.waitForResponse((r) => r.url().includes("/api/backend/classroom/events/stream"));
   await page.goto(`/classes/${classId}?tab=participants`);
   await stream;
   await expect(page.getByTestId("participants-achievement-row")).toBeVisible();
   // 탭이 스트림보다 먼저 마운트됐는지에 따라 재연결 재조회가 있기도 없기도 해 이름 붙일 사건이 하나로 정해지지 않는다.
-  // TEST-WAIT-EXCEPTION: 재연결 재조회가 있을지 없을지 모르는 상태에서 조용해질 때까지 기다린다.
-  await page.waitForLoadState("networkidle");
+  await untilQuiet(page);
   const problemsRead = () =>
     page.waitForResponse(
       (r) => r.request().method() === "GET" && new URL(r.url()).pathname === `${base}/problems`,
     );
-  return { reads, problemsRead };
+  return { reads, problemsRead, tap };
 }
 
 test("참여자 탭을 연 채로 참여자가 공동 강사가 되면 그 행이 강사 행이 되고 격자·문제 목록을 한 번씩 다시 읽는다", async ({
@@ -81,11 +82,12 @@ test("참여자 탭을 연 채로 참여자가 공동 강사가 되면 그 행�
   expect((await helper.api.post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "박참여" } })).ok()).toBeTruthy();
   const memberId = await memberIdOf(page, classId, "박참여");
 
-  const { reads, problemsRead } = await openParticipantsTab(page, classId);
+  const { reads, problemsRead, tap } = await openParticipantsTab(page, classId);
   await expect(page.getByTestId(`participant-row-${memberId}-name`)).toContainText("박참여");
   await expect(page.getByTestId(`participant-row-${memberId}-instructor-badge`)).toHaveCount(0);
   const before = { ...reads };
   const problemsReread = problemsRead();
+  const changed = tap.next("instructors-changed");
 
   expect(
     (
@@ -98,8 +100,8 @@ test("참여자 탭을 연 채로 참여자가 공동 강사가 되면 그 행�
 
   await expect(page.getByTestId(`participant-row-${memberId}-instructor-badge`)).toBeVisible();
   await problemsReread;
-  // TEST-WAIT-EXCEPTION: 「더 오는 요청이 없다」는 사건이 없는 부정 단언이라 조용해질 때까지 기다린다.
-  await page.waitForLoadState("networkidle");
+  await changed; // 그 변경의 신호가 화면에 닿은 뒤에야 「더 오는 요청이 없다」를 센다
+  await untilQuiet(page);
   expect(reads.grid - before.grid).toBe(1);
   expect(reads.problems - before.problems).toBe(1);
 });
@@ -122,18 +124,19 @@ test("참여자이기도 한 강사가 참여자 탭을 연 채로 문제가 열
     data: { label: "통과 조건", required: true },
   });
 
-  const { reads, problemsRead } = await openParticipantsTab(page, classId);
+  const { reads, problemsRead, tap } = await openParticipantsTab(page, classId);
   await expect(page.getByTestId(`participant-row-${memberId}-passed`)).toHaveText("0/1");
   const before = { ...reads };
   const problemsReread = problemsRead();
+  const changed = tap.next("participation-changed");
 
   // 다른 탭에서 연 것과 같다 — 이 페이지의 화면 조작이 아니라 API 로 연다.
   expect((await api.post(`/api/backend/classroom/classes/${classId}/problems/${draftId}/open`)).ok()).toBeTruthy();
 
   await expect(page.getByTestId(`participant-row-${memberId}-passed`)).toHaveText("0/2");
   await problemsReread;
-  // TEST-WAIT-EXCEPTION: 「더 오는 요청이 없다」는 사건이 없는 부정 단언이라 조용해질 때까지 기다린다.
-  await page.waitForLoadState("networkidle");
+  await changed; // 그 변경의 신호가 화면에 닿은 뒤에야 「더 오는 요청이 없다」를 센다
+  await untilQuiet(page);
   expect(reads.grid - before.grid).toBe(1);
   expect(reads.problems - before.problems).toBe(1);
 });
@@ -169,11 +172,12 @@ test("공동 강사가 참여자 탭을 연 채로 학생이 새로 참여하면
   const bob = await otherSession(browser, `${seed}-bob`);
 
   const rows = page.getByTestId(/^participant-row-\d+$/);
-  const { reads, problemsRead } = await openParticipantsTab(page, classId);
+  const { reads, problemsRead, tap } = await openParticipantsTab(page, classId);
   await expect(rows).toHaveCount(1);
   await expect(page.getByTestId("class-stat-members")).toContainText("1");
   const before = { ...reads };
   const problemsReread = problemsRead();
+  const changed = tap.next("instructors-changed");
 
   expect((await bob.api.post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "밥" } })).ok()).toBeTruthy();
   await bob.context.close();
@@ -181,8 +185,8 @@ test("공동 강사가 참여자 탭을 연 채로 학생이 새로 참여하면
   await expect(rows).toHaveCount(2);
   await expect(page.getByTestId("class-stat-members")).toContainText("2");
   await problemsReread;
-  // TEST-WAIT-EXCEPTION: 「더 오는 요청이 없다」는 사건이 없는 부정 단언이라 조용해질 때까지 기다린다.
-  await page.waitForLoadState("networkidle");
+  await changed; // 그 변경의 신호가 화면에 닿은 뒤에야 「더 오는 요청이 없다」를 센다
+  await untilQuiet(page);
   expect(reads.grid - before.grid).toBe(1);
   expect(reads.problems - before.problems).toBe(1);
 });
@@ -238,8 +242,7 @@ test("참여자가 문제 목록을 연 채로 강사가 문제를 바로 열어
   await page.goto(`/classes/${classId}/problems/mine`);
   await stream;
   await expect(page.getByTestId(/^my-problem-row-\d+$/)).toHaveCount(1);
-  // TEST-WAIT-EXCEPTION: 재연결 재조회가 있을지 없을지 모르는 상태에서 조용해질 때까지 기다린다.
-  await page.waitForLoadState("networkidle");
+  await untilQuiet(page);
 
   const created = await ownerApi.post(`/api/backend/classroom/classes/${classId}/problems`, {
     data: {
@@ -258,11 +261,10 @@ test("참여자가 문제 목록을 연 채로 강사가 문제를 바로 열어
 });
 
 // #1484 ③·#1496 ⑤ — 참여자 행이 있는 강사는 보관 한 번에 participation-changed·instructors-changed 를 함께 받는다. 열어 둔
-// 제출 화면은 그 둘을 한 번의 재조회로 받는다 — 시간 창이 아니라 두 신호의 같은 변경 번호로 알아본다. 한 신호를 1초
-// 늦게 닿게 해(어느 쪽이 먼저든) 창으로는 묶이지 않는 간격을 만든다.
-const SIGNAL_GAP_MS = 1000;
+// 제출 화면은 그 둘을 한 번의 재조회로 받는다 — 시간 창이 아니라 두 신호의 같은 변경 번호로 알아본다. 한 신호를 붙잡았다가
+// 다른 신호의 재조회가 끝난 뒤에 놓아(어느 쪽이 먼저든) 창으로는 묶이지 않는 간격을 만든다. 보증은 간격이 아니라 순서다.
 for (const late of ["participation-changed", "instructors-changed"] as const) {
-  test(`참여자 행이 있는 강사가 제출 화면을 연 채로 클래스가 보관되면 ${late} 가 1초 늦어도 내 시도를 한 번만 다시 읽는다`, async ({
+  test(`참여자 행이 있는 강사가 제출 화면을 연 채로 클래스가 보관되면 ${late} 가 재조회가 끝난 뒤에 닿아도 내 시도를 한 번만 다시 읽는다`, async ({
     page,
   }) => {
     test.setTimeout(20_000);
@@ -272,22 +274,7 @@ for (const late of ["participation-changed", "instructors-changed"] as const) {
     expect((await api.post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "김소유" } })).ok()).toBeTruthy();
     const problems = (await (await api.get(`/api/backend/classroom/classes/${classId}/problems`)).json()) as { id: number }[];
     const mine = `/api/backend/classroom/classes/${classId}/problems/${problems[0].id}/mine`;
-    await page.addInitScript(
-      ({ kind, delay }) => {
-        const original = EventSource.prototype.addEventListener;
-        EventSource.prototype.addEventListener = function (this: EventSource, name: string, listener: unknown, ...rest: unknown[]) {
-          if (name === kind && typeof listener === "function") {
-            const late = (event: Event) => {
-              // TEST-WAIT-EXCEPTION: 같은 변경의 두 신호 사이를 묶음 창보다 넓게 벌린다.
-              window.setTimeout(() => (listener as (e: Event) => void)(event), delay);
-            };
-            return (original as (...args: unknown[]) => void).call(this, name, late, ...rest);
-          }
-          return (original as (...args: unknown[]) => void).call(this, name, listener, ...rest);
-        } as typeof EventSource.prototype.addEventListener;
-      },
-      { kind: late, delay: SIGNAL_GAP_MS },
-    );
+    const tap = await tapSignals(page, { hold: [late] });
     let reads = 0;
     page.on("response", (response) => {
       if (response.request().method() === "GET" && new URL(response.url()).pathname === mine) reads += 1;
@@ -296,18 +283,17 @@ for (const late of ["participation-changed", "instructors-changed"] as const) {
     const stream = page.waitForResponse((r) => r.url().includes("/api/backend/classroom/events/stream"));
     await page.goto(`/classes/${classId}/problems/${problems[0].id}/submit`);
     await stream;
-    // TEST-WAIT-EXCEPTION: 재연결 재조회가 있을지 없을지 모르는 상태에서 조용해질 때까지 기다린다.
-    await page.waitForLoadState("networkidle");
+    await untilQuiet(page);
     const before = reads;
     const reread = page.waitForResponse((r) => r.request().method() === "GET" && new URL(r.url()).pathname === mine);
+    const held = tap.next(late);
 
     expect((await api.post(`/api/backend/classroom/classes/${classId}/archive`)).ok()).toBeTruthy();
 
     await reread;
-    // TEST-WAIT-EXCEPTION: 「더 오는 요청이 없다」는 사건이 없는 부정 단언이라, 늦게 닿게 한 신호 뒤까지 기다린다.
-    await page.waitForTimeout(SIGNAL_GAP_MS + 1000);
-    // TEST-WAIT-EXCEPTION: 위와 같은 부정 단언.
-    await page.waitForLoadState("networkidle");
+    await held; // 붙잡은 신호도 화면에 닿았다 — 읽은 뒤에 앱에 놓는다
+    await tap.release();
+    await untilQuiet(page);
     expect(reads - before).toBe(1);
   });
 }
