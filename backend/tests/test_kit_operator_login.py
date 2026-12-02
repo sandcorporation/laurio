@@ -286,3 +286,38 @@ def test_invalid_login_switch_value_fails_the_boot(monkeypatch):
         importlib.reload(settings_module)
     monkeypatch.delenv("CODEMIT_KIT_OPERATOR_LOGIN")
     importlib.reload(settings_module)
+
+
+@BOTH
+@pytest.mark.parametrize("case", ["wrong_password", "unknown_user", "inactive"])
+def test_one_failed_login_hashes_the_password_once(mode, case, monkeypatch):
+    """백엔드가 둘이어도 실패 한 건에 비밀번호 해시 계산은 한 번이다 — 인증 없이 부르는 로그인의 실패 비용이 두 배가 되지 않게."""
+
+    from django.contrib.auth import hashers
+
+    _operator()
+    User.objects.create_user(username="inactive-op", password=PW, is_active=False, is_staff=True)
+    username = {"wrong_password": "lock-op", "unknown_user": "ghost-user", "inactive": "inactive-op"}[case]
+    password = "wrong-9134-xyz" if case == "wrong_password" else PW
+    calls = {"check": 0, "make": 0}
+    real_check, real_make = hashers.check_password, hashers.make_password
+
+    def counted_check(*args, **kwargs):
+        calls["check"] += 1
+        return real_check(*args, **kwargs)
+
+    def counted_make(*args, **kwargs):
+        calls["make"] += 1
+        return real_make(*args, **kwargs)
+
+    # `ModelBackend.authenticate` 는 `user.check_password`(→ `hashers.check_password`)를 부르고, 없는 아이디는 `User().set_password`
+    # (→ `hashers.make_password`)로 시간을 맞춘다 — 어느 쪽이든 비밀번호 해시 한 번이다.
+    monkeypatch.setattr(hashers, "check_password", counted_check)
+    monkeypatch.setattr(hashers, "make_password", counted_make)
+    monkeypatch.setattr("django.contrib.auth.base_user.check_password", counted_check)
+    monkeypatch.setattr("django.contrib.auth.base_user.make_password", counted_make)
+
+    with override_settings(KIT_OPERATOR_LOGIN=mode):
+        assert _post(Client(), username, password).status_code == 401
+
+    assert calls["check"] + calls["make"] == 1, calls
