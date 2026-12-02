@@ -26,7 +26,6 @@ describe("earlyFetchScript", () => {
 
   it("클래스 상세는 클래스·문제·최근 시도를, 헤더 둘과 함께 한 번씩 보낸다", () => {
     expect(runScript("/classes/12").sent).toEqual([
-      "/api/backend/accounts/me",
       "/api/backend/feedback/permission",
       "/api/backend/classroom/classes/12",
       "/api/backend/classroom/classes/12/problems",
@@ -38,8 +37,12 @@ describe("earlyFetchScript", () => {
     expect(earlyFetchScript()).not.toContain("unread-count");
   });
 
-  it("규칙에 없는 화면은 헤더 둘만 보낸다", () => {
-    expect(runScript("/notifications").sent).toEqual(["/api/backend/accounts/me", "/api/backend/feedback/permission"]);
+  it("세션 확인(accounts/me)은 미리 보내지 않는다 — 실시간 스트림이 첫 읽기보다 먼저 열리면 신호의 초점 이동이 건너뛴다", () => {
+    expect(earlyFetchScript()).not.toContain("accounts/me");
+  });
+
+  it("규칙에 없는 화면은 헤더의 제보 권한만 보낸다", () => {
+    expect(runScript("/notifications").sent).toEqual(["/api/backend/feedback/permission"]);
   });
 
   it("fetch 가 던져도 화면을 깨지 않는다", () => {

@@ -26,8 +26,11 @@ type Rule = {
 
 const CLASS_API = "/api/backend/classroom/classes";
 
-/** 어느 화면에서나 헤더가 첫 마운트에 부르는 것. */
-export const SHARED_PATHS = ["/api/backend/accounts/me", "/api/backend/feedback/permission"];
+/** 어느 화면에서나 헤더가 첫 마운트에 부르는 것. **`accounts/me` 는 넣지 않는다** — 세션이 확인돼야 실시간 스트림이 열리고
+ * (`lib/events/stream-context.tsx`), 스트림이 열리면 화면이 한 번 다시 읽는다. `me` 를 미리 받으면 스트림이 첫 화면 읽기보다
+ * 먼저 열려 「첫 읽기 → 스트림 → 다시 읽기」 순서가 뒤집히고, 그 사이에 바뀐 상태를 첫 읽기가 줍는다 — 보관·숨김 신호의 초점 이동이
+ * 「바뀌는 순간」이 없어져 건너뛴다(`realtime-class-changes.spec.ts` 의 보관 시험 셋이 이렇게 빨개졌다). */
+export const SHARED_PATHS = ["/api/backend/feedback/permission"];
 
 export const EARLY_RULES: Rule[] = [
   { pattern: "^/$", paths: [CLASS_API, `${CLASS_API}/joined`] },
