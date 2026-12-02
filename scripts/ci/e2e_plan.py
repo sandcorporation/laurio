@@ -1,4 +1,4 @@
-"""e2e 를 무엇을 돌지 — 바뀐 파일 → 앱 폴더 → 프로젝트(#1089, spec #1079). 시험을 쪼개 나누지 않는다 — 앱(프로젝트)마다 잡 하나다.
+"""e2e 를 무엇을 돌지 — 바뀐 파일 → 앱 폴더 → 프로젝트(#1089, spec #1079). 시험을 쪼개 나누지 않는다 — 앱(프로젝트)마다 잡 하나다. 단 강의실만 조각이다(쪼개기 예외, 아래).
 
     python3 scripts/ci/e2e_plan.py --base <기준 커밋>   # PR: 바뀐 앱의 시험만
     python3 scripts/ci/e2e_plan.py --all                # 매시 main(e2e.yml): 전부 — 병합 대기열은 e2e 를 돌지 않는다(#1111)
@@ -11,11 +11,16 @@
 출력(줄마다 `KEY=값`): `E2E=0|1`, 그리고 프로젝트마다(`PUBLIC`·`OPERATOR`·`CLASSROOM`) `<프로젝트>=0|1`(그 프로젝트 잡을 도는가)과
 `<프로젝트>_PATHS=<frontend 기준 시험 파일, 빈칸으로>`(그 프로젝트의 고른 폴더의 시험 파일 전부 — `--all` 이면 비운다 = 프로젝트 전부).
 같은 시험 묶음을 잡 여러 개로 나누지 않는다 — 나누는 것은 앱(프로젝트)뿐이다. 서로 다른 앱의 시험이다.
+
+**예외 하나**: 강의실(`classroom`)은 한 잡이 3분(~410초)을 넘어 조각으로 맞춘다(docs/ops/ci-speed.md, #1584 가 줄이면 걷는다) —
+`CLASSROOM_SHARDS=[{"shard","paths"}…]`(JSON, 잡 matrix 의 항목). 조각은 시험 파일을 기록된 시간으로 나눈 것이고(`e2e_classroom_shards.py`),
+조각마다 Playwright 일꾼은 하나다.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -24,6 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import e2e_classroom_shards as shards  # noqa: E402
 from app_deps import affected, load_table  # noqa: E402
 from paths import kind  # noqa: E402
 
@@ -101,6 +107,13 @@ def plan(changed: list[str] | None) -> dict[str, list[str] | None]:
     return out
 
 
+def classroom_matrix(files: list[str] | None) -> list[dict[str, str]]:
+    """강의실 잡의 조각 — files 가 None 이면 강의실 전부. 돌지 않으면 쪼개지 않는 한 항목(빈 경로)."""
+
+    every = sorted(f for files_ in folders()["classroom"].values() for f in files_)
+    return shards.matrix(every if files is None else files, shards.read_record())
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--base", help="기준 커밋 — 이 뒤로 바뀐 파일만 본다")
@@ -116,6 +129,8 @@ def main() -> int:
         files = chosen.get(p)
         print(f"{p.upper()}={1 if p in chosen else 0}")
         print(f"{p.upper()}_PATHS={'' if files is None else ' '.join(files)}")
+        if p == "classroom":
+            print(f"CLASSROOM_SHARDS={json.dumps(classroom_matrix(files) if p in chosen else [{'shard': '1', 'paths': ''}], separators=(',', ':'), ensure_ascii=False)}")
     return 0
 
 

@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -14,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pytest_plan  # noqa: E402
 from app_deps import Declared, affected, load_table  # noqa: E402
-from pytest_plan import test_files  # noqa: E402
+from pytest_shards import chosen_files, test_files  # noqa: E402
 
 TABLE = load_table()
 FILES = test_files()
@@ -81,10 +83,11 @@ class Selection(unittest.TestCase):
     def test_deleted_test_file_runs_nothing(self) -> None:
         self.assertEqual(picked("backend/tests/integration/test_gone_long_ago.py"), set())
 
-    def test_all_runs_everything_without_a_file_list(self) -> None:
+    def test_all_runs_max_shards_without_a_file_list(self) -> None:
         out = pytest_plan.plan(None)
         self.assertEqual((out["PYTEST"], out["ALL"], out["FILES"]), ("1", "1", ""))
-        self.assertNotIn("MATRIX", out, "시험을 조각으로 나누지 않는다 — pytest 잡은 하나다")
+        names = [m["name"] for m in json.loads(out["MATRIX"])["include"]]
+        self.assertEqual(names, [f"pytest-{i}of{pytest_plan.MAX_SHARDS}" for i in range(1, pytest_plan.MAX_SHARDS + 1)])
 
 
 class Integration(unittest.TestCase):
@@ -107,6 +110,31 @@ class Integration(unittest.TestCase):
         for f in FILES:
             if f.startswith("tests/integration/"):
                 self.assertIn(f, reach, f"{f} — tests_layout.touched() 가 이 파일을 못 읽으면 선택 실행이 놓친다")
+
+
+class Shards(unittest.TestCase):
+    def test_shard_count_follows_recorded_time(self) -> None:
+        self.assertEqual(pytest_plan.shard_count(["x.py"], {"x.py": 10.0}), 1)
+        self.assertEqual(pytest_plan.shard_count(["x.py", "y.py"], {"x.py": 200.0, "y.py": 100.0}), 3)
+        self.assertEqual(pytest_plan.shard_count(["x.py"], {"x.py": 10_000.0}), pytest_plan.MAX_SHARDS)
+
+    def test_picker_honours_the_plan_file_list(self) -> None:
+        some = FILES[:3]
+        self.assertEqual(chosen_files(" ".join(some)), sorted(some))
+        self.assertEqual(chosen_files(""), FILES)
+        with self.assertRaises(SystemExit):
+            chosen_files("tests/test_no_such_file.py")
+
+    def test_picker_reads_the_environment(self) -> None:
+        old = os.environ.get("CODEMIT_PYTEST_FILES")
+        os.environ["CODEMIT_PYTEST_FILES"] = FILES[0]
+        try:
+            self.assertEqual(chosen_files(), [FILES[0]])
+        finally:
+            if old is None:
+                del os.environ["CODEMIT_PYTEST_FILES"]
+            else:
+                os.environ["CODEMIT_PYTEST_FILES"] = old
 
 
 if __name__ == "__main__":

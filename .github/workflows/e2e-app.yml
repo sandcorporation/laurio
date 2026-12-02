@@ -2,6 +2,7 @@
 # 매시 main 전체 e2e(e2e.yml, 이미지를 직접 굽는다). 시험을 쪼개 나누지 않는다 — 앱마다 잡 하나다. 앱이 다르면 서로 다른 시험이다.
 #
 # 잡 하나는 3분 이하여야 하고 그 한도는 시험을 줄여 맞춘다(docs/ops/ci-speed.md). 쪼개기 검사(split-lint)가 이 파일에도 돈다.
+# **예외 하나**: 강의실만 PR 검사에서 조각으로 돈다(`shards` — 한 잡이 ~410초라, #1584 가 줄이면 걷는다). 조각마다 Playwright 일꾼은 하나다.
 #
 # 보안(공개 저장소): secrets 없음, 호스팅 실행기, 액션 SHA 고정, 권한 contents: read(+이미지를 받는 길은 packages: read).
 name: e2e 앱
@@ -21,6 +22,10 @@ on:
         description: "true 면 레지스트리에서 미리 구운 이미지를 받는다(PR 검사), false 면 직접 굽는다(매시 전체)"
         type: boolean
         default: false
+      shards:
+        description: "조각 목록(JSON 배열 [{shard, paths}…], e2e_plan.py 의 CLASSROOM_SHARDS) — 강의실만(쪼개기 예외). 기본은 쪼개지 않는 한 항목"
+        type: string
+        default: '[{"shard":"1","paths":""}]'
 
 permissions:
   contents: read
@@ -32,9 +37,13 @@ env:
 
 jobs:
   e2e:
-    name: e2e ${{ inputs.project }}
+    name: e2e ${{ inputs.project }}${{ strategy.job-total > 1 && format(' {0}/{1}', matrix.shard, strategy.job-total) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      matrix:
+        # allow-split: 항목 123 대표 허락 — #1575/#1584 줄이면 걷음
+        include: ${{ fromJSON(inputs.shards) }}
     permissions:
       contents: read
       packages: read
@@ -128,19 +137,20 @@ jobs:
           # 굽지 않고 받아 온 이미지를 띄운다(#1572, 위 이미지 받기) — 못 받았거나 직접 굽는 길이면 비어 e2e.sh 가 직접 굽는다
           CODEMIT_E2E_PREBUILT: ${{ steps.imgs.outputs.prebuilt }}
           CODEMIT_E2E_TARGETS: ${{ inputs.project }}
-          CODEMIT_E2E_PATHS: ${{ inputs.paths }}
+          # 조각이면 그 조각의 시험 파일(matrix.paths), 아니면 계획이 고른 파일(inputs.paths — 비면 프로젝트 전부)
+          CODEMIT_E2E_PATHS: ${{ matrix.paths || inputs.paths }}
         run: bash scripts/ci/e2e.sh
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-test-results-${{ inputs.project }}
+          name: e2e-test-results-${{ inputs.project }}-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
       # 시험 시간 리포트(#1112) — 느린 시험 상위를 가려 줄일 몫을 정하는 데 쓴다(조각으로 나누는 데 쓰지 않는다). 붉어도 올린다.
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-timings-${{ inputs.project }}
+          name: e2e-timings-${{ inputs.project }}-${{ matrix.shard }}
           path: test-results/timings/
           retention-days: 3
           if-no-files-found: ignore
@@ -148,7 +158,7 @@ jobs:
       - if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-stack-${{ inputs.project }}
+          name: e2e-stack-${{ inputs.project }}-${{ matrix.shard }}
           path: test-results/stack/
           retention-days: 3
           if-no-files-found: ignore

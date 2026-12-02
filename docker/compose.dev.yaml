@@ -3,7 +3,9 @@
 #   docker compose -f docker/compose.dev.yaml up
 #
 # 공개 포트는 다른 프로젝트와 부딪히지 않도록 기본값을 비켜 잡았고 환경변수로 바꿀 수 있다.
-name: codemit-dev
+# 이름을 고정하지 않는다(#1589). 고정하면 `-p` 없는 compose 명령이 어느 워크트리에서든 공용 스택(codemit-dev)을
+# 겨눠 `down -v` 가 남의 볼륨을 지운다. 이름은 dev-env.sh 가 내보내는 COMPOSE_PROJECT_NAME 이나 `-p` 로만 받는다.
+name: ${COMPOSE_PROJECT_NAME:?이름이 없다 — eval "$(sh docker/dev-env.sh)" 를 먼저 한다}
 
 x-postgres-env: &default-postgres-env
   POSTGRES_DB: codemit

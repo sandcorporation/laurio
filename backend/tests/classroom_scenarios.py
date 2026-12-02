@@ -5,11 +5,12 @@
 모은다 — 뒤에 오는 티켓(채점 대기 사유 통합, 통과 규칙, 보관, 상태 전이, 필드 표)이
 새로 쓰는 테스트는 여기 위에 선다.
 
-**모든 준비는 마운트된 HTTP API 로만 이뤄진다**(CLAUDE.md 「HTTP가 유일한 시임이다」) —
-ORM 으로 상태를 직접 만들지 않는다. 정상 경로로는 만들 수 없는 상태나,
-거부 시각처럼 벤더만 남기는 값은 이 모듈의 책임이 아니다 — 그런 준비는 각 테스트가
-`Class.objects.filter(...).update(...)` 같은 직접 조작으로 여전히 한다(스펙 #432
-「Testing Decisions」).
+**준비는 HTTP 와 서비스 함수로 나눈다.** 클래스 만들기·문제 만들기·체크리스트·열기·참여는 뷰가 부르는 서비스 함수를
+그대로 부른다(`tests/world_factory.py` 「강의실」 — 요청당 7~13ms 가 시험마다 수십 번 들던 몫이다, #1575). 같은 행을 남기는지는
+`tests/integration/test_classroom_factory.py` 가 HTTP 길과 모든 테이블을 대조한다. 서비스 함수가 없고 로직이 뷰 안에만 있는 것
+(채점 키 저장·로그인·공동 강사 초대·소유권 이전·제출·채점 스캔)은 마운트된 HTTP API 로 그대로 한다. 시험이 **검사하는** 요청은 늘
+HTTP 다 — 여기 빌더는 준비 쪽이다. 정상 경로로는 만들 수 없는 상태나, 거부 시각처럼 벤더만 남기는 값은 이 모듈의 책임이 아니다 — 그런
+준비는 각 테스트가 `Class.objects.filter(...).update(...)` 같은 직접 조작으로 여전히 한다(스펙 #432 「Testing Decisions」).
 
 벤더 응답을 흉내 내는 함수들(`respond_with_*`)만 예외다 — `core.llm_scoring.
 requests.post`는 강의실 밖(OpenAI)이라 HTTP 로 칠 수 없는 경계이고, 지금도 모든
@@ -33,6 +34,7 @@ from django.db import connection
 from django.test import override_settings
 
 from storage.adapters.fake import FakeStorageAdapter
+from tests import world_factory
 
 CLASSES_URL = "/api/classroom/classes"
 JOIN_URL = "/api/classroom/join"
@@ -87,14 +89,10 @@ def create_class(
     with_key: bool = True,
     key: str = "sk-test-instructor-key",
 ) -> int:
-    response = client.post(
-        CLASSES_URL,
-        data={"name": name, "instructor_display_name": "강사"},
-        content_type="application/json",
-        **auth_header(access),
-    )
-    assert response.status_code == 201, response.content
-    class_id = response.json()["id"]
+    """클래스 만들기(서비스 함수, `tests/world_factory.py`) → 채점 키 저장(HTTP — 뷰 안의 로직). 클래스 만들기 자체를
+    검사하는 시험은 `POST /classes` 를 직접 부른다."""
+
+    class_id = world_factory.classroom_class(access, name=name)
     if with_key:
         set_key(client, access, class_id, key)
     return class_id
@@ -188,9 +186,10 @@ def join(client, access: str, code: str, *, display_name: str = "참여자") -> 
 def join_class(
     client, access: str, class_id: int, *, instructor_access: str, display_name: str = "참여자"
 ) -> None:
-    """가장 흔한 모양 — 강사 접근 토큰으로 참가 코드를 읽어 그대로 참여한다."""
+    """가장 흔한 모양 — 참여자가 그 클래스에 들어간다(서비스·ORM, `tests/world_factory.py`). 가입 요청 자체를 검사하는 시험은
+    `join()`(HTTP)을 쓴다. `instructor_access` 는 참가 코드를 읽던 때의 자리라 받기만 한다."""
 
-    join(client, access, join_code(client, instructor_access, class_id), display_name=display_name)
+    world_factory.classroom_join(access, class_id, display_name=display_name)
 
 
 # --- 공동 강사 (#561) ------------------------------------------------------
@@ -435,38 +434,18 @@ def create_open_problem(
     required_labels = required_labels if required_labels is not None else ["테스트가 있다"]
     optional_labels = optional_labels or []
 
-    payload: dict = {
-        "title": title,
-        "submission_formats": submission_formats,
-        "syntax_check_enabled": syntax_check_enabled,
-    }
-    if model:
-        payload["model"] = model
-    if reasoning_effort:
-        payload["reasoning_effort"] = reasoning_effort
-    if model_is_reasoning:
-        payload["model_is_reasoning"] = True
-
-    created = client.post(
-        f"{CLASSES_URL}/{class_id}/problems",
-        data=payload,
-        content_type="application/json",
-        **auth_header(access),
+    problem_id, item_ids = world_factory.classroom_open_problem(
+        class_id,
+        title=title,
+        submission_formats=submission_formats,
+        model=model,
+        reasoning_effort=reasoning_effort,
+        model_is_reasoning=model_is_reasoning,
+        required_labels=required_labels,
+        optional_labels=optional_labels,
+        syntax_check_enabled=syntax_check_enabled,
+        open=open,
     )
-    assert created.status_code == 201, created.content
-    problem_id = created.json()["id"]
-
-    item_ids = [
-        add_checklist_item(client, access, class_id, problem_id, label, required=True)
-        for label in required_labels
-    ] + [
-        add_checklist_item(client, access, class_id, problem_id, label, required=False)
-        for label in optional_labels
-    ]
-
-    if open:
-        open_problem(client, access, class_id, problem_id)
-
     return OpenProblem(id=problem_id, class_id=class_id, item_ids=item_ids)
 
 
