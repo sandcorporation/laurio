@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page, type Route } from "@playwright/test";
 
 import { classroomApi, establishClassroomSession } from "./lib/cross-app-session";
+import { untilQuiet } from "./lib/stream-signals";
 
 // 강의실 — 볼 수 없는 클래스 화면의 안내(#1390). 백엔드는 비강사에게 같은 404 를 주고(계약은
 // pytest `test_classroom_access_contract.py`), 화면이 그 사람의 목록 둘로 문구와 돌아갈 곳을 고른다.
@@ -246,8 +247,7 @@ async function openSubmitSettled(page: Page, url: string) {
   await page.goto(url);
   await stream;
   await expect(page.getByTestId("repository-url-input")).toBeVisible();
-  // TEST-WAIT-EXCEPTION: 재연결 재조회가 있을지 없을지 모르는 상태에서 조용해질 때까지 기다린다.
-  await page.waitForLoadState("networkidle");
+  await untilQuiet(page);
 }
 
 const EMPTY_REPOSITORY = "GitHub 저장소 주소를 넣어 주세요.";
