@@ -60,6 +60,8 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
   `SILENCED_SYSTEM_CHECKS` 도 T07 과 함께 돌아간다). 앱 쪽 로그인 감사(T03)가 다시 도는 길이 된다.
 - **(c) 키트 전부 빼기** — 앱 마이그레이션(`core 0012`·`accounts 0005`)이 키트 마이그레이션에 의존하므로 **T09 → T02 역순으로 티켓 커밋을 전부 revert** 한다(마이그레이션 파일 포함).
   `kit_*` 테이블과 `django_migrations` 잔여 행은 남지만 무해하다(앞으로만 가는 마이그레이션). 한 번에 못 하면 (b) 까지만 한다.
+  - `kit_core_membership`·`kit_auth_*` 에는 `auth_user` 를 가리키는 DB 외래키가 남는다 — 키트를 뺀 판에서 멤버십이 있는 User 를 지우면 커밋 때 `IntegrityError` 다(지금 앱에는 User 를 지우는 길이 없다).
+  - 키트를 다시 올리면 백필 마이그레이션은 적용된 것으로 남아 다시 돌지 않는다 — `sync_operator_roles --all` 을 돌려 역할을 다시 맞춘다.
 
 ## 운영자 잠금 복구 — `unlock_operator_logins`
 
