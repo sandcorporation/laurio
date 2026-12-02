@@ -62,6 +62,10 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # 이미지가 레지스트리에 있나 보려면 읽기(#1572) — 쓰기는 굽는 잡 둘(ci-deps·e2e-images)에만 있다
+    permissions:
+      contents: read
+      packages: read
     outputs:
       tests: ${{ steps.plan.outputs.tests }}
       # 바뀐 경로가 고르는 묶음(#1082, changed.sh) — back: pytest·celery·agent-grader, front: web, matrix: checks 잡의 조각
@@ -78,6 +82,9 @@ jobs:
       e2e_matrix: ${{ steps.plan.outputs.e2e_matrix }}
       # e2e 조각이 쓸 이미지(#1572) — e2e-images 잡이 서비스마다 한 번 굽는다. 조각이 쓰는 앱만(e2e.sh 의 앱 고르기와 같다)
       e2e_images: ${{ steps.plan.outputs.e2e_images }}
+      # 레지스트리에 이미 있는 이미지는 굽지 않는다(#1572, 태그가 내용 해시) — ci_deps_have 는 CI 의존 이미지가 있나('1'), e2e_build 는 없어서 구울 앱
+      ci_deps_have: ${{ steps.images.outputs.ci_deps_have }}
+      e2e_build: ${{ steps.images.outputs.e2e_build }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -141,6 +148,39 @@ jobs:
             echo "pytest_files=$pytest_files"
             echo "pytest_all=$pytest_all"
           } >>"$GITHUB_OUTPUT"
+      # 이미지 태그는 내용 해시다(scripts/ci/pr-images.sh) — 레지스트리에 이미 있으면 굽는 잡이 돌지 않고 조각이 곧바로 받는다.
+      # plan 이 끝나야 다음 잡이 시작하니 이 단계는 짧아야 한다(없는 태그 확인 1~2초 × 이미지 수).
+      - id: images
+        name: 이미지가 레지스트리에 있나
+        if: steps.plan.outputs.tests == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          E2E: ${{ steps.plan.outputs.e2e }}
+          E2E_IMAGES: ${{ steps.plan.outputs.e2e_images }}
+        run: |
+          bash scripts/ci/pr-images.sh login
+          ci_tag=$(bash scripts/ci/pr-images.sh ci-tag)
+          have=''; bash scripts/ci/pr-images.sh have "$ci_tag" && have=1
+          echo "CI 의존 이미지 $ci_tag ${have:+있다}${have:-없다}"
+          build='[]'
+          if [ "$E2E" = 1 ]; then
+            for app in $(jq -r '.[]' <<<"$E2E_IMAGES"); do
+              t=$(bash scripts/ci/pr-images.sh e2e-tag "$app")
+              if bash scripts/ci/pr-images.sh have "$t"; then echo "e2e $app $t 있다"; else echo "e2e $app $t 없다"; build=$(jq -c --arg a "$app" '. + [$a]' <<<"$build"); fi
+            done
+          fi
+          { echo "ci_deps_have=$have"; echo "e2e_build=$build"; } >>"$GITHUB_OUTPUT"
+
+  # 저장소 검사 — 예전엔 plan 의 끝에 있었다. 잡의 출력은 잡이 끝나야 다음 잡에 가니, 25초짜리 시험 스크립트들이 모든 조각의 시작을 늦췄다(#1572).
+  repo-checks:
+    name: 저장소 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: ADR 상태
         run: python3 scripts/check_adr_status.py
       - name: 공개해도 되는 HEAD 인가(내부 호스트·OCI 실값·워크플로 보안)
@@ -169,14 +209,19 @@ jobs:
           bash scripts/ci/cpu_reference_watch_test.sh
           bash scripts/ci/e2e_gate_test.sh
 
-  # CI 이미지를 한 번만 굽는다(#1572) — checks 조각마다 굽던 61초(층 캐시가 적중해도 `--load` 로 내보내는 시간)를 없앤다.
-  # 조각은 이 잡의 아티팩트(zstd, 압축 없이 올린다)를 받아 불러온다.
-  ci-image:
-    name: CI 이미지
+  # CI 이미지의 의존 단계(`deps`)를 레지스트리에 올린다(#1572) — 태그가 의존 파일의 내용 해시라 의존이 안 바뀐 PR 에서는 이 잡이 아예 돌지 않는다
+  # (plan 이 레지스트리에 있나 보고 건너뛴다). 의존이 바뀐 PR 만 한 번 굽고 올리며, 조각은 그동안 기다린다. 포크 PR 은 쓰기 토큰이 없어
+  # 이 잡이 돌지 않는다 — 조각이 처음부터 직접 굽는다(느리지만 읽기 전용으로도 초록이다).
+  ci-deps:
+    name: CI 의존 이미지
     needs: plan
-    if: needs.plan.outputs.tests == '1'
+    if: needs.plan.outputs.tests == '1' && needs.plan.outputs.ci_deps_have != '1' && github.event.pull_request.head.repo.fork != true
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    # 레지스트리에 쓰는 권한은 이 잡과 e2e-images 둘뿐이다. 굽는 단계에는 토큰을 주지 않고(PR 의 Dockerfile·잠금 파일이 도는 동안), 올리는 단계에만 준다.
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -190,22 +235,23 @@ jobs:
           path: /tmp/bk/ci
           key: bk-ci-${{ hashFiles('docker/ci.Dockerfile','backend/uv.lock','vendor/SHA256SUMS','pnpm-lock.yaml') }}
           restore-keys: bk-ci-
-      - name: CI 이미지 굽고 내보내기(ci-image.sh)
-        run: bash scripts/ci/ci-image.sh build /tmp/ci-image/ci.tar.zst
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: ci-image
-          path: /tmp/ci-image/ci.tar.zst
-          retention-days: 1
-          compression-level: 0
-          if-no-files-found: error
+      - name: 의존 이미지 굽기(ci-image.sh)
+        run: bash scripts/ci/ci-image.sh build
+      - name: 레지스트리에 올리기(ci-image.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/ci-image.sh push
 
   checks:
     name: checks ${{ matrix.name }}
-    needs: [plan, ci-image]
-    if: needs.plan.outputs.tests == '1'
+    needs: [plan, ci-deps]
+    # ci-deps 는 의존이 레지스트리에 이미 있으면 건너뛴다 — 건너뛴 것과 성공만 통과다
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tests == '1' && contains(fromJSON('["success","skipped"]'), needs.ci-deps.result) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
     strategy:
       # 같은 matrix 안은 GitHub 가 바로 멈춘다. 잡 사이는 `빨리 멈춤`(#1139)
       fail-fast: true
@@ -216,18 +262,20 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      # 이미지는 ci-image 잡이 구웠다(#1572) — 여기서는 받아 불러오기만(buildx·층 캐시 복원 없음)
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: ci-image
-          path: /tmp/ci-image
+      # 의존 이미지를 레지스트리에서 받는다(#1572) — 굽는 잡을 기다리지 않는다. 못 받으면(포크 PR 의 새 의존) sub-checks.sh 가 처음부터 굽는다
+      - id: deps
+        name: CI 의존 이미지 받기(ci-image.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if bash scripts/ci/ci-image.sh get; then echo "deps=codemit-ci-deps:shared" >>"$GITHUB_OUTPUT"; else echo "::warning::CI 의존 이미지를 못 받았다 — 처음부터 굽는다"; fi
       - name: 검사 묶음(sub-checks.sh)
         env:
           # 마이그레이션 호환 검사(#1091)의 base — PR 은 병합 대상, 대기열은 그 머지 커밋의 base, main 뒤따른 검사(#1325)는 push 전 main
           CODEMIT_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           # PR 의 선택 실행이 고른 시험 파일(#1088) — 빈 값이면 전부(pytest_shards.py pick)
           CODEMIT_PYTEST_FILES: ${{ needs.plan.outputs.pytest_files }}
-          CODEMIT_CI_IMAGE_TAR: /tmp/ci-image/ci.tar.zst
+          CODEMIT_CI_DEPS: ${{ steps.deps.outputs.deps }}
         run: bash scripts/ci/sub-checks.sh ${{ matrix.args }}
       # pytest 조각의 시간 기록(#1083) — 초록이어도 올린다. scripts/ci/pytest-durations-update.sh 가 받아 기록을 다시 쓴다.
       # 전부를 돈 실행만(#1088) — 일부만 돈 PR 의 junit 으로 기록을 쓰면 안 돈 파일이 0초가 된다
@@ -342,18 +390,23 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: agent-grader 이미지·두 CLI(agent-grader-check.sh)
         run: bash scripts/ci/agent-grader-check.sh
-  # e2e 이미지를 서비스마다 한 번 굽는다(#1572) — 조각마다 같은 Next 빌드를 되풀이하던 것(classroom 조각 116초)을 없앤다.
-  # 서비스가 서로 다른 실행기에서 나란히 구워진다. 조각은 아티팩트를 받아 불러오고 굽지 않는다(e2e.sh CODEMIT_E2E_PREBUILT=1).
+  # e2e 이미지를 서비스마다 한 번 굽는다(#1572) — 조각마다 같은 Next 빌드를 되풀이하던 것(classroom 조각 116초)을 없앤다. 태그가 그 앱의 빌드 문맥 해시라
+  # 안 바뀐 앱은 plan 이 레지스트리에 이미 있다고 보고 이 잡이 만들지 않는다(e2e_build 에는 없는 앱만). 포크 PR 은 쓰기 토큰이 없어
+  # 이 잡이 돌지 않는다 — 조각이 직접 굽는다(e2e.sh 의 굽는 길).
   e2e-images:
     name: e2e 이미지 ${{ matrix.app }}
     needs: plan
-    if: needs.plan.outputs.e2e == '1'
+    if: needs.plan.outputs.e2e == '1' && needs.plan.outputs.e2e_build != '[]' && github.event.pull_request.head.repo.fork != true
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # 레지스트리에 쓰는 권한은 이 잡과 ci-deps 둘뿐이다. 굽는 단계에는 토큰을 주지 않고, 올리는 단계에만 준다.
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: true
       matrix:
-        app: ${{ fromJSON(needs.plan.outputs.e2e_images) }}
+        app: ${{ fromJSON(needs.plan.outputs.e2e_build) }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -379,22 +432,23 @@ jobs:
           path: /tmp/bk/${{ matrix.app }}
           key: ${{ steps.bk-keys.outputs[matrix.app] }}
           restore-keys: bk-${{ matrix.app }}-
-      - name: 굽고 내보내기(e2e-images.sh)
-        run: bash scripts/ci/e2e-images.sh build ${{ matrix.app }} /tmp/e2e-images/${{ matrix.app }}.tar.zst
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: e2e-image-${{ matrix.app }}
-          path: /tmp/e2e-images/${{ matrix.app }}.tar.zst
-          retention-days: 1
-          compression-level: 0
-          if-no-files-found: error
+      - name: 굽기(e2e-images.sh)
+        run: bash scripts/ci/e2e-images.sh build ${{ matrix.app }}
+      - name: 레지스트리에 올리기(e2e-images.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/e2e-images.sh push ${{ matrix.app }}
 
   e2e:
     name: e2e ${{ matrix.name }}
     needs: [plan, e2e-images]
-    if: needs.plan.outputs.e2e == '1'
+    # e2e-images 는 이미지가 레지스트리에 이미 있으면 건너뛴다 — 건너뛴 것과 성공만 통과다
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.e2e == '1' && contains(fromJSON('["success","skipped"]'), needs.e2e-images.result) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
     strategy:
       fail-fast: true
       matrix:
@@ -404,29 +458,17 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      # 이미지는 e2e-images 잡이 구웠다(#1572) — 이 조각이 쓰는 앱만 받아 불러온다(굽지 않으니 buildx·층 캐시 복원 없음).
-      # e2e.sh 의 앱 고르기와 같다: public→backend·frontend, operator→backend·operator, classroom→backend·frontend·classroom.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: e2e-image-backend
-          path: /tmp/e2e-images
-      - if: matrix.project == 'public' || matrix.project == 'classroom'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: e2e-image-frontend
-          path: /tmp/e2e-images
-      - if: matrix.project == 'operator'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: e2e-image-operator
-          path: /tmp/e2e-images
-      - if: matrix.project == 'classroom'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: e2e-image-classroom
-          path: /tmp/e2e-images
-      - name: 이미지 불러오기(e2e-images.sh)
-        run: bash scripts/ci/e2e-images.sh load /tmp/e2e-images
+      # 이미지는 레지스트리에서 받는다(#1572) — 이 조각이 쓰는 앱만(e2e.sh 의 앱 고르기와 같다): public→backend·frontend, operator→backend·operator,
+      # classroom→backend·frontend·classroom. 못 받으면(포크 PR 의 새 이미지) e2e.sh 가 직접 굽는다.
+      - id: imgs
+        name: 이미지 받기(e2e-images.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT: ${{ matrix.project }}
+        run: |
+          case "$PROJECT" in public) apps="backend frontend" ;; operator) apps="backend operator" ;; *) apps="backend frontend classroom" ;; esac
+          # shellcheck disable=SC2086
+          if bash scripts/ci/e2e-images.sh get $apps; then echo "prebuilt=1" >>"$GITHUB_OUTPUT"; else echo "::warning::미리 구운 이미지를 못 받았다 — 조각이 직접 굽는다"; fi
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
@@ -449,8 +491,8 @@ jobs:
         env:
           # Playwright 를 scripts/ci/playwright-image(판·다이제스트 고정, 판 ≠ lockfile 이면 실패)에서 — apt·브라우저 CDN 없음(#1109)
           CODEMIT_E2E_PLAYWRIGHT_IMAGE: 1
-          # 굽지 않고 불러온 이미지를 띄운다(#1572, 위 e2e-images 잡)
-          CODEMIT_E2E_PREBUILT: 1
+          # 굽지 않고 받아 온 이미지를 띄운다(#1572, 위 이미지 받기) — 못 받았으면 비어 e2e.sh 가 직접 굽는다
+          CODEMIT_E2E_PREBUILT: ${{ steps.imgs.outputs.prebuilt }}
           # 호스팅 실행기는 코어가 적어(비공개 2·공개 4) 앱 셋·백엔드와 일꾼 둘이 다투면 3초 한도를 넘는다
           CODEMIT_E2E_WORKERS: 1
           CODEMIT_E2E_TARGETS: ${{ matrix.project }}
@@ -490,7 +532,7 @@ jobs:
 
   result:
     name: 결과
-    needs: [plan, checks, guard, celery, agent-grader, e2e]
+    needs: [plan, repo-checks, checks, guard, celery, agent-grader, e2e]
     # 실행이 취소돼도(빨리 멈춤·새 push) 돈다 — 필수 검사가 「기다리는 중」으로 남지 않는다. 단계도 always() 다:
     # 취소된 실행에서 기본 조건(success())인 단계가 건너뛰어지면 잡이 초록으로 끝날 수 있다(거짓 초록).
     if: always()
@@ -529,6 +571,7 @@ jobs:
           TESTS: ${{ needs.plan.outputs.tests }}
           BACK: ${{ needs.plan.outputs.back }}
           GUARD_ON: ${{ needs.plan.outputs.guard }}
+          REPO_CHECKS: ${{ needs.repo-checks.result }}
           CHECKS: ${{ needs.checks.result }}
           GUARD: ${{ needs.guard.result }}
           CELERY: ${{ needs.celery.result }}
@@ -538,6 +581,7 @@ jobs:
         run: |
           echo "plan=$PLAN tests=$TESTS back=$BACK guard_on=$GUARD_ON checks=$CHECKS guard=$GUARD celery=$CELERY agent_grader=$AGENT_GRADER"
           [ "$PLAN" = success ] || { echo "plan 이 success 가 아니다"; exit 1; }
+          [ "$REPO_CHECKS" = success ] || { echo "저장소 검사가 success 가 아니다($REPO_CHECKS)"; exit 1; }
           if [ "$TESTS" = 1 ]; then
             # checks 는 static 이 늘 있어 success. celery·agent-grader 는 백엔드·공통 경로가 바뀌었을 때만 돈다(#1082)
             want_checks=success

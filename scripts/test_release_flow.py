@@ -299,13 +299,13 @@ class ReleaseFlowTest(unittest.TestCase):
         self.assertIn("name: 결과", result)
         needs = re.search(r"needs: \[([^\]]*)\]", result)
         assert needs
-        self.assertEqual([n.strip() for n in needs.group(1).split(",")], ["plan", "checks", "guard", "celery", "agent-grader", "e2e"])
+        self.assertEqual([n.strip() for n in needs.group(1).split(",")], ["plan", "repo-checks", "checks", "guard", "celery", "agent-grader", "e2e"])
         self.assertRegex(result, r"(?m)^    if: always\(\)$")
         steps = result.split("    steps:\n", 1)[1]
         self.assertEqual(len(re.findall(r"(?m)^      - ", steps)), len(re.findall(r"(?m)^        if: always\(\)$|^      - if: always\(\)$", steps)))
         self.assertNotIn("write", result)
         self.assertIn("fail_fast.py summary", result)
-        for name in ("plan", "checks", "guard", "celery", "agent-grader", "e2e"):
+        for name in ("plan", "repo-checks", "checks", "guard", "celery", "agent-grader", "e2e"):
             with self.subTest(job=name):
                 self.assertNotIn("write", job_block(code, name))
         script = (ROOT / "scripts" / "ci" / "fail_fast.py").read_text(encoding="utf-8")
@@ -390,11 +390,19 @@ def unpinned_external_froms(dockerfile_texts: dict[str, str], deferred: set[str]
         if name in deferred:
             continue
         stages: set[str] = set()
+        args: dict[str, str] = {}
         for lineno, line in enumerate(text.splitlines(), 1):
+            arg = re.match(r"^ARG\s+(\w+)=(\S+)\s*$", line)
+            if arg:
+                args[arg.group(1)] = arg.group(2)
             m = re.match(r"^FROM\s+(?:--\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?", line, re.I)
             if not m:
                 continue
             image, stage = m.groups()
+            # `FROM ${CI_DEPS}` — ARG 의 기본값이 앞 단계 이름이면 외부 이미지가 아니다(ci.Dockerfile, #1572)
+            ref = re.fullmatch(r"\$\{(\w+)\}", image)
+            if ref and args.get(ref.group(1)) in stages:
+                image = args[ref.group(1)]
             if image not in stages and not DIGEST.search(image + " "):
                 bad.append(f"{name}:{lineno}: {image}")
             if stage:

@@ -7,9 +7,14 @@
 #
 # 바탕은 backend 이미지와 같은 uv 이미지이고(파이썬·uv 판이 같다), Node 는 앱 이미지와
 # 같은 node:22 에서 가져온다.
+# 두 단계다(#1572) — `deps`(의존만: 파이썬·node·pnpm 설치까지)와 그 위에 소스를 얹는 마지막 단계. PR 검사는 `deps` 를 레지스트리에서
+# 받아(`CI_DEPS` 로 그 이미지를 준다) 소스만 얹는다 — 조각마다 굽지도, 굽는 잡을 기다리지도 않는다(scripts/ci/ci-image.sh).
+# `deps` 에는 소스가 들어가지 않으니 그 이미지의 이름은 이 단계가 읽는 파일의 내용 해시다(scripts/ci/ci_deps_key.py).
+ARG CI_DEPS=deps
+
 FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS node
 
-FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim@sha256:7cf77f594be8042dab6daa9fe326f90962252268b4f120a7f5dccce4d947e6c1
+FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim@sha256:7cf77f594be8042dab6daa9fe326f90962252268b4f120a7f5dccce4d947e6c1 AS deps
 
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_LINK_MODE=copy \
@@ -49,4 +54,5 @@ COPY packages/route-audit/package.json packages/route-audit/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile
 
+FROM ${CI_DEPS}
 COPY . .

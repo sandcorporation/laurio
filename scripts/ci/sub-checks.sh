@@ -23,12 +23,11 @@ trap 'exit 130' INT TERM
 
 rm -rf test-results && mkdir -p test-results
 
-if [ -n "${CODEMIT_CI_IMAGE_TAR:-}" ]; then
-  # 한 번 구운 이미지를 받아 쓴다(#1572) — ci-image 잡이 굽고(scripts/ci/ci-image.sh) 조각마다 되풀이하던 굽기 61초가 없다.
+if [ -n "${CODEMIT_CI_DEPS:-}" ]; then
+  # 의존은 레지스트리에서 받아 왔다(#1572, scripts/ci/ci-image.sh get) — 그 위에 소스만 얹는다. 굽는 잡을 기다리지도, 조각마다 굽지도 않는다.
   started=$SECONDS
-  bash scripts/ci/ci-image.sh load "$CODEMIT_CI_IMAGE_TAR" || { echo "CI 이미지를 불러오지 못했다"; exit 1; }
-  docker tag codemit-ci:shared "$image"
-  echo "CI 이미지 불러옴($((SECONDS - started))초)"
+  docker build -q --pull=false -f docker/ci.Dockerfile --build-arg "CI_DEPS=$CODEMIT_CI_DEPS" -t "$image" . >/dev/null || { echo "CI 이미지를 얹지 못했다"; exit 1; }
+  echo "CI 이미지 소스 얹음($((SECONDS - started))초)"
 else
   echo "CI 이미지 굽는 중($image)…"
   # 층 캐시(GitHub Actions, #932): CODEMIT_BK_CACHE 가 있으면 복원한 층을 읽고(buildx 컨테이너 빌더라 --load),
