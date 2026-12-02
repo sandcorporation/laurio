@@ -266,7 +266,7 @@
   "tests/test_deploy_plan_app_env.py": 1.29,
   "tests/test_deploy_plan_rolling.py": 7.96,
   "tests/test_deploy_predeploy_dump.py": 0.16,
-  "tests/test_deployment_config.py": 28.77,
+  "tests/test_deployment_config.py": 19.3,
   "tests/test_ghcr_prune_cache.py": 0.0,
   "tests/test_gunicorn_idle_connections.py": 3.41,
   "tests/test_health.py": 0.12,

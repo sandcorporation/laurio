@@ -191,8 +191,8 @@ jobs:
           restore-keys: bk-ci-
       # 시험 DB 템플릿 덤프(#1575) — pytest 조각만. 조각마다 postgres 가 새 tmpfs 컨테이너라 마이그레이션을 매번 9~17초 돈다.
       # 키는 스키마를 정하는 파일(마이그레이션·모델·앱 설정·db_template.py·uv.lock)의 해시 — 맞는지는 pytest 쪽 표(COMMENT)가 다시 따진다
-      # (scripts/ci/pgtpl.sh). 여기서는 복원·저장을 같이 한다(actions/cache) — 이미지 층과 달리 main 에서만 채우는 길이 없어, 같은 ref 의
-      # 다음 실행이 받는다(PR 의 재 push, main 뒤따른 검사가 채우면 다른 PR 도).
+      # (scripts/ci/pgtpl.sh). 여기서는 복원·저장을 같이 한다(actions/cache) — main 의 같은 키는 release-cache.yml 의 pgtpl 잡이 채워 다른 PR 도
+      # 받고, 새 마이그레이션이 든 PR 은 같은 ref 의 다음 실행(재 push)이 받는다.
       - if: startsWith(matrix.name, 'pytest-')
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
