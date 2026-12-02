@@ -278,3 +278,55 @@ export function joinedClass(over: Partial<S["JoinedClassOut"]> = {}): S["JoinedC
     ...over,
   };
 }
+
+export function notificationOut(over: Partial<S["NotificationOut"]> = {}): S["NotificationOut"] {
+  return {
+    body: null,
+    context: {},
+    created_at: "2026-12-03T01:00:00Z",
+    dispatches: [],
+    has_image: false,
+    id: 9001,
+    is_promotional: false,
+    is_transactional: true,
+    notification_type: "classroom_member_expelled",
+    problem_status: null,
+    read_at: null,
+    scheduled_for: null,
+    status: "sent",
+    title: null,
+    transfer_status: null,
+    ...over,
+  };
+}
+
+export function problemListItem(over: Partial<S["ClassroomProblemListItemOut"]> = {}): S["ClassroomProblemListItemOut"] {
+  return {
+    attempt_count: 0,
+    due_at: null,
+    id: 21,
+    last_attempted_at: null,
+    late: null,
+    passed: false,
+    perfect: null,
+    recommended_due_at: null,
+    status: "not_submitted",
+    submission_formats: ["repository"],
+    title: "문제",
+    ...over,
+  };
+}
+
+/** 참여자가 보는 문제 목록 — `GET .../problems/mine` 의 응답이다. */
+export function myProblems(over: Partial<S["ClassroomMyProblemsOut"]> = {}): S["ClassroomMyProblemsOut"] {
+  return {
+    archived: false,
+    class_name: "시험 클래스",
+    hidden_problems: [],
+    instructor_display_names: ["강사"],
+    member_display_name: "서지우",
+    member_expelled: false,
+    problems: [],
+    ...over,
+  };
+}

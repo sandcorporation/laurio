@@ -1,6 +1,8 @@
-// 화면 하나를 앱이 실제로 감싸는 것(`MeProvider`·`EventStreamProvider`)과 함께 그린다 — 주소는 `setRoute`, 서버는 `mockBff` 가 정한다.
+// 화면 하나를 앱이 실제로 감싸는 것(`BusyGuard`·`MeProvider`·`EventStreamProvider`)과 함께 그린다 — 주소는 `setRoute`, 서버는 `mockBff` 가 정한다.
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
+
+import { BusyGuard } from "@codemit/bff-client/busy-guard";
 
 import { MeProvider } from "@/lib/auth/me-context";
 import { EventStreamProvider } from "@/lib/events/stream-context";
@@ -20,9 +22,12 @@ export function renderScreen(
   if (options.signedIn !== false) bff.on("get", "/api/accounts/me", me());
   setRoute(options.route);
   const view = render(
-    <MeProvider>
-      <EventStreamProvider>{ui}</EventStreamProvider>
-    </MeProvider>,
+    <>
+      <BusyGuard />
+      <MeProvider>
+        <EventStreamProvider>{ui}</EventStreamProvider>
+      </MeProvider>
+    </>,
   );
   return { bff, ...view };
 }

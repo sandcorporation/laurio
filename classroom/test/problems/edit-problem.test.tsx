@@ -250,12 +250,14 @@ describe("채점이 확인할 수 있는 것을 알리는 한 줄과 경고", ()
     await user.click(screen.getByTestId("new-checklist-item-submit"));
     await waitFor(() => expect(within(screen.getByTestId("checklist-items")).getAllByRole("listitem")).toHaveLength(2));
     expect(screen.queryByTestId("checklist-gradability-warnings")).toBeNull();
+    // 저장이 끝나면 입력칸이 비워진다 — 비워지기 전에 다음 글을 쓰면 이어 붙는다.
+    await waitFor(() => expect(screen.getByTestId("new-checklist-item-label-input")).toHaveValue(""));
 
     await user.type(screen.getByTestId("new-checklist-item-label-input"), "배포 주소로 접속하면 열린다");
     await user.click(screen.getByTestId("new-checklist-item-submit"));
     await waitFor(() =>
       expect(screen.getByTestId("checklist-gradability-warnings")).toHaveTextContent("배포 주소로 접속하면 열린다"),
     );
-    expect(within(screen.getByTestId("checklist-items")).getAllByRole("listitem")).toHaveLength(3);
+    await waitFor(() => expect(within(screen.getByTestId("checklist-items")).getAllByRole("listitem")).toHaveLength(3));
   });
 });

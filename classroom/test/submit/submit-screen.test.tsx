@@ -171,6 +171,23 @@ describe("보관된 클래스", () => {
     expect(await screen.findByTestId("class-archived-note")).toHaveTextContent("보관되어 새 제출을 받지 않습니다");
     expect(screen.queryByTestId("repository-url-input")).toBeNull();
   });
+
+  it("마감 지남 배지와 주의색 없이 흐린 마감만 보인다", async () => {
+    openSubmit(
+      problemSubmissions({
+        problem: myProblem({ due_at: new Date(Date.now() - 36 * 3600_000).toISOString() }),
+        submit_blocked_reason: "archived",
+      }),
+    );
+
+    expect(await screen.findByTestId("class-archived-note")).toBeVisible();
+    expect(screen.queryByTestId("submit-deadline-passed")).toBeNull();
+    expect(screen.queryByTestId("submit-deadline-note")).toBeNull();
+    const due = screen.getByTestId("submit-due-rows-due");
+    expect(due).toBeVisible();
+    expect(due).not.toHaveTextContent("마감 지남");
+    expect(due).toHaveAttribute("data-tone", "faint");
+  });
 });
 
 describe("제출 화면 — 문제와 형식 고르기", () => {

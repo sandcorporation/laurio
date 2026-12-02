@@ -19,7 +19,7 @@ function lists(bff: BffMock, { taught = false, joined = false }: { taught?: bool
 async function expectNotice(testId: string, title: string, label: string, href: string) {
   await waitFor(() => expect(screen.getByTestId(testId)).toHaveTextContent(title));
   // 안내 화면의 탭 제목은 어느 주소든 안내 제목이다.
-  expect(document.title).toBe(`${title} · Codemit`);
+  await waitFor(() => expect(document.title).toBe(`${title} · Codemit`));
   const link = screen.getByTestId("access-notice-link");
   expect(link).toHaveTextContent(label);
   expect(link).toHaveAttribute("href", href);

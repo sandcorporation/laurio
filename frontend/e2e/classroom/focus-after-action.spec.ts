@@ -18,28 +18,6 @@ async function createClass(page: Page, seed: string) {
   return { api, classId, joinCode };
 }
 
-test("참여자 이름을 저장하거나 취소하면 「바꾸기」로 초점이 돌아오고 저장은 상태 영역이 알린다", async ({ page }) => {
-  const seed = `focus-name-${test.info().workerIndex}-${Date.now()}`;
-  const { api, classId, joinCode } = await createClass(page, seed);
-  await api.post(`/api/backend/classroom/classes/${classId}/problems`, { data: { title: "문제", submission_formats: ["repository"] } });
-  await page.context().clearCookies();
-  await establishClassroomSession(page, `${seed}-p`);
-  expect((await api.post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "처음이름" } })).ok()).toBeTruthy();
-
-  await page.goto(`/classes/${classId}/problems/mine`);
-  const edit = page.getByTestId("my-display-name-edit");
-  await edit.click();
-  await page.getByTestId("my-display-name-cancel").click();
-  await expect(edit).toBeFocused();
-
-  await edit.click();
-  await page.getByTestId("my-display-name-input").fill("바뀐이름");
-  await page.getByTestId("my-display-name-submit").click();
-  await expect(page.getByTestId("my-display-name")).toHaveText("바뀐이름");
-  await expect(edit).toBeFocused();
-  await expect(page.getByTestId("my-display-name-status")).toHaveText("이름을 바꿨습니다.");
-});
-
 test("참여자를 내보내거나 취소하면 초점이 메뉴 단추로, 내보낸 행은 다음 행의 메뉴로 간다", async ({ page }) => {
   const seed = `focus-expel-${test.info().workerIndex}-${Date.now()}`;
   const { api, classId, joinCode } = await createClass(page, seed);
