@@ -204,3 +204,77 @@ export function scoringCalculator(over: Partial<S["ScoringCalculatorOut"]> = {})
     ...over,
   };
 }
+
+export function myProblem(over: Partial<S["ClassroomProblemMineOut"]> = {}): S["ClassroomProblemMineOut"] {
+  return {
+    checklist_items: [checklistItem({ id: 11, label: "목록을 그린다" })],
+    classroom_id: 7,
+    contest: null,
+    description: "",
+    due_at: null,
+    grading_guideline_text: "",
+    grading_strictness: "standard",
+    hidden_checklist_item_count: 0,
+    id: 21,
+    instructor_note: "",
+    passed: false,
+    perfect: null,
+    recommended_due_at: null,
+    submission_formats: ["repository"],
+    syntax_check_enabled: true,
+    title: "열린 문제",
+    zip_git_history_warning: null,
+    ...over,
+  };
+}
+
+export function submissionOut(over: Partial<S["ClassroomSubmissionOut"]> = {}): S["ClassroomSubmissionOut"] {
+  return {
+    attempt_number: 1,
+    commit_sha: null,
+    contest_entry: null,
+    created_at: "2026-12-03T09:00:00Z",
+    download_url: null,
+    id: 301,
+    late: null,
+    passed: false,
+    pending_reason: null,
+    problem_id: 21,
+    rejection: null,
+    score: null,
+    status: "pending",
+    submission_format: "repository",
+    value: "https://github.com/octocat/Hello-World",
+    ...over,
+  };
+}
+
+/** 참여자(또는 강사)가 보는 문제와 시도 목록 — `GET .../problems/{id}/mine` 의 응답이다. */
+export function problemSubmissions(over: Partial<S["ClassroomProblemSubmissionsOut"]> = {}): S["ClassroomProblemSubmissionsOut"] {
+  return {
+    class_name: "시험 클래스",
+    instructor_problem_status: null,
+    max_source_asset_bytes: 50 * 1024 * 1024,
+    problem: myProblem(),
+    submissions: [],
+    submit_blocked_reason: null,
+    viewer_role: null,
+    viewing_as_instructor: false,
+    ...over,
+  };
+}
+
+export function joinedClass(over: Partial<S["JoinedClassOut"]> = {}): S["JoinedClassOut"] {
+  return {
+    archived: false,
+    expelled: false,
+    id: 7,
+    instructor_display_name: "김소유",
+    joined_at: "2026-12-01T09:00:00Z",
+    left: false,
+    name: "시험 클래스",
+    open_problem_count: 1,
+    passed_count: 0,
+    ...over,
+  };
+}

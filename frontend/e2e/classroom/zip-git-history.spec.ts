@@ -56,31 +56,3 @@ test("「이 항목을 선택으로」가 그 항목을 선택으로 저장하�
   await expect(page.getByTestId("checklist-items")).toBeVisible();
   await expect(page.getByTestId("zip-git-history-warning")).toHaveCount(0);
 });
-
-test("참여자가 zip 을 고르면 Git 기록 안내가 보이고, 커밋을 묻는 문제면 경고 띠로 선다", async ({ page, browser }) => {
-  const seed = `zip-git-participant-${test.info().workerIndex}-${Date.now()}`;
-  const instructorContext = await browser.newContext({ baseURL: test.info().project.use.baseURL });
-  const instructorPage = await instructorContext.newPage();
-  const { api, classId, problem } = await seedClass(instructorPage, seed);
-  const flagged = await problem(["source", "repository"], ["커밋 메시지를 남겼다"], true);
-  const plain = await problem(["source"], ["합을 출력한다"], true);
-  const joinCode = (await (await api.get(`/api/backend/classroom/classes/${classId}`)).json()).join_code as string;
-  await establishClassroomSession(page, `${seed}-participant`);
-  expect(
-    (await classroomApi(page).post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "서지우" } })).ok(),
-  ).toBeTruthy();
-
-  await page.goto(`/classes/${classId}/problems/${plain.id}/submit`);
-  const side = page.getByTestId("my-problem-side");
-  await expect(side.getByTestId("zip-git-history-note")).toHaveText(
-    "zip 에는 Git 기록(.git)이 들어가지 않습니다. 커밋 기록을 보여야 하는 문제는 저장소로 내세요.",
-  );
-  await expect(side.getByTestId("zip-git-history-warning")).toHaveCount(0);
-
-  await page.goto(`/classes/${classId}/problems/${flagged.id}/submit`);
-  await side.getByTestId("submission-format-option-source").click();
-  await expect(side.getByTestId("zip-git-history-warning")).toContainText("이 문제는 커밋 기록을 봅니다.");
-  await side.getByTestId("zip-git-history-use-repository").click();
-  await expect(side.getByTestId("repository-url-input")).toBeVisible();
-  await instructorContext.close();
-});

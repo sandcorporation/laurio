@@ -70,9 +70,11 @@ export function mockBff() {
     calls.push(call);
     // 뒤에 등록한 길이 이긴다 — 시험이 기본값 위에 덮어쓴다.
     const absolute = request || /^https?:\/\//.test(String(input)) ? `${url.origin}${url.pathname}` : null;
-    const route = [...routes]
-      .reverse()
-      .find((r) => r.method === method && (r.external ? r.external === absolute : r.pattern.test(url.pathname)));
+    // 글자 그대로인 길이 이긴다(`/classes/joined` 가 `/classes/{class_id}` 보다) — 같은 구체성이면 뒤에 등록한 것이 이긴다.
+    const route = routes
+      .map((r, order) => ({ r, order, params: (r.template.match(/\{/g) ?? []).length }))
+      .filter(({ r }) => r.method === method && (r.external ? r.external === absolute : r.pattern.test(url.pathname)))
+      .sort((a, b) => a.params - b.params || b.order - a.order)[0]?.r;
     if (!route) {
       unhandled.push(`${method} ${absolute && !url.pathname.startsWith("/api/") ? absolute : url.pathname}`);
       return failure(404, "대역이 없는 요청");
