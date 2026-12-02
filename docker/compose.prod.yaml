@@ -110,6 +110,10 @@ x-backend-env: &backend-env
   CODEMIT_CONTEST_PRODUCT_ENABLED: ${CODEMIT_CONTEST_PRODUCT_ENABLED:-true}
   CODEMIT_PAID_CONTEST_PRODUCT_ENABLED: ${CODEMIT_PAID_CONTEST_PRODUCT_ENABLED:-false}
 
+  # 운영자 판정 스위치(스펙 #1553 T06) — `legacy`(기본)는 앱 판정이 정하고 키트 스코프 판정은 견주기만 한다, `kit` 은 앱과 키트가
+  # 둘 다 허용할 때만 허용한다. 켜는 것은 운영 담당 몫이고(그림자 불일치 0 을 하루 본 뒤), 되돌리기는 이 줄을 지우고 재시작이다.
+  CODEMIT_KIT_OPERATOR_AUTH: ${CODEMIT_KIT_OPERATOR_AUTH:-legacy}
+
   POSTGRES_DB: ${POSTGRES_DB:?prod POSTGRES_DB 를 .env.prod 에 설정하라}
   POSTGRES_USER: ${POSTGRES_USER:?prod POSTGRES_USER 를 .env.prod 에 설정하라}
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?prod POSTGRES_PASSWORD 를 .env.prod 에 설정하라}

@@ -262,8 +262,12 @@ SANDCORP_KIT = {
     "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
 }
 EMAIL_BACKEND = "sandcorp_kit.core.mail.GuardedBackend"
-# 운영자 판정 — `legacy`(기본)는 앱 판정이 정하고 키트 스코프 판정은 견주어 세기만 한다(그림자, `core/kit_authz.py`).
-KIT_OPERATOR_AUTH = "legacy"
+# 운영자 판정 스위치(스펙 #1553 T05·T06). `legacy`(기본)는 앱 판정이 정하고 키트 스코프 판정은 견주어 세기만 한다(그림자,
+# `core/kit_authz.py`). `kit` 은 원천(`is_staff`·`is_superuser`)과 파생(스코프)이 둘 다 맞을 때만 허용한다. 되돌리기는 환경변수를
+# `legacy` 로 두고 재시작 — 재배포가 없다. 켜는 것은 운영 담당 몫이다(그림자 불일치 0 을 하루 본 뒤).
+KIT_OPERATOR_AUTH = _env("CODEMIT_KIT_OPERATOR_AUTH", "legacy")
+if KIT_OPERATOR_AUTH not in {"legacy", "kit"}:
+    raise ImproperlyConfigured(f"CODEMIT_KIT_OPERATOR_AUTH 는 legacy 또는 kit 이다: {KIT_OPERATOR_AUTH!r}")
 # 감사 해시 사슬 — 행마다 앞 행의 해시를 이어 사후 변조를 잡는다(`manage.py kit_audit_verify`).
 SANDCORP_KIT["AUDIT"] = {"HASH_CHAIN": True}
 # 운영자 전역 역할 둘 — 값은 `{"name", "scopes"(목록)}` 사전이다(집합이면 부팅이 실패한다). 스코프는 현재 `OperatorAuth` 가
