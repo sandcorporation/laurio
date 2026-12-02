@@ -321,7 +321,10 @@ DATABASE … TEMPLATE` 로 복제한다 — **워커당 첫 시험의 setup 은 
 
 **수집은 컴파일이 반이다**(#1575 측정, 백엔드 시험 전부 `--collect-only` 한 프로세스): pyc 가 없으면(CI 이미지) 8.2초, 있으면
 3.6초. 한 모듈이 몫을 크게 먹는 것은 없다(가장 큰 `config/api.py` 0.34초, 나머지는 pytest 의 픽스처 매칭 약 1.3초와 장고·ninja·celery·boto3
-가져오기에 흩어진다) — 가를 import 는 없다.
+가져오기에 흩어진다) — 가를 import 는 없다. `-X importtime` 으로 다시 쟀다(`-s` 로 캡처를 꺼야 stderr 가 보인다): 가져오기 자기 몫의 합이
+1.4초뿐이고 그 가운데 시험 쪽은 `tests.*` 합 0.03초 — 나머지는 운영 코드(`config.api`·`classroom`·`contests`·`pypdf`·장고)다. 수집의 남은 몫(약 2초)은 pytest 의
+픽스처 닫힘(시험마다 루트 conftest 의 autouse 16개를 포함해 `getfixtureclosure` 4,138번, cProfile 로 수집의 약 1/3)이다 — autouse 를 하나 줄여도 수집이
+수십 ms 줄 뿐이라 건드리지 않는다. 한 모듈의 import 가 커 보여도(`test_banned_word_field_registration.py` 0.35초) 그 앱 모듈은 다른 시험이 어차피 읽는다.
 
 **테스트는 서로를 밟지 않는다 — 손으로 갈라 줄 것이 없다.**
 
