@@ -406,7 +406,8 @@ VM 을 24GB 로 올린 뒤에야 4워커가 성립했다 — 그때 실측이 �
 `pnpm-workspace.yaml` 은 글롭이라 저절로 잡지만, 그 아래는 멤버를 하나씩 적어 둔다 —
 `docker/frontend.Dockerfile`·`docker/operator.Dockerfile`·`docker/classroom.Dockerfile`(#276)의
 COPY(각각 base·dev·builder 셋)와 `docker/compose.dev.yaml` 의 **멤버별 `node_modules` 이름
-있는 볼륨**(그 패키지를 쓰는 서비스마다 하나 + 볼륨 선언). **로컬 게이트는 둘 다 보지
+있는 볼륨**(`codemit-dev-ws-*` — 세 앱 서비스가 같은 목록을 쓰니 서비스 셋의 `volumes:` 에 같은 줄
++ 볼륨 선언 하나, #1571). **로컬 게이트는 둘 다 보지
 않는다** — `typecheck` 는 호스트의 node_modules 를 쓰고, e2e 는 로컬에서 돌리지 않기
 때문이다. #166 이 `packages/route-audit` 를 더하면서 정확히 이걸 빠뜨려 CI 가 4잡 빨갛게
 났고, 증상이 둘로 갈려 원인이 하나로 안 보였다:

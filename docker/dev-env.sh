@@ -189,6 +189,13 @@ fi
 
 slot=$(( offset * 100 ))
 
+# pnpm store 는 기계 공용 외부 볼륨 하나다(#1571) — compose.dev.yaml 이 `external` 로 가리키니 없으면 `up` 이 멈춘다.
+# 스택·앱이 달라도 같은 store 를 쓰고 `down -v` 가 지우지 않는다. 있으면 건너뛰고, docker 가 없거나 못 만들면 조용히 넘긴다.
+if command -v docker >/dev/null 2>&1; then
+  docker volume inspect codemit-pnpm-store >/dev/null 2>&1 ||
+    docker volume create codemit-pnpm-store >/dev/null 2>&1 || true
+fi
+
 cat <<ENV
 unset -f docker 2>/dev/null || true
 export COMPOSE_PROJECT_NAME=codemit-dev$( [ "$offset" -eq 0 ] || printf '%s' "-$offset" )
