@@ -11,6 +11,7 @@ import json
 
 import pytest
 
+from tests.shared_world import built_once
 from tests.classroom_scenarios import (
     CLASSES_URL,
     add_co_instructor,
@@ -73,11 +74,7 @@ def _expel(client, owner: str, class_id: int, display_name: str) -> None:
     assert response.status_code == 200, response.content
 
 
-@pytest.mark.parametrize("archived", [False, True], ids=["진행", "보관"])
-@pytest.mark.parametrize("route", INSTRUCTOR_GETS, ids=lambda r: r or "클래스")
-def test_instructor_get_answers_instructors_only_and_hides_the_class_from_everyone_else(
-    client, route, archived
-):
+def _build_read_world(client, archived: bool) -> dict:
     owner = login(client, "ac-owner")["access"]
     class_id = create_class(client, owner, with_key=False)
     problem = create_open_problem(client, owner, class_id)
@@ -95,14 +92,47 @@ def test_instructor_get_answers_instructors_only_and_hides_the_class_from_everyo
     _expel(client, owner, class_id, "내보냄")
     if archived:
         archive_class(client, owner, class_id)
-    path = f"/{class_id}" + route.format(pid=problem.id, sid=submission["id"])
+    return {
+        "owner": owner,
+        "co": co,
+        "others": (current, expelled, former, stranger),
+        "class_id": class_id,
+        "problem_id": problem.id,
+        "submission_id": submission["id"],
+    }
 
-    for access in (owner, co):
+
+@pytest.fixture(scope="module")
+def archived(request) -> bool:
+    return request.param
+
+
+@pytest.fixture(scope="module")
+def _read_world_once(archived, django_db_setup, django_db_blocker):
+    # 읽기만 하는 시험이라 진행·보관 세계 둘을 모듈에서 한 번씩만 만든다(tests/shared_world.py).
+    with built_once(django_db_blocker, lambda client: _build_read_world(client, archived)) as world:
+        yield world
+
+
+@pytest.fixture
+def read_world(_read_world_once, db) -> dict:
+    return _read_world_once
+
+
+@pytest.mark.parametrize("archived", [False, True], ids=["진행", "보관"], indirect=True)
+@pytest.mark.parametrize("route", INSTRUCTOR_GETS, ids=lambda r: r or "클래스")
+def test_instructor_get_answers_instructors_only_and_hides_the_class_from_everyone_else(
+    client, read_world, route, archived
+):
+    w = read_world
+    path = f"/{w['class_id']}" + route.format(pid=w["problem_id"], sid=w["submission_id"])
+
+    for access in (w["owner"], w["co"]):
         response = _get(client, access, path)
         assert response.status_code == 200, response.content
 
     # 참여자 셋과 무관한 사람의 본문이 바이트까지 같다 — 갈리면 존재가 새는 것이다.
-    for access in (current, expelled, former, stranger):
+    for access in w["others"]:
         response = _get(client, access, path)
         assert (response.status_code, response.content) == (404, CLASS_NOT_FOUND)
 

@@ -167,18 +167,16 @@ def _cpu_key(nodeid: str) -> str:
 # 왜·어떻게는 `tests/db_template.py` 의 docstring. 시험을 프로세스로 가르지 않으니(xdist 없음) 템플릿은 이 프로세스
 # 하나가 만들고, 픽스처가 처음 쓰일 때 선다.
 # `--reuse-db`·`--no-migrations` 는 이 길에 없다 — CI 는 매번 새 DB 컨테이너이고, 마이그레이션
-# 자체를 시험하는 것(#453, 배포 가드)과 syncdb 는 어긋난다.
+# 자체를 시험하는 것(#453, 배포 가드)과 syncdb 는 어긋난다. 템플릿은 스키마 파일의 내용 해시를 표로 삼아 세션 사이에
+# 재사용한다(#1575) — 마이그레이션·모델이 바뀌면 해시가 달라 새로 만든다.
 
 
-@pytest.hookimpl(trylast=True)
-def pytest_sessionfinish(session):
-    # 세션이 끝나면 템플릿을 지운다. 시험 DB 는 pytest-django 의 보통 teardown 이 지운다.
-    from django.conf import settings
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    # 모듈이 함께 보는 세계(`tests/shared_world.py`)의 바깥 트랜잭션은 `transaction=True` 시험 앞에서 닫는다.
+    from tests.shared_world import release_before_transactional_test
 
-    from tests.db_template import drop_template, template_db_name
-
-    default = settings.DATABASES["default"]
-    drop_template(default, template_db_name(default["TEST"]["NAME"], None))
+    release_before_transactional_test(item)
 
 
 @pytest.fixture(scope="session")

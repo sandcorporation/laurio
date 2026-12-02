@@ -16,7 +16,7 @@ from datetime import timedelta
 
 import pytest
 from django.conf import settings
-from tests import clock
+from tests import clock, world_factory
 
 from contests.models import Category, Contest, DeliverableType
 from core.models import ClockOverride
@@ -63,11 +63,9 @@ def _verify(client, access: str, *, ci: str, name: str = "사람", birth: str = 
 
 
 def _verified_user(client, uid: str, ci: str) -> dict:
-    pair = _login(client, uid=uid)
-    _verify(client, pair["access"], ci=ci)
-    me = client.get("/api/accounts/me", **_auth_header(pair["access"]))
-    assert me.status_code == 200
-    return {"access": pair["access"], "user_id": me.json()["id"]}
+    """준비다 — 공장이 짓는다(`tests/world_factory.py`)."""
+
+    return world_factory.verified_user(uid, ci)
 
 
 def _sign(*, webhook_id: str, order_id: str, status: str) -> str:
@@ -85,56 +83,15 @@ def _publish_contest(
     sponsor_ci="sponsor-ci-1",
     deadline_at=None,
 ) -> tuple[dict, dict]:
-    sponsor = _verified_user(client, sponsor_uid, sponsor_ci)
-    # 표시 이름이 없으면 결제 시작이 422로 막힌다(#447).
-    profile_resp = client.post(
-        "/api/accounts/sponsor-profile",
-        data={"display_name": f"{sponsor_uid} 개최자"},
-        content_type="application/json",
-        **_auth_header(sponsor["access"]),
+    """준비다 — 공장이 짓는다(`tests/world_factory.py`)."""
+
+    return world_factory.published_contest(
+        category,
+        deliverable_type,
+        sponsor_uid=sponsor_uid,
+        sponsor_ci=sponsor_ci,
+        deadline_at=deadline_at or (clock.now() + timedelta(days=7)),
     )
-    assert profile_resp.status_code == 200, profile_resp.content
-    deadline_at = deadline_at or (clock.now() + timedelta(days=7))
-
-    response = client.post(
-        CONTESTS_URL,
-        data={
-            "title": f"{sponsor_uid}의 공모전",
-            "category_id": category.id,
-            "deliverable_type_ids": [deliverable_type.id],
-            "prize": 1_000_000,
-            "deadline_at": deadline_at.isoformat(),
-            "requirements": [],
-        },
-        content_type="application/json",
-        **_auth_header(sponsor["access"]),
-    )
-    assert response.status_code == 200, response.content
-    contest = response.json()
-
-    payment_resp = client.post(
-        PAYMENTS_URL,
-        data={"contest_id": contest["id"]},
-        content_type="application/json",
-        **_auth_header(sponsor["access"]),
-    )
-    assert payment_resp.status_code == 201
-    payment = payment_resp.json()
-
-    webhook_id = f"wh-{contest['id']}-{uuid.uuid4().hex}"
-    body = {"webhook_id": webhook_id, "order_id": payment["order_id"], "status": "paid"}
-    body["signature"] = _sign(webhook_id=webhook_id, order_id=payment["order_id"], status="paid")
-    webhook_resp = client.post(
-        f"{PAYMENTS_URL}/webhook", data=body, content_type="application/json"
-    )
-    assert webhook_resp.status_code == 200
-
-    detail = client.get(f"{CONTESTS_URL}/{contest['id']}")
-    assert detail.status_code == 200
-    contest = detail.json()
-    assert contest["status"] == "published"
-
-    return sponsor, contest
 
 
 def _source_object_key(contest_id: int, developer_user_id: int) -> str:

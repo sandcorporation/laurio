@@ -149,7 +149,10 @@ class DevOffset(unittest.TestCase):
         calls = log.read_text()
         self.assertIn("compose -p codemit-dev-4 down", calls)
         self.assertNotIn("-v", calls.split())
-        self.assertNotIn("volume", calls)
+        # 고아를 내려도 볼륨을 지우지 않는다. 기계 공용 pnpm store 를 확인·만드는 `volume inspect/create` 는 있어도 된다(#1571).
+        self.assertNotIn("volume rm", calls)
+        self.assertNotIn("volume prune", calls)
+        self.assertIn("volume inspect codemit-pnpm-store", calls)
 
     def test_live_owner_is_still_refused_and_not_taken_down(self) -> None:
         live = Path(self.other)

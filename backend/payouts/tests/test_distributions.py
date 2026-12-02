@@ -28,7 +28,7 @@ import pytest
 from django.conf import settings
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from tests import clock
+from tests import clock, world_factory
 
 from contests.models import Category, Contest, DeliverableType
 from core.models import ClockOverride
@@ -83,11 +83,9 @@ def _verify(client, access: str, *, ci: str, name: str = "사람", birth: str = 
 
 
 def _verified_user(client, uid: str, ci: str) -> dict:
-    pair = _login(client, uid=uid)
-    _verify(client, pair["access"], ci=ci)
-    me = client.get("/api/accounts/me", **_auth_header(pair["access"]))
-    assert me.status_code == 200
-    return {"access": pair["access"], "user_id": me.json()["id"]}
+    """준비다 — 공장이 짓는다(`tests/world_factory.py`)."""
+
+    return world_factory.verified_user(uid, ci)
 
 
 def _sign(*, webhook_id: str, order_id: str, status: str) -> str:
@@ -100,6 +98,40 @@ def _sign(*, webhook_id: str, order_id: str, status: str) -> str:
 
 
 def _publish_contest(
+    client,
+    *,
+    category,
+    deliverable_type,
+    sponsor_uid="sponsor-1",
+    sponsor_ci="sponsor-ci-1",
+    deadline_at=None,
+    requirements=None,
+    prize=900_000,
+) -> tuple[dict, dict]:
+    """요구사항이 없으면 준비를 공장이 짓는다(`tests/world_factory.py`). 요구사항이 붙는 개최는 뷰의 검증이 얽혀 HTTP 로 남긴다."""
+
+    if requirements:
+        return _publish_contest_over_http(
+            client,
+            category=category,
+            deliverable_type=deliverable_type,
+            sponsor_uid=sponsor_uid,
+            sponsor_ci=sponsor_ci,
+            deadline_at=deadline_at,
+            requirements=requirements,
+            prize=prize,
+        )
+    return world_factory.published_contest(
+        category,
+        deliverable_type,
+        sponsor_uid=sponsor_uid,
+        sponsor_ci=sponsor_ci,
+        deadline_at=deadline_at or (clock.now() + timedelta(days=7)),
+        prize=prize,
+    )
+
+
+def _publish_contest_over_http(
     client,
     *,
     category,

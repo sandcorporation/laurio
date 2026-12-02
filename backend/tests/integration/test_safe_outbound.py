@@ -299,7 +299,7 @@ def _serve(cert_pem: bytes, key_pem: bytes, tmp_path, name: str):
 
     context.sni_callback = remember_sni
     server.socket = context.wrap_socket(server.socket, server_side=True)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=0.01), daemon=True)
     thread.start()
     return server
 

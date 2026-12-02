@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { classroomApi, establishClassroomSession } from "./lib/cross-app-session";
+import { tapSignals, untilQuiet } from "./lib/stream-signals";
 
 // 강의실 — 상대편이 한 일이 열어 둔 화면에 새로고침 없이 닿는다(#1447 10-1·10-2). 강사 탭은 초대 수락·소유권
 // 이전의 답을, 참여자 제출 화면은 문제 숨김·클래스 보관·내보내기를 받는다. `page.reload()` 를 어디서도 부르지
@@ -398,11 +399,13 @@ test("이전 요청에 답이 오면 클래스·강사·초대 재조회가 세 
       if (reads.invites === 2) secondInvitesRead();
     }
   });
+  const tap = await tapSignals(page);
   await openWithStream(page, `/classes/${classId}?tab=instructors`);
   await expect(page.getByTestId("ownership-transfer-pending")).toBeVisible();
   // 열릴 때 한 번, 스트림이 이어질 때 한 번 대기 초대를 읽는다 — 그 재조회 사슬이 끝난 뒤부터 센다.
   await invitesReadTwice;
   const before = reads.all;
+  const answered = tap.next("instructors-changed");
 
   expect(
     (await helper.api.post(`${base}/ownership-transfers/${transferId}/decline`)).ok(),
@@ -410,8 +413,8 @@ test("이전 요청에 답이 오면 클래스·강사·초대 재조회가 세 
   await helper.context.close();
 
   await expect(page.getByTestId("ownership-transfer-pending")).toHaveCount(0, { timeout: 10_000 });
-  // TEST-WAIT-EXCEPTION: 「더 오는 요청이 없다」는 사건이 없는 부정 단언이라 조용해질 때까지 기다린다.
-  await page.waitForLoadState("networkidle");
+  await answered; // 거절의 신호가 화면에 닿은 뒤에야 「더 오는 요청이 없다」를 센다
+  await untilQuiet(page);
   expect(reads.all - before).toBeGreaterThan(0);
   expect(reads.all - before).toBeLessThanOrEqual(3);
 });
@@ -449,19 +452,19 @@ test("내가 이전을 요청하고 취소하면 각각 클래스·강사·초�
       if (reads.invitesTotal === 2) secondInvitesRead();
     }
   });
+  const tap = await tapSignals(page);
   await openWithStream(page, `/classes/${classId}?tab=instructors`);
   await invitesReadTwice;
-  // TEST-WAIT-EXCEPTION: 열릴 때의 재조회 사슬이 조용해질 때까지 기다린다 — 사건이 없는 부정 단언의 앞자리.
-  await page.waitForLoadState("networkidle");
+  await untilQuiet(page);
 
   async function measure(act: () => Promise<void>, done: () => Promise<void>) {
     reads.classes = reads.roster = reads.invites = 0;
+    const signal = tap.next("instructors-changed");
     await act();
     await done();
-    // TEST-WAIT-EXCEPTION: 「더 오는 요청이 없다」는 사건이 없는 부정 단언이라 조용해질 때까지 기다린다.
-    await page.waitForLoadState("networkidle");
-    // TEST-WAIT-EXCEPTION: 신호의 지연 재조회(250ms 창)가 늦게 와도 세도록 한 박자 더 기다린다.
-    await page.waitForTimeout(1000);
+    // 같은 변경의 신호가 화면에 닿은 뒤에야 「더 오는 요청이 없다」를 센다 — 신호의 재조회는 닿는 순간 나간다.
+    await signal;
+    await untilQuiet(page);
     return { ...reads };
   }
 
@@ -524,19 +527,19 @@ test("공동 강사 내보내기·초대 만들기·초대 취소는 각각 클�
       if (total === 2) secondInvitesRead();
     }
   });
+  const tap = await tapSignals(page);
   await openWithStream(page, `/classes/${classId}?tab=instructors`);
   await invitesReadTwice;
-  // TEST-WAIT-EXCEPTION: 열릴 때의 재조회 사슬이 조용해질 때까지 기다린다 — 사건이 없는 부정 단언의 앞자리.
-  await page.waitForLoadState("networkidle");
+  await untilQuiet(page);
 
   async function measure(act: () => Promise<void>, done: () => Promise<void>) {
     reads.classes = reads.roster = reads.invites = 0;
+    const signal = tap.next("instructors-changed");
     await act();
     await done();
-    // TEST-WAIT-EXCEPTION: 「더 오는 요청이 없다」는 사건이 없는 부정 단언이라 조용해질 때까지 기다린다.
-    await page.waitForLoadState("networkidle");
-    // TEST-WAIT-EXCEPTION: 신호의 지연 재조회(250ms 창)가 늦게 와도 세도록 한 박자 더 기다린다.
-    await page.waitForTimeout(1000);
+    // 같은 변경의 신호가 화면에 닿은 뒤에야 「더 오는 요청이 없다」를 센다 — 신호의 재조회는 닿는 순간 나간다.
+    await signal;
+    await untilQuiet(page);
     return { ...reads };
   }
 

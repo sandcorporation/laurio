@@ -141,6 +141,18 @@ compose 프로젝트(`codemit-dev-N`)가 다른 체크아웃의 것이면(컨테
 옮겨 쓰고 git 은 `git-common-dir` 의 주 워크트리에서 부르니, mac 의 main 체크아웃이 묵어 스크립트가 없어도 작업자 워크트리의
 사본(`scripts/worktree-rm.sh <그 워크트리>`)으로 끝낼 수 있다. 주 워크트리 자체는 지우지 않는다. 시험은 `python3 scripts/test_worktree_rm.py`.
 
+**dev 컨테이너의 의존성 설치는 기계 공용 store 하나와 스택당 node_modules 한 벌이다**(#1571). 공개·운영자·강의실 앱
+서비스가 `/pnpm/store` 에 외부 볼륨 `codemit-pnpm-store`(기계에 하나, `dev-env.sh` 가 없으면 만든다 — compose 를 직접
+부르면 `docker volume create codemit-pnpm-store` 를 먼저)를 같이 물리고, 워크스페이스 `node_modules` 볼륨(`codemit-dev-ws-*`
+아홉 — 루트·앱 셋·패키지 다섯)도 세 앱이 나눠 쓴다. 설치는 워크스페이스 전체를 한 번 하고(`flock` 으로 같은 스택의 세 서비스·다른
+스택이 차례로 — 동시에 설치하지 않는다) 나머지는 "Already up to date" 다. store 가 이미 차 있으면 두 번째 스택은
+레지스트리를 부르지 않는다. `--force` 는 첫 시도가 실패할 때만 쓴다(켜 두면 기동마다 모든 패키지를 다시 링크했다). **store 와
+`node_modules` 는 서로 다른 마운트라 하드링크가 안 된다**(리눅스 `link()` 는 마운트가 다르면 EXDEV — 같은 볼륨을 두 곳에 물려도
+같다). 그래서 `npm_config_package_import_method=copy` 로 가져오고, 스택마다 node_modules 가 실제 디스크를 쓴다. 옛 스택의 볼륨
+`codemit-dev*_codemit-dev-{web,operator,classroom}-node-modules`·`*-pnpm-store` 와 멤버별 옛 이름은 더 쓰지 않는다 —
+`docker volume rm` 으로 치운다. 호스트에서 `pnpm install`·`uv sync` 는 처음부터 홈의 기계 공용 store·캐시를 하드링크로 쓴다
+(워크트리와 같은 파일시스템일 때). 백엔드 컨테이너의 uv 는 이미지 빌드(`--mount=type=cache`)가 받고 기동 때는 깔지 않는다.
+
 **거절하면 뒤따르는 compose 도 돌지 않는다**(#1146). `eval "$(…)"` 는 명령 치환의 종료코드를 삼키므로,
 거절 때 스크립트는 stdout 으로 `docker` 를 실패하는 함수로 가리고 `false` 로 끝나는 조각을 내보낸다 —
 `;` 로 이어진 `docker compose` 도, `&&` 체인도, `set -e` 스크립트(`scripts/test.sh`)도 거기서 멈춘다.
