@@ -87,3 +87,14 @@ e2e 조각의 첫 시험이 기동 비용을 떠안는지(실행 3회째, 10조�
 넘지 않았다. 그래서 조각을 줄여도 첫 시험 비용이 눈에 띄게 줄지 않는다 — 조각 수가 줄이는 것은 조각마다 되풀이되는 고정 비용(위 표)이다.
 조각 안의 3초 초과 시험은 첫 시험이 아니라 시험 자체의 일이다(classroom 조각 로그의 최대 시험 시간 2.2~14.3초, 시험별 3초 한도는 Playwright 가 지킨다).
 3초 한도 시험의 흔들림: 레지스트리 길로 바꾼 뒤 e2e 를 끝까지 돈 10여 실행에서 서로 다른 시험 넷(operator `auth.spec.ts` 홈 등급, classroom `instructor-departure-announce`·`scoring-notification`, public `contests-pagination`)이 3초 한도를 한 번씩 넘었다(같은 이미지로 다시 돌리면 통과). 그 앞 65실행의 e2e 실패는 하나였다. 원인은 못 가렸다 — Playwright 이미지 받기를 앞당긴 것(되돌림)·GitHub 장애 구간의 느린 실행기가 겹친 의심뿐이고, 되돌린 뒤 한 실행은 깨끗했다. 다시 보이면 조각 시작 전 틈·실행기 부하부터 가른다.
+
+## e2e 스택 기동의 남은 몫 (#1576)
+
+쪼개지 않은 classroom 잡의 시험 전 시간(마이그레이션이 적용된 DB 이미지를 받는 길, 실행 46974310909): 잡 시작 → `e2e.sh` 시작 21초(체크아웃·이미지 받기 10·node·pnpm 7) →
+스택 기동~backend 준비 27초 → Playwright 이미지 받기 뒤 기다림 4 → Playwright 컨테이너 기동~전역 준비 5 → 시험 시작. 합 66초로, 같은 구성에서 DB 이미지 전에는 108초였다.
+backend 컨테이너가 뜬 뒤 준비까지의 17초는 파이썬 시작이 셋(`migrate` 4.6·`seed_dev_data` 5.2·gunicorn)이고 마이그레이션 자체는 「적용할 것 없음」 한 줄이다. 그래서
+CI backend 는 `migrate`·`seed_dev_data` 를 한 프로세스(`manage.py shell -c` 안의 `call_command`)로 돌린다 — 파이썬·Django 시작 한 번(약 4초)을 뺀다.
+`e2e-two-pass.sh` 는 classroom 에 `@exclusive` 스펙이 없으면 둘째 패스(Playwright 를 한 번 더 띄워 「시험 0개」를 확인, 약 2.5초)를 건너뛴다.
+
+Playwright 이미지 받기는 스택 기동과 겹치게 앞당기면 합이 같았다는 앞선 실험(`e2e.sh` 주석) 그대로다 — 더 앞당기지 않았다. 남은 큰 몫은 시험 본문이다: 쪼개지 않은 classroom 잡은
+일꾼 하나(`CODEMIT_E2E_WORKERS: 1`)로 275건을 차례로 돌아 본문이 450초 안팎이고, 이것이 3분 한도의 주된 걸림이다.

@@ -101,8 +101,7 @@ services:
     # 옵션은 gunicorn 과 한 줄에 둔다 — 더 들여 쓴 줄은 접힘(`>`)에서도 줄바꿈이 남아 sh 가
     # 다른 명령으로 읽고, 줄 끝 `\` 은 compose 가 먹는다(실측).
     command: >
-      sh -c "python manage.py migrate --noinput &&
-             python manage.py seed_dev_data &&
+      sh -c "python manage.py shell -c \"from django.core.management import call_command as run; run('migrate', interactive=False); run('seed_dev_data')\" &&
              exec gunicorn -c config/gunicorn.conf.py config.wsgi:application --bind 0.0.0.0:8000 --workers 4 --access-logfile - --access-logformat '%(r)s %(s)s %(B)s %(M)sms pid=%(p)s'"
 
   # 이벤트 서비스(ADR-0046, #379) — `backend`와 같은 이유로 마운트를 걷는다.

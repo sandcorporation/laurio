@@ -53,5 +53,11 @@ fi
 # macos 노드의 /bin/bash 는 3.2 라 `set -u` 아래 빈 배열을 펼치면 죽는다 — `${a[@]+…}` 로 감싼다.
 status=0
 PLAYWRIGHT_JSON_OUTPUT_FILE=$first_json pnpm exec playwright test ${project[@]+"${project[@]}"} "${first[@]}" "$@" || status=$?
-PLAYWRIGHT_JSON_OUTPUT_FILE=$second_json pnpm exec playwright test ${project[@]+"${project[@]}"} "${second[@]}" "$@" || status=$?
+# 강의실에 `@exclusive` 스펙이 하나도 없으면 둘째 패스는 늘 빈 패스다 — Playwright 를 한 번 더 띄워(설정 읽기·전역 준비 약 2초) 「시험 0개」를 확인하지
+# 않는다(#1576). 스펙에 태그가 생기면 grep 이 찾아 다시 돈다. public·operator 는 건너뛰지 않는다(태그가 빠지면 붉어져야 한다).
+if [ "$target" = classroom ] && [ -z "${E2E_ALLOW_EMPTY:-}" ] && ! grep -rqs '@exclusive' e2e/classroom; then
+  echo "classroom 에 @exclusive 스펙이 없다 — 둘째 패스를 건너뛴다"
+else
+  PLAYWRIGHT_JSON_OUTPUT_FILE=$second_json pnpm exec playwright test ${project[@]+"${project[@]}"} "${second[@]}" "$@" || status=$?
+fi
 exit "$status"
