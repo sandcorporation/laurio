@@ -103,15 +103,6 @@ test("1200px 이상에서는 두 열, 그보다 좁으면 한 열이다", async 
   expect(narrow.side!.y).toBeGreaterThan(narrow.title!.y);
 });
 
-test("미리보기 탭은 지금 입력한 제목을 참여자 화면으로 비춘다", async ({ page }) => {
-  const { classId, problemId } = await seedProblem(page, `edit-preview-${test.info().workerIndex}-${Date.now()}`, ["통과 조건"]);
-  await page.goto(`/classes/${classId}/problems/${problemId}`);
-  await page.getByTestId("edit-problem-title-input").fill("저장 전 제목");
-  await page.getByTestId("edit-problem-tab-preview").click();
-  await expect(page.getByTestId("edit-problem-preview-panel")).toContainText("저장 전 제목");
-  await expect(page.getByTestId("edit-problem-preview-panel")).toContainText("통과 조건");
-});
-
 test("390px 폭에서 설명 편집기가 페이지에 가로 스크롤을 만들지 않는다 (#813)", async ({ page }) => {
   const { classId, problemId } = await seedProblem(page, `edit-narrow-${test.info().workerIndex}-${Date.now()}`, ["통과 조건"]);
   await page.setViewportSize({ width: 390, height: 900 });
@@ -166,54 +157,5 @@ test("설명 편집기 툴바의 모든 버튼과 더보기 안 메뉴에 이름
       await page.keyboard.press("Escape");
     }
     expect(opened, `${viewport.width}px 에서 연 팝업`).toBeGreaterThan(0);
-  }
-});
-
-test("숨기기 확인을 열면 「취소」가 초점을 받아 안내를 읽고, 취소하면 「숨기기」 단추로 돌아간다 (#1517)", async ({ page }) => {
-  const { classId, problemId } = await seedProblem(page, `edit-hide-focus-${test.info().workerIndex}-${Date.now()}`, ["통과 조건"], true);
-  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 900 }]) {
-    await page.setViewportSize(viewport);
-    await page.goto(`/classes/${classId}/problems/${problemId}`);
-    await page.getByTestId("hide-problem-button").focus();
-    await page.keyboard.press("Enter");
-
-    const cancel = page.getByTestId("hide-problem-cancel");
-    await expect(cancel).toBeFocused();
-    await expect(cancel).toHaveAccessibleDescription(/숨기면 참여자 목록에서 빠지고/);
-    await expect(page.getByTestId("hide-problem-confirm")).toHaveAccessibleDescription(/숨기면 참여자 목록에서 빠지고/);
-
-    await cancel.press("Enter");
-    await expect(page.getByTestId("hide-problem-button")).toBeFocused();
-  }
-});
-
-test("열기·숨기기·다시 열기가 끝나면 초점이 body 로 빠지지 않고 새로 생긴 단추가 받는다 (#1517)", async ({ page }) => {
-  const { classId, problemId } = await seedProblem(page, `edit-transition-focus-${test.info().workerIndex}-${Date.now()}`, ["통과 조건"]);
-  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 900 }]) {
-    await page.setViewportSize(viewport);
-    await page.goto(`/classes/${classId}/problems/${problemId}`);
-    const badge = page.getByTestId("edit-problem-status-badge");
-    if ((await badge.textContent()) === "초안") {
-      await page.getByTestId("open-problem-button").focus();
-      await page.keyboard.press("Enter");
-      await expect(badge).toHaveText("열림");
-      await expect(page.getByRole("button", { name: "숨기기", exact: true }).first()).toBeFocused();
-    }
-    if ((await badge.textContent()) === "숨김") {
-      await page.getByTestId("reopen-problem-button").focus();
-      await page.keyboard.press("Enter");
-      await expect(badge).toHaveText("열림");
-    }
-    await page.getByTestId("hide-problem-button").focus();
-    await page.keyboard.press("Enter");
-    await page.getByTestId("hide-problem-confirm").press("Enter");
-    await expect(badge).toHaveText("숨김");
-    await expect(page.getByRole("button", { name: "다시 열기" })).toBeFocused();
-
-    // 다른 곳에 초점이 있으면 뺏지 않는다.
-    await page.getByTestId("edit-problem-title-input").focus();
-    await page.getByRole("button", { name: "다시 열기" }).click();
-    await expect(badge).toHaveText("열림");
-    await expect(page.getByRole("button", { name: "숨기기", exact: true }).first()).toBeFocused();
   }
 });

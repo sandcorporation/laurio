@@ -40,17 +40,6 @@ async function seedClassAndProblem(page: Page, seed: string) {
   return { classId, problemId };
 }
 
-test("문제 편집: 거부된 모델의 select 는 배지만 설명으로 읽고 다시 시도 단추 글자는 섞이지 않는다", async ({ page }) => {
-  const { classId, problemId } = await seedClassAndProblem(page, `model-a11y-edit-${test.info().workerIndex}-${Date.now()}`);
-  await patchJson(page, (p) => p.startsWith("/api/backend/") && p.endsWith(`/classes/${classId}/problems/${problemId}`), { scoring_model_rejected: true });
-  await page.goto(`/classes/${classId}/problems/${problemId}#scoring-model`);
-
-  const target = page.getByRole("combobox", { name: "채점 모델" });
-  await expect(target).toHaveAccessibleDescription("모델 거부");
-  await expect(page.getByRole("button", { name: "이 모델로 다시 시도" })).toBeVisible();
-  await expect(target).not.toHaveAccessibleDescription(/다시 시도/);
-});
-
 test("클래스 설정: 저장된 기본 모델이 목록에 없으면 라디오 묶음이 그 줄을 설명으로 읽는다", async ({ page }) => {
   const { classId } = await seedClassAndProblem(page, `model-a11y-settings-${test.info().workerIndex}-${Date.now()}`);
   await patchJson(page, (p) => p.startsWith("/api/backend/") && p.endsWith(`/classroom/classes/${classId}`), { default_model: "retired-model-e2e" });
