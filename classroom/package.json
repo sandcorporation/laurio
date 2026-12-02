@@ -28,9 +28,14 @@
   "devDependencies": {
     "@codemit/route-audit": "workspace:*",
     "@tailwindcss/postcss": "^4.3.3",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.14",
     "@types/node": "^22.10.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "jsdom": "^31.0.1",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.7.0",
     "vitest": "^5.0.0"

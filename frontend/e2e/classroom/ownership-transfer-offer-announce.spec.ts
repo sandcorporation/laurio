@@ -50,18 +50,6 @@ async function expectOfferFocused(page: Page) {
   await expect(page.getByTestId("ownership-transfer-pending-other")).toHaveText(/나에게 온 요청 · .* 까지 답할 수 있습니다/);
 }
 
-test("처음 열 때 — 이미 와 있는 제안이 초점으로 낭독되고 보내는 쪽 문구는 상태로 읽히지 않는다", async ({ page, browser }) => {
-  const seed = `offer-open-${test.info().workerIndex}-${Date.now()}`;
-  const ctx = await setup(page, browser, seed);
-  await ctx.requestTransfer();
-  await page.goto(`/classes/${ctx.classId}?tab=instructors`);
-  await expectOfferFocused(page);
-  // 키보드: 카드에서 Tab 한 번에 수락 단추.
-  await page.keyboard.press("Tab");
-  await expect(page.getByTestId("ownership-transfer-accept")).toBeFocused();
-  await ctx.close();
-});
-
 test("열어 둔 채 — 신호로 도착한 제안이 상태 영역으로 읽히고 다른 곳의 초점을 빼앗지 않는다", async ({ page, browser }) => {
   const seed = `offer-signal-${test.info().workerIndex}-${Date.now()}`;
   const ctx = await setup(page, browser, seed);

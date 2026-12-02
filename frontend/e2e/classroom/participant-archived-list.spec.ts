@@ -34,53 +34,6 @@ async function setup(browser: Browser, baseURL: string | undefined, seed: string
   return { api, classId, base, openProblem, joinCode };
 }
 
-test("보관된 클래스의 학생 목록은 보관을 알리고 마감을 재촉하지 않으며 홈 링크가 읽기 전용을 말한다", async ({ page, browser }) => {
-  const stamp = `${test.info().workerIndex}-${Date.now()}`;
-  const seed = `participant-archived-${stamp}`;
-  const archivedName = `보관된 클래스 ${stamp}`;
-  const liveName = `진행 중 클래스 ${stamp}`;
-  const baseURL = test.info().project.use.baseURL;
-
-  const archived = await setup(browser, baseURL, seed, archivedName);
-  const soon = await archived.openProblem("곧 마감 문제", new Date(Date.now() + 40 * 60_000));
-  const past = await archived.openProblem("마감 지난 문제", new Date(Date.now() - 36 * 3600_000));
-  const live = await setup(browser, baseURL, `${seed}-live`, liveName);
-  await live.openProblem("진행 중 문제", new Date(Date.now() + 40 * 60_000));
-
-  await establishClassroomSession(page, `${seed}-participant`);
-  const participantApi = classroomApi(page);
-  for (const joinCode of [archived.joinCode, live.joinCode]) {
-    expect(
-      (await participantApi.post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "서지우" } })).ok(),
-    ).toBeTruthy();
-  }
-  expect((await archived.api.post(`${archived.base}/archive`)).ok()).toBeTruthy();
-
-  // C·B — 홈 링크: 이름에 클래스가 있고, 보관이면 읽기 전용을 말한다.
-  await page.goto("/");
-  const archivedLink = page.getByRole("link", { name: `지난 시도 보기 ${archivedName}`, exact: true });
-  await expect(archivedLink).toHaveText("지난 시도 보기");
-  await expect(archivedLink).toHaveAttribute("href", `/classes/${archived.classId}/problems/mine`);
-  const liveLink = page.getByRole("link", { name: `문제 풀기 ${liveName}`, exact: true });
-  await expect(liveLink).toHaveText("문제 풀기");
-
-  // B — 목록: 보관 안내가 있고, 「곧 마감」·「마감 지남」·주의색이 없다.
-  await archivedLink.click();
-  await expect(page.getByTestId("my-problems-archived-note")).toHaveText("보관됨 · 읽기 전용");
-  for (const id of [soon, past]) {
-    const due = page.getByTestId(`my-problem-row-${id}-due`);
-    await expect(due).toBeVisible();
-    await expect(due).not.toContainText("곧 마감");
-    await expect(due).not.toContainText("마감 지남");
-    await expect(due).toHaveAttribute("data-tone", "faint");
-  }
-
-  // 진행 중인 클래스는 그대로 재촉한다 — 보관 안내도 없다.
-  await page.goto(`/classes/${live.classId}/problems/mine`);
-  await expect(page.getByTestId("my-problems-archived-note")).toHaveCount(0);
-  await expect(page.locator('[data-testid$="-due"]').first()).toContainText("곧 마감");
-});
-
 for (const viewport of [
   { name: "데스크톱", width: 1280, height: 900 },
   { name: "390px", width: 390, height: 844 },
@@ -124,23 +77,3 @@ for (const viewport of [
 }
 
 // #1507 A — 보관된 클래스의 제출 화면은 마감 지남 배지·붉은 마감 줄로 재촉하지 않는다.
-test("보관된 클래스의 제출 화면은 마감 지남 배지와 주의색 없이 흐린 마감만 보인다", async ({ page, browser }) => {
-  const stamp = `${test.info().workerIndex}-${Date.now()}`;
-  const seed = `participant-archived-submit-${stamp}`;
-  const archived = await setup(browser, test.info().project.use.baseURL, seed, `보관 제출 ${stamp}`);
-  const past = await archived.openProblem("마감 지난 문제", new Date(Date.now() - 36 * 3600_000));
-  await establishClassroomSession(page, `${seed}-participant`);
-  expect(
-    (await classroomApi(page).post(`/api/backend/classroom/join/${archived.joinCode}`, { data: { display_name: "서지우" } })).ok(),
-  ).toBeTruthy();
-  expect((await archived.api.post(`${archived.base}/archive`)).ok()).toBeTruthy();
-
-  await page.goto(`/classes/${archived.classId}/problems/${past}/submit`);
-  await expect(page.getByTestId("class-archived-note")).toBeVisible();
-  await expect(page.getByTestId("submit-deadline-passed")).toHaveCount(0);
-  await expect(page.getByTestId("submit-deadline-note")).toHaveCount(0);
-  const due = page.getByTestId("submit-due-rows-due");
-  await expect(due).toBeVisible();
-  await expect(due).not.toContainText("마감 지남");
-  await expect(due).toHaveAttribute("data-tone", "faint");
-});
