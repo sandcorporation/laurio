@@ -229,6 +229,12 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "accounts.middleware.JWTAuthenticationMiddleware",
+    # 공용 키트(스펙 #1553, `core/kit_bridge.py`) — JWT 가 인증한 참가자를 키트 `Principal` 로 보이게 한다. JWT 뒤,
+    # 키트 `TenantMiddleware` 앞이어야 한다(`TenantMiddleware` 가 이 주입을 먼저 본다). 세션 사용자(운영자)가 있으면
+    # 아무것도 걸지 않는다. 최종 순서는 `tests/test_kit_middleware_order.py` 가 지킨다.
+    "core.kit_bridge.ParticipantPrincipalMiddleware",
+    # 키트 테넌트 문맥(단일 모드 — 기본 테넌트 하나)과 세션 주체. `AuthenticationMiddleware` 뒤여야 한다.
+    "sandcorp_kit.core.middleware.TenantMiddleware",
     # 요청 하나 = PlatformPolicy 스코프 하나(#145, ADR-0023) — 그 안에서 `policies.scope.
     # current_policy()` 는 첫 호출에 한 번만 SELECT 한다.
     "policies.middleware.PolicyScopeMiddleware",
