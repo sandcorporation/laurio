@@ -13,8 +13,8 @@
 언제나 HTTP 다. 그 앞의 세계 짓기(가입·본인확인·개최·결제·제출·마감·선정·인수 확인)는 서비스 함수·ORM 으로 짓는다 — HTTP 로 지으면
 요청 서른 개 가까이(요청당 7~13ms)가 시험마다 돌았다. 공장이 뷰와 같은 행을 남기는지는 `tests/integration/test_world_factory.py`
 가 같은 흐름을 두 길로 지어 모든 테이블을 대조한다 — 뷰가 행을 더하거나 값을 바꾸면 거기서 빨갛고, 그때 공장을 따라 고친다.
-서비스 함수가 없고 로직이 뷰 안에만 있는 준비는 HTTP 로 남긴다(요구사항이 붙는 개최, 자가 응답이 붙는 제출 — 각 시험 파일의
-`_publish_contest`·`_submit` 이 요구사항·응답이 있으면 `*_over_http` 로 넘어간다). 공장의 마감은 마감 스캔(`contest-close`)만
+요구사항이 붙는 개최도 공장이 같은 행으로 짓는다(`published_contest(requirements=…)`, 대조는 `test_world_factory.py` 의 두 번째 시험 — 요구사항 번호를 읽도록 공개 상세 GET 한 번만 남는다). 서비스 함수가 없고
+로직이 뷰 안에만 있는 준비는 HTTP 로 남긴다(자가 응답이 붙는 제출 — `_submit` 이 응답이 있으면 `*_over_http` 로 넘어간다). 공장의 마감은 마감 스캔(`contest-close`)만
 돌린다 — 틱 전체가 남기는 부산물(채점 시도·경보 상태·색인 진행 표시)에 기대는 시험은 틱을 직접 쏜다.
 강의실도 같다(#1575) — 클래스 만들기·문제 만들기·체크리스트·열기·참여는 `tests/classroom_scenarios.py` 의 `create_class`·`create_open_problem`·`join_class` 가
 뷰가 부르는 서비스 함수(`class_authoring.create_class`·`problem_authoring.create_problem`/`add_checklist_item`·`execute_transition`)와 참여 ORM 으로 짓고

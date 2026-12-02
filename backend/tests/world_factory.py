@@ -34,9 +34,10 @@ from classroom.events import publish_instructors_changed
 from classroom.models import Class, ClassMember
 from classroom.problem_transitions import execute_transition
 from classroom.schemas import ChecklistItemIn, ClassIn, ProblemIn
-from contests.models import Contest, ContestSubmission
+from contests.models import Contest, ContestSubmission, Requirement
 from core.clock import Clock
 from core.models import ClockOverride
+from core.quality_review import default_points
 from core.scans import run_scan
 from handovers.models import Handover
 from handovers.services import release_escrow
@@ -108,8 +109,12 @@ def published_contest(
     sponsor_ci: str | None = None,
     deadline_at,
     prize: int = 1_000_000,
+    requirements: list[dict] | None = None,
 ) -> tuple[dict, dict]:
-    """본인확인한 개최자가 공모전을 열고 결제까지 마쳐 공개된 상태 — (sponsor, contest)."""
+    """본인확인한 개최자가 공모전을 열고 결제까지 마쳐 공개된 상태 — (sponsor, contest).
+
+    `requirements` 는 개최 요청의 요구사항 그대로(`text`·`grade`·`points`·`hidden`) — 뷰(`create_contest`)가 남기는 행과 같게 짓는다
+    (대조는 `tests/integration/test_world_factory.py`). 뷰의 검증(등급·유료 숨김 필수·금칙어)은 준비가 아니라 그 요청의 몫이다."""
 
     sponsor = verified_user(sponsor_uid, sponsor_ci or f"{sponsor_uid}-ci")
     sponsor_profile(sponsor, display_name=f"{sponsor_uid} 개최자")
@@ -129,6 +134,19 @@ def published_contest(
         require_screenshot=False,
     )
     contest.deliverable_types.set([deliverable_type])
+    Requirement.objects.bulk_create(
+        [
+            Requirement(
+                contest=contest,
+                text=sanitize_free_text(r["text"]),
+                grade=r["grade"],
+                points=r.get("points") or default_points(r["grade"]),
+                hidden=r.get("hidden", False),
+                order=index,
+            )
+            for index, r in enumerate(requirements or [])
+        ]
+    )
 
     payment = Payment.objects.create(
         contest=contest,
