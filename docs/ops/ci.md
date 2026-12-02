@@ -63,7 +63,7 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
   - **필수 검사 이름은 그대로 「결과」 하나다** — e2e 는 「결과」가 PR 에서 집계하고, 대기열에서는 plan 이 조각을 내지 않아 `skipped` 를 기대한다.
   - **pytest 는 PR 에서는 바뀐 앱과 그 앱에 기대는 앱의 시험만, 병합 대기열에서는 전부를 조각 나란히로 돈다**(#1088). `plan` 잡이 `scripts/ci/pytest_plan.py` 로 고른다:
     `backend/<앱>/…` → `app_deps.py affected` 가 고른 앱(바뀐 앱·그 앱을 쓰는·읽는 앱·그 앱들이 꽂힌 앱)의 `<앱>/tests/`, `backend/tests/**/test_*.py` 만 바뀌면 그 파일만,
-    그 밖의 backend(`config/`·`conftest.py`·시험 도우미·`pyproject.toml`·`uv.lock`)·`docker/`·`scripts/`·`.github/`·`vendor/`(공용 키트 휠, #1553)·루트는 전부. 앱 사이 시험(`tests/integration/`)은
+    그 밖의 backend(`config/`·`conftest.py`·시험 도우미·`pyproject.toml`·`uv.lock`)·`docker/`·`scripts/`·`.github/`·`vendor/`(공용 키트 휠, #1553 — 휠 하나와 `SHA256SUMS`·사용권·변경 기록만 둔다. 키트 전체 소스·sdist·npm 묶음은 사용권 ④(소스를 누구나 받을 수 있는 곳에 공개 금지) 때문에 공개 저장소에 두지 않는다. 판을 올릴 때는 `kit-vendor build` 뒤 `src/`·`npm/`·sdist 를 지우고 합계를 다시 쓴다)·루트는 전부. 앱 사이 시험(`tests/integration/`)은
     **닿는 앱**(import·주소 — `tests_layout.py` 가 그 파일의 자리를 정한 규칙, `touched()`)이 고른 앱과 겹칠 때만 돌고, 다 안 보이는 파일(전체 주소·`OVERRIDES`)은 늘 돈다.
     구조·전체 주소 시험(`tests/` 바로 아래, 경계 시험 포함)은 pytest 가 돌면 늘 돈다. 조각 수는 고른 파일의 기록 시간 합 ÷ 120초(1~6) — 전부면 6조각이다.
     고른 파일은 `CODEMIT_PYTEST_FILES` 로 조각 잡에 가고 `pytest_shards.py pick` 이 그 안에서 나눈다(없으면 전부). 규칙은 `scripts/test_pytest_plan.py` 가 고정한다.

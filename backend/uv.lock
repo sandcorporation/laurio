@@ -1288,7 +1288,7 @@ dependencies = [
     { name = "django" },
 ]
 wheels = [
-    { filename = "sandcorp_kit-0.1.0-py3-none-any.whl", hash = "sha256:ae9fa4df44ff3024b3501495397032882e29f4554b2bb7fc3f5f3800869a44e2" },
+    { filename = "sandcorp_kit-0.1.0-py3-none-any.whl", hash = "sha256:1ea96133b454b1d78383609b67eacc06d3903a0fbc47ed32595496cac07c2187" },
 ]
 
 [package.optional-dependencies]
