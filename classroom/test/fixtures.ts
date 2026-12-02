@@ -377,3 +377,22 @@ export function gridProblem(over: Partial<S["ClassroomProblemStatsOut"]> = {}): 
     ...over,
   };
 }
+
+export function problemTemplate(over: Partial<S["ProblemTemplateOut"]> = {}): S["ProblemTemplateOut"] {
+  return {
+    checklist_items: [{ grade: "required", hidden: false, label: "테스트가 통과한다", order: 0, points: 1, required: true }],
+    created_at: "2026-12-01T09:00:00Z",
+    description: "설명",
+    grading_guideline_text: "",
+    grading_strictness: "standard",
+    id: 1,
+    is_mine: false,
+    publisher_display_name: "공개자",
+    share_code: "tplcode1",
+    submission_formats: ["source"],
+    syntax_check_enabled: true,
+    taken_down: false,
+    title: "신고 대상",
+    ...over,
+  };
+}
