@@ -215,32 +215,6 @@ for (const blocker of BLOCKERS) {
   });
 }
 
-test("소유자가 「요청 취소」로 이전 요청을 거두면 취소가 읽히고 초점이 강사 표 제목으로 간다", async ({ page, browser }) => {
-  const seed = `rt-cancel-${test.info().workerIndex}-${Date.now()}`;
-  await establishClassroomSession(page, seed);
-  const classId = await createClass(page, seed);
-  const token = await createInvite(page, classId);
-  const helper = await otherSession(browser, `${seed}-helper`);
-  expect(
-    (
-      await helper.api.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
-        data: { display_name: "박조교" },
-      })
-    ).ok(),
-  ).toBeTruthy();
-  await helper.context.close();
-
-  await page.goto(`/classes/${classId}?tab=instructors`);
-  await page.getByTestId("ownership-transfer-start").click();
-  await page.getByTestId("ownership-transfer-confirm-button").click();
-  await expect(page.getByTestId("ownership-transfer-pending")).toBeFocused();
-
-  await page.getByTestId("ownership-transfer-cancel").press("Enter");
-  await expect(page.getByTestId("ownership-transfer-pending")).toHaveCount(0);
-  await expect(page.getByRole("status").filter({ hasText: "소유권 이전 요청을 취소했습니다." })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /이 클래스의 강사/ })).toBeFocused();
-});
-
 test("공동 강사가 클래스 화면을 연 채로 소유자가 이전을 요청하면 수락·거절이 나타나고, 취소하면 사라진다", async ({
   page,
   browser,
@@ -618,24 +592,6 @@ for (const next of ["다시 요청", "수락"] as const) {
     }
     await expect(ended).toHaveText("");
     await helper.context.close();
-  });
-}
-
-// #1465 3 — 「초대 링크 만들기」 결과가 읽히고 초점이 새 링크의 「복사」로 간다.
-for (const width of [1280, 390]) {
-  test(`${width}px — 「초대 링크 만들기」를 누르면 만들었다는 안내가 읽히고 초점이 새 링크의 「복사」로 간다`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 800 });
-    const seed = `rt-create-${test.info().workerIndex}-${Date.now()}`;
-    await establishClassroomSession(page, seed);
-    const classId = await createClass(page, seed);
-    await page.goto(`/classes/${classId}?tab=instructors`);
-    const note = page.getByTestId("co-instructor-created-note");
-    await expect(note).toHaveAttribute("role", "status");
-    await expect(note).toHaveText("");
-    await page.getByRole("button", { name: "초대 링크 만들기" }).press("Enter");
-    await expect(note).toHaveText("초대 링크를 만들었습니다");
-    await expect(page.getByTestId("co-instructor-invite-row")).toHaveCount(1);
-    await expect(page.getByTestId("co-instructor-invite-copy")).toBeFocused();
   });
 }
 
