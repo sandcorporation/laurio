@@ -16,7 +16,10 @@ from __future__ import annotations
 from django.conf import settings
 from django.db import models
 
+from sandcorp_kit.core.encfields import EncryptedField
+
 from core.crypto import decrypt, encrypt
+from core.kit_privacy import sealed_value
 
 from .phone import normalize_phone_number
 
@@ -158,6 +161,8 @@ class PhoneContact(models.Model):
         settings.AUTH_USER_MODEL, related_name="phone_contact", on_delete=models.CASCADE
     )
     phone_number_encrypted = models.CharField(max_length=500)
+    # 키트 암호화 새 칸(스펙 #1553 T12, 1단계) — 옛 칸과 같은 값을 더 쓴다. 읽기는 아직 옛 칸이다(`core.kit_privacy`).
+    phone_number_sealed = EncryptedField(blank=True, default="", db_default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     @property
@@ -170,7 +175,9 @@ class PhoneContact(models.Model):
         하이픈·공백·국가코드 표기를 흡수하고, 알리고의 콤마 구분 다중 수신자
         파라미터로 오인될 수 있는 값은 `InvalidPhoneNumberError`로 거부한다."""
 
-        self.phone_number_encrypted = encrypt(normalize_phone_number(value))
+        normalized = normalize_phone_number(value)
+        self.phone_number_encrypted = encrypt(normalized)
+        self.phone_number_sealed = sealed_value(normalized)
 
     def __str__(self) -> str:  # pragma: no cover
         return f"PhoneContact<{self.user_id}>"

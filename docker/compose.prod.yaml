@@ -117,6 +117,11 @@ x-backend-env: &backend-env
   # 5회/15분 잠금이 생긴다. 켜는 것은 운영 담당 몫이고 되돌리기는 이 줄을 지우고 재시작이다(이미 만든 세션은 그대로 산다).
   CODEMIT_KIT_OPERATOR_LOGIN: ${CODEMIT_KIT_OPERATOR_LOGIN:-legacy}
 
+  # 개인정보 암호화 새 칸의 키 묶음(스펙 #1553 T12, 1단계) — 선택값. **둘 다** 있어야 새 칸을 채운다(`kit_core.E173`·`core.kit_privacy`).
+  # 비어 있어도 운영은 뜬다(새 칸을 비워 두고 옛 칸이 정본이다). 값 모양·보관·회전은 docs/ops/kit.md 「개인정보 암호화」 — 이 파일에 값을 쓰지 않는다.
+  KIT_ENCRYPTION_KEYS: ${KIT_ENCRYPTION_KEYS:-}
+  KIT_BLIND_INDEX_KEY: ${KIT_BLIND_INDEX_KEY:-}
+
   POSTGRES_DB: ${POSTGRES_DB:?prod POSTGRES_DB 를 .env.prod 에 설정하라}
   POSTGRES_USER: ${POSTGRES_USER:?prod POSTGRES_USER 를 .env.prod 에 설정하라}
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?prod POSTGRES_PASSWORD 를 .env.prod 에 설정하라}

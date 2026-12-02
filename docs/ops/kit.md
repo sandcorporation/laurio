@@ -110,6 +110,47 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
 스위치가 `legacy` 면 `kit_*` 행 유무와 무관하게 응답이 같다는 것을 지킨다. 리허설을 다시 하려면 판을 만든 뒤 스크립트를 부른다. 끝나면 `docker compose -f docker/compose.dev.yaml down` 으로 dev 스택을 내린다.
 
 
+## 개인정보 암호화 — 키트 `EncryptedField` 새 칸(스펙 #1553 T12, 1단계)
+
+옛 칸(Fernet `*_encrypted`)이 **정본**이고, 같은 값을 키트 `EncryptedField`(AES-256-GCM, 값 모양 `enc1:<kid>:…`, AAD = `앱.모델.열`) 새 칸에 **더 쓴다**. 읽기는 아직 옛 칸이다 — 스위치 기본값이 지금 동작이다.
+읽기 전환과 옛 칸 삭제는 이후 배포의 몫이다(스펙 #1553 아래 #1569, 아래 「다음 단계」).
+
+| 모델 | 옛 칸(정본) | 새 칸 | 마이그레이션 |
+| --- | --- | --- | --- |
+| `accounts.PhoneContact` | `phone_number_encrypted` | `phone_number_sealed` | `accounts 0006`(칸) · `0007`(백필) |
+| `verification.Verification` | `real_name_encrypted` · `birth_date_encrypted` · `ci_encrypted` · `di_encrypted` | `real_name_sealed` · `birth_date_sealed` · `ci_sealed` · `di_sealed` | `verification 0002`(칸) · `0003`(백필) |
+
+- **쓰는 곳은 한 곳씩이다.** 모델의 setter(`phone_number`·`real_name`·`birth_date`·`set_ci`·`di`)가 옛 칸과 새 칸을 같이 쓴다(`core.kit_privacy.sealed_value`). 값은 정규화·검증을 거친 뒤 같은 문자열이 두 칸에 들어간다(생년월일은 ISO 문자열).
+- **새 칸은 「옛 칸과 같은 값」이거나 「빈 문자열」이다.** 키 묶음이 없는 운영에서는 빈 문자열을 쓴다(빈 값은 봉인하지 않아 키가 필요 없다).
+- **파기는 두 칸을 같이 비운다.** `Verification.erase_identity_columns()`(`purge_identity` 가 부른다 — 탈퇴·휴면)·`erase_ci_di()`(미성년 판정) 가 새 칸까지 비운다. `PhoneContact` 는 행 삭제라 새 칸도 같이 간다. 신원을 지웠는데 암호문이 새 칸에 남으면 개인정보 보호법 21조 위반이라 시험이 못 박는다(`verification/tests/test_kit_sealed_columns.py`).
+- **`ci_hash`(HMAC) 키와 Fernet 키(`VERIFICATION_ENCRYPTION_KEY`)는 바꾸지 않았다.** 새 칸은 별개의 키 묶음을 쓴다. 두 키를 한 번에 바꾸지 않는다 — 읽기 전환은 새 칸을 믿을 수 있다고 확인한 뒤의 일이다.
+- 동일인 조회(`find_by_ci`)는 그대로 `ci_hash` 다. 키트 블라인드 인덱스(`BlindIndexField`)는 이번에 더하지 않았다.
+
+### 운영에 새로 필요한 것
+
+환경변수 둘 — `KIT_ENCRYPTION_KEYS`(`kid:키[,kid:키…]`, 첫 키가 쓰기 키)·`KIT_BLIND_INDEX_KEY`(`id:키`). 키는 base64url 로 쓴 32바이트다. `docker/compose.prod.yaml` 의 backend env 가 통과시키고 `docker/prod.env.example` 에 모양이 있다. **값은 저장소에 두지 않는다.**
+키트가 봉인할 때 두 키를 다 요구한다(블라인드 인덱스를 안 써도 `crypto.keys()` 가 둘 다 본다).
+
+- **키 없이도 운영은 뜬다(권장은 병합 전에 넣는 것).** 둘 중 하나라도 비면 `KIT_PRIVACY_SEALING` 이 꺼지고, 새 칸은 비어 있고, 키트 시스템 검사 `kit_core.E173`(키 없음)만 `SILENCED_SYSTEM_CHECKS` 로 가린다. 키를 넣고 재시작하면 새 쓰기부터 채워진다.
+  키가 **있는데 틀렸으면** 가리지 않아 부팅 점검이 실패한다(틀린 키로 조용히 뜨지 않는다).
+- 순서: ① 키를 만들어 안전한 곳에 보관하고 `.env.prod` 에 넣는다 → ② 배포(마이그레이션 `accounts 0006·0007`·`verification 0002·0003` — 칸은 DB 기본값 `''` 로 더해 표를 다시 쓰지 않고, 백필은 500개씩 일괄이다) → ③ 키를 마이그레이션 **뒤에** 넣었다면 `docker compose -f docker/compose.prod.yaml exec backend python manage.py backfill_kit_sealed`(멱등 — 옛 칸이 차 있고 새 칸이 빈 행만. 출력은 모델별 훑은·채운·풀 수 없어 건너뛴 행 수).
+- **키를 잃거나 틀리게 바꾸면 새 칸이 든 행을 읽을 때 `DecryptionFailed` 가 난다** — 필드가 행을 읽는 순간 새 칸을 풀기 때문이다(옛 칸을 읽기 전에도). 그래서 키 묶음에서 쓰던 키를 빼지 않는다(회전은 새 키를 앞에 두고 옛 키를 남긴다). 키가 사라지면 새 칸만 비우고(`UPDATE … SET *_sealed = ''`) 키를 새로 넣은 뒤 백필하는 것이 복구다 — 옛 칸이 정본이라 잃는 것이 없다.
+- 이 키들은 `check --deploy` 의 CI 값(`scripts/ci/deploy-check.env`, 가짜)으로 모양을 점검한다.
+
+### 되돌리기
+
+옛 칸이 정본이라 읽기 경로는 바뀐 것이 없다 — 되돌림은 (a) 키를 지우고 재시작(새 쓰기부터 새 칸이 비고 읽기는 그대로), (b) 코드 revert(칸은 DB 에 남아 옛 코드가 모른 채 지나간다 — 칸에는 DB 기본값이 있어 옛 INSERT 가 깨지지 않는다), (c) 마이그레이션 되돌림(`verification 0002`·`accounts 0006` 이 새 칸을 열째로 지운다 — `0003`·`0007` 의 되돌림은 noop)이다.
+`test_the_sealed_column_migrations_roll_back_and_forward_without_touching_the_old_columns` 가 (c) 를, `test_reads_come_from_the_old_columns_so_blank_sealed_columns_change_nothing` 이 새 칸을 비워도 읽기가 같다는 것을 지킨다.
+
+### `purge_identity` 를 키트 파기 훅에 거는가 — 1단계에서는 걸지 않는다
+
+키트 `kit_privacy` 의 보관 정책·파기(`RetentionPolicy`·`PurgedSubject`·원장)는 `kit_privacy`·`kit_jobs` 설치와 정보주체 모델(테넌트 소속)을 전제한다. 이 앱의 파기는 **두 길이 하나의 함수**(`verification.purge.purge_identity` — 탈퇴·휴면)로 모이고, 거기서 `RetainedIdentity`(거래가 있었던 사람의 실명·생년월일 5년 분리 보관)로 옮기는 판단이 같은 트랜잭션에 있다.
+키트 훅에 걸면 법정 보관 분리를 키트의 `LegalHold`/`HeldRecord` 로 다시 짜야 하고 그동안 두 파기 길이 공존한다. 1단계는 새 칸이 사본일 뿐이라 `purge_identity` 가 두 칸을 같이 비우는 것으로 충분하다. 훅 연결은 읽기 전환·옛 칸 삭제가 끝난 뒤(정본이 새 칸 하나일 때) 다시 판단한다.
+
+### 다음 단계(별도 배포)
+
+2단계 읽기 전환(스위치 `legacy`→`kit`, 새 칸을 읽고 옛 칸과 견주어 세기) → 3단계 옛 칸 삭제(expand-contract, 별도 배포) · 지급 `Seller.phone_number_encrypted`·`RetainedIdentity` 두 칸은 이 단계의 범위 밖이다.
+
 ## 결제 어댑터·웹훅 대조 — 키트 `payments`(0.4.0) ↔ 앱 `TossPGAdapter`
 
 스펙 #1553 T13(#1567). **대조만 했다 — 어댑터를 바꾸지 않았다.** 장부(`ledger`)·지급대행(`payouts`)은 대상이 아니다(스펙 E12). 키트 쪽 근거는 `spec/modules/payments.md`(`django-v0.4.0`), 앱 쪽은 `payments/api.py`·`payments/webhook_security.py`·`payments/adapters_toss.py`·`ledger/pg.py`.

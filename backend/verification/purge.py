@@ -73,10 +73,6 @@ def purge_identity(
 
     verification.status = status
     verification.reason = reason
-    verification.real_name_encrypted = ""
-    verification.birth_date_encrypted = ""
-    verification.ci_encrypted = ""
-    verification.ci_hash = ""
-    verification.di_encrypted = ""
+    verification.erase_identity_columns()
     verification.verified_at = None
     verification.save()

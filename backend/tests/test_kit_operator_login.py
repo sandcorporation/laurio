@@ -264,7 +264,12 @@ def test_production_target_does_not_silence_kit_auth_w001():
         "import django; django.setup(); from django.conf import settings; "
         "print(settings.SILENCED_SYSTEM_CHECKS, settings.SESSION_COOKIE_SECURE, settings.KIT_OPERATOR_LOGIN)"
     )
-    result = boot_process.run(["-c", code], {**os.environ, **_production_env()})
+    # 개인정보 암호화 키가 없는 운영은 E173 하나만 가린다(`test_kit_privacy_settings`) — 키가 있으면 아무것도 가리지 않는다.
+    keys = {
+        "KIT_ENCRYPTION_KEYS": "ci1:Y2ktb25seS1raXQtZW5jLWtleS0wMDAxeHh4eHh4eHg",
+        "KIT_BLIND_INDEX_KEY": "ci1:Y2ktb25seS1raXQtaWR4LWtleS0wMDAxeHh4eHh4eHg",
+    }
+    result = boot_process.run(["-c", code], {**os.environ, **_production_env(), **keys})
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[] True legacy"

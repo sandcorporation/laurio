@@ -12,7 +12,10 @@ from datetime import date, timedelta
 from django.conf import settings
 from django.db import models
 
+from sandcorp_kit.core.encfields import EncryptedField
+
 from core.crypto import ci_hash, decrypt, encrypt
+from core.kit_privacy import sealed_value
 
 # 전자상거래법 시행령의 "대금결제 및 재화등의 공급에 관한 기록" 보존 기간(5년)을
 # 따른다 — RetainedIdentity가 실명을 남기는 이유가 결제·지급이 실제로 있었던
@@ -53,12 +56,35 @@ class Verification(models.Model):
     ci_hash = models.CharField(max_length=64, blank=True, db_index=True)
     di_encrypted = models.CharField(max_length=500, blank=True)
 
+    # 키트 암호화 새 칸(스펙 #1553 T12, 1단계) — 위 네 칸과 같은 값을 더 쓴다. 읽기는 아직 옛 칸이다(`core.kit_privacy`).
+    # 옛 칸을 비우는 모든 곳은 이 칸도 같이 비운다(`erase_identity_columns`·`erase_ci_di`).
+    real_name_sealed = EncryptedField(blank=True, default="", db_default="")
+    birth_date_sealed = EncryptedField(blank=True, default="", db_default="")
+    ci_sealed = EncryptedField(blank=True, default="", db_default="")
+    di_sealed = EncryptedField(blank=True, default="", db_default="")
+
     verified_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self) -> str:  # pragma: no cover
         return f"Verification<{self.user_id}:{self.status}>"
+
+    def erase_ci_di(self) -> None:
+        """CI·DI(와 조회용 해시)를 옛 칸·새 칸 모두 비운다. 저장은 호출자가 한다."""
+        self.ci_encrypted = ""
+        self.ci_sealed = ""
+        self.ci_hash = ""
+        self.di_encrypted = ""
+        self.di_sealed = ""
+
+    def erase_identity_columns(self) -> None:
+        """실명·생년월일·CI·DI 를 옛 칸·새 칸 모두 비운다(파기). 저장은 호출자가 한다."""
+        self.real_name_encrypted = ""
+        self.real_name_sealed = ""
+        self.birth_date_encrypted = ""
+        self.birth_date_sealed = ""
+        self.erase_ci_di()
 
     # --- 암호화된 필드 접근자 -------------------------------------------------
     @property
@@ -68,6 +94,7 @@ class Verification(models.Model):
     @real_name.setter
     def real_name(self, value: str) -> None:
         self.real_name_encrypted = encrypt(value)
+        self.real_name_sealed = sealed_value(value)
 
     @property
     def birth_date(self) -> date:
@@ -76,6 +103,7 @@ class Verification(models.Model):
     @birth_date.setter
     def birth_date(self, value: date) -> None:
         self.birth_date_encrypted = encrypt(value.isoformat())
+        self.birth_date_sealed = sealed_value(value.isoformat())
 
     @property
     def ci(self) -> str:
@@ -98,6 +126,7 @@ class Verification(models.Model):
                 "정상 해시를 만들어 서로 다른 사용자를 동일인으로 오판시킨다."
             )
         self.ci_encrypted = encrypt(value)
+        self.ci_sealed = sealed_value(value)
         self.ci_hash = ci_hash(value)
 
     @property
@@ -107,6 +136,7 @@ class Verification(models.Model):
     @di.setter
     def di(self, value: str) -> None:
         self.di_encrypted = encrypt(value)
+        self.di_sealed = sealed_value(value)
 
     @property
     def is_verified(self) -> bool:

@@ -50,6 +50,10 @@ fail-closed 라 구멍은 아니지만 원인을 찾기 어렵다.
 세션이 산다. 잠긴 운영자는 15분을 기다리거나 서버에서 `manage.py unlock_operator_logins [--username U]` 로 푼다. TOTP·키트 로그인 엔드포인트·
 `/kit/auth/…` 는 쓰지 않는다. `kit_auth.W001`(보안 쿠키 꺼짐)은 키트 0.4.0 부터 `check --deploy` 에서만 나서 가릴 것이 없다.
 
+**실명·생년월일·CI·DI 와 전화번호는 키트 암호화 칸에도 같이 저장된다**(#1566, 스펙 #1553 1단계) — `Verification.*_sealed`·`PhoneContact.phone_number_sealed`
+(키트 `EncryptedField`). 읽기는 아직 옛 칸(Fernet)이고 새 칸은 사본이다. 키 묶음(`KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`)이 없는 운영에서는 새 칸이
+비어 있다. 파기(탈퇴·휴면·미성년 판정)는 두 칸을 함께 비운다. 운영 절차·되돌리기는 [키트](../ops/kit.md) 「개인정보 암호화」.
+
 **내부 표면과 운영자 표면은 다른 것이다.** 내부는 사람이 판단하지 않는 자동 스캔 전용이고,
 사람이 판단하는 행위는 전부 운영자 표면에서 신원과 함께 이루어진다(ADR-0019).
 

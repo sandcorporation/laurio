@@ -1382,6 +1382,15 @@ SECURE_HSTS_PRELOAD = IS_PRODUCTION_DEPLOYMENT
 SESSION_COOKIE_SECURE = IS_PRODUCTION_DEPLOYMENT
 CSRF_COOKIE_SECURE = IS_PRODUCTION_DEPLOYMENT
 # 키트 `kit_auth.W001`(세션 쿠키 Secure 꺼짐)은 0.4.0 부터 `check --deploy` 에서만 난다 — 개발·CI 의 일반 `check` 는 억제할 것이 없다.
+# 개인정보 암호화 새 칸(스펙 #1553 T12, 1단계, `core.kit_privacy`) — 키트 `EncryptedField` 는 키 묶음(`KIT_ENCRYPTION_KEYS`·
+# `KIT_BLIND_INDEX_KEY`)이 없으면 봉인할 때 `KitConfigError` 이고, 키트 시스템 검사 `kit_core.E173` 이 부팅(`check`·`migrate`)을 막는다.
+# 운영에서 이 두 키를 **병합 전에 미리 넣는 것이 정석**이지만, 키가 아직 없어도 운영이 죽지 않게 한다: 키가 없는 운영은 새 칸을
+# 비워 두고(옛 칸이 정본이라 동작 불변) E173 만 가린다. 키를 넣고 재시작하면 새 쓰기부터 채워지고 기존 행은 백필
+# (`manage.py backfill_kit_sealed`)이 채운다. 개발·CI·시험은 키트의 개발 키(`ALLOW_FAKE`)로 늘 켠다 — `SECRET_KEY` 에서 만든 키라
+# 운영 값과 무관하고, `ALLOW_FAKE` 는 이 앱이 쓰지 않는 fake 슬롯만 풀어 준다(`DEBUG` 는 보지 않는다).
+KIT_PRIVACY_SEALING = bool(_env("KIT_ENCRYPTION_KEYS", "") and _env("KIT_BLIND_INDEX_KEY", "")) or not IS_PRODUCTION_DEPLOYMENT
+SANDCORP_KIT["ALLOW_FAKE"] = not IS_PRODUCTION_DEPLOYMENT
+SILENCED_SYSTEM_CHECKS = [] if KIT_PRIVACY_SEALING else ["kit_core.E173"]
 if IS_PRODUCTION_DEPLOYMENT:
     # AWS/OCI 배포는 로드밸런서가 TLS를 종단하고 백엔드까지는 평문 HTTP로 붙는다 —
     # 그 앞단이 원본 스킴을 이 헤더로 넘겨준다는 전제다. 이 헤더를 신뢰하는 로드밸런서를

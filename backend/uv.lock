@@ -436,7 +436,7 @@ dependencies = [
     { name = "pypdf" },
     { name = "python-dotenv" },
     { name = "requests" },
-    { name = "sandcorp-kit", extra = ["auth", "mcp"] },
+    { name = "sandcorp-kit", extra = ["auth", "mcp", "privacy"] },
     { name = "segno" },
     { name = "sentry-sdk" },
     { name = "tree-sitter" },
@@ -471,7 +471,7 @@ requires-dist = [
     { name = "pypdf", specifier = ">=5" },
     { name = "python-dotenv", specifier = ">=1.2.3" },
     { name = "requests", specifier = ">=2.32" },
-    { name = "sandcorp-kit", extras = ["auth", "mcp"], path = "../vendor/python/sandcorp_kit-0.4.0-py3-none-any.whl" },
+    { name = "sandcorp-kit", extras = ["auth", "mcp", "privacy"], path = "../vendor/python/sandcorp_kit-0.4.0-py3-none-any.whl" },
     { name = "segno", specifier = ">=1.6" },
     { name = "sentry-sdk", specifier = ">=2.30" },
     { name = "tree-sitter", specifier = ">=0.26.0" },
@@ -1299,6 +1299,9 @@ auth = [
 mcp = [
     { name = "pydantic" },
     { name = "pyjwt", extra = ["crypto"] },
+]
+privacy = [
+    { name = "cryptography" },
 ]
 
 [package.metadata]
