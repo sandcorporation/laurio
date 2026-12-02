@@ -330,3 +330,21 @@ export function myProblems(over: Partial<S["ClassroomMyProblemsOut"]> = {}): S["
     ...over,
   };
 }
+
+export function attemptRow(over: Partial<S["ClassroomAttemptRowOut"]> = {}): S["ClassroomAttemptRowOut"] {
+  return {
+    attempt_number: 1,
+    correctable: true,
+    id: 301,
+    late: null,
+    member_display_name: "서지우",
+    member_id: 31,
+    pending_reason: null,
+    problem_id: 21,
+    problem_model: "gpt-4.1-mini",
+    problem_title: "1주차",
+    status: "scoring_failed",
+    submitted_at: "2026-12-03T00:00:00Z",
+    ...over,
+  };
+}

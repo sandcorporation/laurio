@@ -93,109 +93,8 @@ test.beforeAll(async ({ browser }) => {
   await owner.close();
 });
 
-test("「최근 제출」의 「전체」가 「제출」 화면을 열고, 「채점 실패」 줄에 「다시 채점」이 있다", async ({ browser }) => {
-  const page = await (await browser.newContext({ storageState: ownerState })).newPage();
-  await page.goto(`/classes/${classId}`);
-  await page.getByTestId("recent-attempts-all").click();
-  await expect(page.getByTestId("class-attempts-heading")).toHaveText("제출");
-  const row = page.getByTestId(`class-attempt-${submissionId}`);
-  await expect(row).toContainText("서지우");
-  await expect(row).toContainText("채점 실패");
-  await expect(page.getByTestId(`regrade-${submissionId}`)).toBeVisible();
-});
-
-// 키보드만으로(#1463 의 같은 결함) — 열리면 「취소」, Tab 은 창 안, Escape 로 닫히고 「다시 채점」 단추로 돌아온다.
-test("「다시 채점」 확인 창은 초점이 안으로 들어가 갇히고 Escape 로 닫히며 단추로 돌아온다", async ({ browser }) => {
-  const page = await (await browser.newContext({ storageState: ownerState })).newPage();
-  await page.goto(`/classes/${classId}/submissions`);
-  const opener = page.getByTestId(`regrade-${submissionId}`);
-  // 줄마다 같은 글자의 단추 — 누구 것인지가 이름에 있다(#1478 3).
-  await expect(opener).toHaveAccessibleName(/^다시 채점 서지우 1주차$/);
-  await opener.focus();
-  await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog", { name: "다시 채점" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "취소" })).toBeFocused();
-  // 낭독기는 이름과 함께 누구의 어느 문제인지·예상 금액을 듣는다(#1477).
-  await expect(dialog).toHaveAccessibleDescription(/서지우 · 1주차\s*예상 금액 .*원/);
-  for (const key of ["Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
-    await page.keyboard.press(key);
-    await expect(dialog.locator(":focus")).toHaveCount(1);
-  }
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-  await expect(opener).toBeFocused();
-});
-
-// 예상 금액이 정해진 뒤에야 창이 열린다 — 초점이 들어갈 때 낭독기가 읽는 설명에 금액이 들어 있다(#1484 ⑥).
-test("「다시 채점」 확인 창은 예상 금액을 받은 뒤에 열린다", async ({ browser }) => {
-  const page = await (await browser.newContext({ storageState: ownerState })).newPage();
-  let release: () => void = () => {};
-  const gate = new Promise<void>((resolve) => (release = resolve));
-  await page.route("**/scoring-calculator**", async (route) => {
-    await gate;
-    await route.continue();
-  });
-  await page.goto(`/classes/${classId}/submissions`);
-  await page.getByTestId(`regrade-${secondSubmissionId}`).click();
-  await expect(page.getByRole("dialog", { name: "다시 채점" })).toHaveCount(0);
-  release();
-  const dialog = page.getByRole("dialog", { name: "다시 채점" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toHaveAccessibleDescription(/예상 금액 .*원/);
-  await expect(dialog.getByRole("button", { name: "취소" })).toBeFocused();
-});
-
-// 금액을 기다리는 동안 그만둘 수 있다(#1496 ⑦) — 낭독되는 상태가 있고, Escape·「취소」(터치)로 그만두면 응답이 와도 창은 열리지 않으며 초점은 단추에 있다.
-for (const how of ["Escape", "취소 단추"] as const) {
-  test(`금액 조회 중 ${how}로 그만두면 응답이 와도 확인 창이 열리지 않고 초점은 단추에 있다`, async ({ browser }) => {
-    const page = await (await browser.newContext({ storageState: ownerState })).newPage();
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    await page.route("**/scoring-calculator**", async (route) => {
-      await gate;
-      await route.continue();
-    });
-    await page.goto(`/classes/${classId}/submissions`);
-    const opener = page.getByTestId(`regrade-${secondSubmissionId}`);
-    await opener.focus();
-    await page.keyboard.press("Enter");
-    const loading = page.getByRole("status").filter({ hasText: "예상 금액을 불러오는 중" });
-    await expect(loading).toBeVisible();
-    if (how === "Escape") await page.keyboard.press("Escape");
-    else await loading.getByRole("button", { name: "취소" }).click();
-    await expect(loading).toHaveCount(0);
-    // 단추가 사라진 직후에도 초점은 body 가 아니라 연 단추다(#1503 ④).
-    await expect(opener).toBeFocused();
-    const answered = page.waitForResponse("**/scoring-calculator**");
-    release();
-    await answered;
-    await expect(page.getByRole("dialog", { name: "다시 채점" })).toHaveCount(0);
-    await expect(opener).toBeFocused();
-  });
-}
-
-// 초점 없이 열어도(낭독기 활성화·초점을 못 받는 터치) 그만두면 초점은 연 단추로 돌아온다 — BODY 로 돌아가지 않는다(#1509 ②).
-for (const how of ["Escape", "취소 단추"] as const) {
-  test(`초점 없이 연 금액 조회를 ${how}로 그만두면 초점이 연 단추에 있다`, async ({ browser }) => {
-    const page = await (await browser.newContext({ storageState: ownerState })).newPage();
-    await page.route("**/scoring-calculator**", async (route) => {
-      await new Promise(() => {});
-      await route.continue();
-    });
-    await page.goto(`/classes/${classId}/submissions`);
-    const opener = page.getByTestId(`regrade-${secondSubmissionId}`);
-    await opener.evaluate((el) => (el as HTMLElement).blur());
-    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
-    await opener.dispatchEvent("click");
-    const loading = page.getByRole("status").filter({ hasText: "예상 금액을 불러오는 중" });
-    await expect(loading).toBeVisible();
-    if (how === "Escape") await page.keyboard.press("Escape");
-    else await loading.getByRole("button", { name: "취소" }).click();
-    await expect(loading).toHaveCount(0);
-    await expect(opener).toBeFocused();
-  });
-}
+// 제출 화면·확인 창의 문구·초점·금액·판정 펼침은 컴포넌트 시험(`classroom/test/submissions/regrade.test.tsx`)이 본다.
+// 여기에는 다른 탭의 다시 채점이 신호로 화면을 바꾸는 것(실시간)과 걸고 나서 새로고침해도 정정된 판정인 것(흐름)만 남긴다.
 
 // 조회 중 원래 단추가 다른 탭의 다시 채점으로 사라진 뒤 그만두면 — 클릭이든 Escape 든 초점은 제목으로 간다(#1503 ④).
 for (const how of ["Escape", "취소 단추"] as const) {
@@ -226,23 +125,6 @@ for (const how of ["Escape", "취소 단추"] as const) {
     await expect(page.getByTestId("class-attempts-heading")).toBeFocused();
   });
 }
-
-// 서버가 거절하면(4xx) 창은 열린 채 실패가 상태 영역으로 읽히고, 시작했다는 알림은 없다.
-test("「다시 채점」을 서버가 거절하면 창 안 상태 영역이 실패를 읽고 시작 알림은 없다", async ({ browser }) => {
-  const page = await (await browser.newContext({ storageState: ownerState })).newPage();
-  await page.route("**/score-corrections", async (route) => {
-    await route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ detail: "no" }) });
-  });
-  await page.goto(`/classes/${classId}/submissions`);
-  await page.getByTestId(`regrade-${secondSubmissionId}`).click();
-  const dialog = page.getByRole("dialog", { name: "다시 채점" });
-  const status = dialog.getByRole("status");
-  await expect(status).toHaveText("");
-  await dialog.getByRole("button", { name: "다시 채점" }).click();
-  await expect(status).toHaveText("다시 채점을 걸지 못했습니다.");
-  await expect(dialog).toBeVisible();
-  await expect(page.getByTestId("regrade-started")).toHaveText("");
-});
 
 // 창을 연 동안 다른 탭이 같은 시도를 다시 채점하면 원래 단추가 사라진다 — 취소해도 초점은 body 로 빠지지 않고 제목에 간다(#1484 ①).
 test("「다시 채점」 창을 연 동안 다른 탭이 같은 시도를 다시 채점해 단추가 사라져도, 취소하면 초점이 제목으로 간다", async ({ browser }) => {
@@ -275,42 +157,13 @@ test("「다시 채점」은 확인 창을 거쳐 걸리고, 새로고침 뒤 �
   await expect(row).toContainText("채점 실패");
 
   await page.getByTestId(`regrade-${submissionId}`).click();
-  const dialog = page.getByTestId("regrade-dialog");
-  await expect(dialog).toContainText("서지우 · 1주차");
-  await expect(page.getByTestId("regrade-amount")).toContainText("원");
   await page.getByTestId("regrade-confirm").click();
-  await expect(dialog).toBeHidden();
-  const heading = page.getByTestId("class-attempts-heading");
-  await expect(heading).toBeFocused();
-  // 시작했다는 결과를 낭독기가 듣는다 — 상태 영역이 누구의 어느 문제인지 말한다.
-  await expect(page.getByRole("status").filter({ hasText: "다시 채점을 시작했습니다" })).toHaveText(
-    "서지우 · 1주차 다시 채점을 시작했습니다.",
-  );
 
   // 정정이 끝나면 grader 가 attempt-scored 를 내고 화면이 다시 읽는다 — 그다음 새로고침해도 그대로다.
   await expect(page.getByTestId(`regrade-${submissionId}`)).toHaveCount(0);
   await expect(row).not.toContainText("채점 실패");
-  // 단추가 사라진 뒤에도 초점은 제목에 있다 — body 로 빠지지 않는다(#1471 ④).
-  await expect(heading).toBeFocused();
   await page.reload();
   await expect(row).toContainText("통과");
   await expect(row).not.toContainText("채점 실패");
   await expect(page.getByTestId(`regrade-${submissionId}`)).toHaveCount(0);
-});
-
-test("줄을 누르면 정정된 현재 판정이 펼쳐지고, 다시 누르면 접히며, 쪽 넘김·다시 채점 단추는 그대로다 (#1334)", async ({ browser }) => {
-  const page = await (await browser.newContext({ storageState: ownerState })).newPage();
-  await page.goto(`/classes/${classId}/submissions`);
-  const toggle = page.getByTestId(`class-attempt-${submissionId}-toggle`);
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByTestId(`class-attempt-${submissionId}-verdicts`)).toHaveCount(0);
-
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByTestId(`class-attempt-${submissionId}-verdicts`)).toBeVisible();
-  await expect(page.getByTestId(`class-attempt-${submissionId}-corrected`)).toBeVisible();
-  await expect(page.getByTestId(`class-attempt-${submissionId}-verdicts`)).toContainText("충족");
-
-  await toggle.click();
-  await expect(page.getByTestId(`class-attempt-${submissionId}-verdicts`)).toHaveCount(0);
 });
