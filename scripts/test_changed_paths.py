@@ -56,7 +56,7 @@ class ChangedPathsTest(unittest.TestCase):
         self.check(("backend/a.py", "frontend/a.ts"), "1", "1", "1")
 
     def test_common_paths_run_everything(self) -> None:
-        for p in (".github/workflows/pr-check.yml", "scripts/ci/changed.sh", "pnpm-lock.yaml", "Makefile", "vendor/python/sandcorp_kit-0.1.0-py3-none-any.whl", "vendor/SHA256SUMS"):
+        for p in (".github/workflows/pr-check.yml", "scripts/ci/changed.sh", "pnpm-lock.yaml", "Makefile", "vendor/python/sandcorp_kit-0.4.0-py3-none-any.whl", "vendor/SHA256SUMS"):
             self.check((p,), "1", "1", "1")
 
     def test_unknown_base_or_no_diff_runs_everything(self) -> None:

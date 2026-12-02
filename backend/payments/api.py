@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 from uuid import UUID
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.http import HttpRequest
 from ninja import Router
@@ -26,11 +27,12 @@ from ninja.errors import HttpError
 from accounts.middleware import jwt_auth
 from accounts.sponsor_display import require_sponsor_display_name
 from contests.models import Contest
+from core.adapters import is_fake_adapter_binding
 from core.contest_switch import require_paid_contest_product_enabled
 from verification.models import Verification
 
 from ledger.charges import Outcome, apply_vendor_outcome, settle_charge
-from ledger.pg import PGError, checkout_flow_for_current_mode, get_adapter
+from ledger.pg import PGError, PGTimeoutError, checkout_flow_for_current_mode, get_adapter
 from .models import Payment, WebhookDelivery
 from .schemas import (
     ConfirmPaymentIn,
@@ -211,9 +213,50 @@ def confirm_payment(request: HttpRequest, order_id: UUID, payload: ConfirmPaymen
     return 200, _serialize(payment)
 
 
+# 웹훅 본문이 말한 상태 → 실제 PG 조회가 돌려줘야 하는 값. (`paid`·`failed` 는 결제, 나머지는 환불을 본다.)
+_WEBHOOK_STATUS_TO_QUERY = {
+    "paid": ("payment", "paid"),
+    "failed": ("payment", "failed"),
+    "refunded": ("refund", "refunded"),
+    "refund_failed": ("refund", "failed"),
+}
+
+
+def _confirm_webhook_with_pg(order_id: UUID, status: str) -> None:
+    """웹훅 본문을 믿지 않고 실제 PG 에 다시 묻는다 — 실물 PG 어댑터일 때만(키트 `payments` 의 「본문은 신호」와 같다).
+
+    서명이 맞아도 본문의 `status` 만으로 원장 분개를 남기지 않는다. 실제 토스 상태 웹훅에는 서명 머리가 없어 이
+    엔드포인트에 닿는 서명은 `PAYMENT_WEBHOOK_SECRET` 을 가진 쪽만 만들 수 있다 — 그 비밀이 새도 돈이 오가지 않은
+    `paid` 를 만들 수 없게 하는 마지막 방어선이다. Fake PG 는 웹훅이 먼저 도착하는 장애 흐름을 시험하려고 같은
+    조회를 건너뛴다(조회 대상 상태가 웹훅으로 주입되기 때문이다).
+
+    PG 가 다르게 말하면 409 로 거절하고 아무것도 바꾸지 않는다. 조회 자체가 실패하면(시간 초과 502/503) 보낸 쪽이
+    다시 보내도록 오류를 돌려준다.
+    """
+
+    if is_fake_adapter_binding(settings.PAYMENT_ADAPTER_MODE):
+        return
+    kind, expected = _WEBHOOK_STATUS_TO_QUERY[status]
+    adapter = get_adapter()
+    try:
+        if kind == "payment":
+            actual = adapter.query_status(order_id=str(order_id))
+        else:
+            actual = adapter.query_refund_status(order_id=str(order_id))
+    except PGTimeoutError as exc:
+        raise HttpError(503, "PG 조회가 지연됐습니다. 다시 보내 주세요.") from exc
+    except PGError as exc:
+        raise HttpError(502, str(exc)) from exc
+    if actual != expected:
+        logger.warning(
+            "payments.webhook_pg_mismatch order_id=%s webhook_status=%s pg_status=%s", order_id, status, actual
+        )
+        raise HttpError(409, "PG 조회 결과가 웹훅과 다릅니다.")
+
+
 @router.post(
     "/payments/webhook",
-    response={200: WebhookOut, 401: ErrorOut, 404: ErrorOut},
+    response={200: WebhookOut, 401: ErrorOut, 404: ErrorOut, 409: ErrorOut, 502: ErrorOut, 503: ErrorOut},
     auth=None,
 )
 def receive_webhook(request: HttpRequest, payload: WebhookIn):
@@ -225,8 +268,6 @@ def receive_webhook(request: HttpRequest, payload: WebhookIn):
     DB를 전혀 건드리기 전에 가장 먼저 한다 — 실패하면 Payment 조회도,
     `WebhookDelivery` 기록도, 원장 반영도 전부 일어나지 않는다.
     """
-
-    from django.conf import settings
 
     if not verify_webhook_signature(
         webhook_id=payload.webhook_id,
@@ -248,6 +289,12 @@ def receive_webhook(request: HttpRequest, payload: WebhookIn):
         order_id=payload.order_id,
         event_status=payload.status,
     )
+
+    if payload.status not in _WEBHOOK_STATUS_TO_QUERY:
+        raise HttpError(
+            422, "status는 paid, failed, refunded, refund_failed 중 하나여야 합니다."
+        )
+    _confirm_webhook_with_pg(payload.order_id, payload.status)
 
     if payload.status in ("paid", "failed"):
         # confirm 응답과 같은 함수로 들어간다 — 웹훅이 confirm 보다 먼저 와도, 같은

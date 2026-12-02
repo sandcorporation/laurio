@@ -245,10 +245,15 @@ def test_dev_check_fail_level_warning_clean_with_kit_auth():
     call_command("check", fail_level="WARNING", stdout=StringIO(), stderr=StringIO())  # CI `check --fail-level WARNING` 와 같다
 
 
-def test_kit_auth_w001_still_fires_when_not_silenced():
-    with override_settings(SILENCED_SYSTEM_CHECKS=[], SESSION_COOKIE_SECURE=False):
-        ids = [m.id for m in checks.run_checks(tags=[checks.Tags.security])]
-    assert "kit_auth.W001" in ids
+def test_kit_auth_w001_is_deploy_only_and_nothing_is_silenced():
+    # 키트 0.4.0(#133) — 세션 쿠키 Secure 경고는 `check --deploy` 에서만 난다. 그래서 개발·CI 의 일반 `check` 는 억제 없이 깨끗하고,
+    # 운영 점검(`--deploy`)은 쿠키가 안전하지 않으면 여전히 울린다.
+    assert settings.SILENCED_SYSTEM_CHECKS == []
+    with override_settings(SESSION_COOKIE_SECURE=False):
+        general = [m.id for m in checks.run_checks(tags=[checks.Tags.security])]
+        deploy = [m.id for m in checks.run_checks(tags=[checks.Tags.security], include_deployment_checks=True)]
+    assert "kit_auth.W001" not in general
+    assert "kit_auth.W001" in deploy
 
 
 def test_production_target_does_not_silence_kit_auth_w001():
@@ -259,7 +264,12 @@ def test_production_target_does_not_silence_kit_auth_w001():
         "import django; django.setup(); from django.conf import settings; "
         "print(settings.SILENCED_SYSTEM_CHECKS, settings.SESSION_COOKIE_SECURE, settings.KIT_OPERATOR_LOGIN)"
     )
-    result = boot_process.run(["-c", code], {**os.environ, **_production_env()})
+    # 개인정보 암호화 키가 없는 운영은 E173 하나만 가린다(`test_kit_privacy_settings`) — 키가 있으면 아무것도 가리지 않는다.
+    keys = {
+        "KIT_ENCRYPTION_KEYS": "ci1:Y2ktb25seS1raXQtZW5jLWtleS0wMDAxeHh4eHh4eHg",
+        "KIT_BLIND_INDEX_KEY": "ci1:Y2ktb25seS1raXQtaWR4LWtleS0wMDAxeHh4eHh4eHg",
+    }
+    result = boot_process.run(["-c", code], {**os.environ, **_production_env(), **keys})
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[] True legacy"

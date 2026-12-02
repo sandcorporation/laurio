@@ -184,9 +184,7 @@ def verify(request: HttpRequest, payload: VerifyIn):
         verification.verified_at = None
         # 미성년자로 판정되면(재확인으로 인한 다운그레이드 포함) 플랫폼 신원을 남길
         # 이유가 없다 — 이미 저장돼 있던 CI/DI가 있다면 함께 지운다.
-        verification.ci_encrypted = ""
-        verification.ci_hash = ""
-        verification.di_encrypted = ""
+        verification.erase_ci_di()
 
     verification.save()
 

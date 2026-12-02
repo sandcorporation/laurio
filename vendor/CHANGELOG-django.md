@@ -1,6 +1,6 @@
 # 변경 기록 — sandcorp-kit (Django)
 
-## 0.1.0 (미출시)
+## 0.1.0
 
 - 코어(K01–K03): 테넌트·주체, 목록 규약(`?filter`·`?ordering`·커서), 오류 형식 `KitError`, 필드 공개.
 - 감사(K04): `AuditEvent`·`SecurityEvent`·`track(fields=)`·해시 사슬.
@@ -11,6 +11,12 @@
 - 납품 묶음(K24): `tools/kit-vendor` — 휠·sdist·npm tgz·전체 소스·`SHA256SUMS`, `--with-deps`.
 - 관문(Y12): `core.outbound` — 바깥 HTTP 는 전송기(`public`·`configured`)만, CIMD 가 처음 옮김. ruff banned-api 에 HTTP·소켓 모듈.
 - 관문 이전 — 인증(Y13): 소셜 토큰·사용자 정보(`configured`, `client_secret` 은 `FormField`, 액세스 토큰은 `bearer_to`)·JWKS(issuer 와 같은 출처면 `configured`, 다르면 `public`)가 전송기로. `AUTH.HTTP_TRANSPORT`·`auth.outbound.use_transport` 를 빼고 시험은 `use_network(fakes.network)`.
+- 물결 1(A01·A02): `AUTH["LOGIN_ID_IN_AUDIT"]`(`raw`·`hash`·`omit`, 기본 `raw`) — 실패·잠금 감사의 로그인 아이디. `AUDIT["TRUSTED_PROXIES"]`·`AUDIT["IP_STORAGE"]` — 감사 요청 IP(신뢰 프록시의 `X-Forwarded-For`). 기본값은 지금 동작 그대로.
+- 관리자 UI(K21–K23): `@sandcorp-kit/ui` — 타입 다섯 테마·`AppShell`·목록·상세·대시보드·자동화·가져오기 구성요소, 데모 프런트.
+- 코어 확장(X01–X04, #116): `core.ext` — `Slot`·`Slots`·`Adapter`·`Registry`, 알림 채널·AI 제공자·MCP 도구 등의 이전, 계정·테넌트 바인딩 `SlotBinding`(`kit_core.0006`), `manage.py kit_slots`, 점검 `kit_core.E151`·`E152`.
+- 코어 도메인 도구(Y01–Y18, #110): 오류 갈래(`core.errors`)와 경계별 이전, 상태 전이표(`core.transitions`), `PhoneNumber`, `OptOut` 정규화, AI·솔라피 바깥 호출의 관문 이전, 운영 설정(`core.ops`·`OpsSettings`), 이벤트 구독(`core.events`·`ProcessedEvent`).
+- 기존 결함 고침(사슬 E, #115): 임대 마감 확인(#81), 재집기 뒤 lookup 대기 영속화(#80, `Outbox.lookup_first`), 가져오기 주인 조건(#82·#70).
+- 라이선스·고지 정리(W01–W06, #109): `LICENSE` 조항, `NOTICE`, 처리 이력·자동화 화면의 표시값.
 
 ### 올릴 때
 
@@ -18,3 +24,109 @@
 - 표시값(W03): 감사 타임라인 `action_label`·`labels`·`shown`, AI 실행 주체 표시 「AI」. 자동화 규칙·제안의
   `*_label`, 연결의 `label`·`kind_label`·`status_label`·`abilities`(설정 `AI.LABELS`). fake 답의 `[fake] ` 접두어와
   규칙 사유의 이벤트 코드를 뺐다.
+
+## 0.2.0
+
+- 물결 2(A03, #123): `TRUSTED_ISSUERS[i]["scope_map"]` — 발급자 스코프를 키트 스코프 패턴으로 한 번 옮긴다. `AccessToken.scopes` 는 매핑 뒤, `raw_scopes` 가 발급자 원본. 시스템 검사 `kit_auth.E004`.
+- 물결 2(A04, #124): MCP `ToolContext` 에 `access`·`request`·`state`(기본값 있음 — 네 칸 생성식 그대로). `tools/call` 마다 `state` 를 새로 둔다.
+- 물결 2(A05, #125): `federated_user` 첫 연결 경합 — 행 만들기를 `atomic()` 으로 하고 유일 제약 위반이면 잠금 읽기로 `(iss, sub)` 를 다시 읽는다(같은 사용자면 성공, 다르면 `unmapped_subject`). `ON_FIRST_FEDERATED_LOGIN` 훅은 멱등이어야 한다.
+- 물결 2(A06, #126): `AUTH["PROTECTED_PATHS"]` — 접두의 경로 경계에 맞는 경로에서만 Bearer 를 읽는다. 없거나 비면 전 경로(지금 동작). `kit_auth.E003`·`W007`.
+- 물결 2(A07, #127): `MCP["AUDIT_ARGS"]`(감사에 남길 인자 키)·`MCP["AUDIT_READ_TOOLS"]`(`all`·`off`·0~1 비율). `kit_mcp.E001`·`E002`.
+- 고침(#138): MySQL·MariaDB 에서 외부 식별자(`FederatedSubject.iss`·`sub`, `FederatedClient.iss`·`client_id`, `ExternalIdentity.provider_sub`, `OAuthClient.client_id`)를 대소문자·끝 공백까지 구분한다(`core.dbfields.ExactCharField`, 마이그레이션 `kit_auth.0006`). 이전에는 MySQL 기본 collation 이 `sub=ALICE` 를 `alice` 의 사용자로 풀었다. NO PAD 이진 collation 을 쓴다 — MySQL `utf8mb4_0900_bin`, MariaDB `utf8mb4_nopad_bin`(10.2+, 지원 하한 10.5 에 있다). PostgreSQL·SQLite 열 정의는 그대로.
+- 지원 하한(#138): **MySQL 8.0.17 미만은 지원하지 않는다**(NO PAD 이진 collation 이 없다). 시스템 검사 `kit_core.E161` 이 `check --database`·`migrate` 에서 막고, 검사를 건너뛰어도 `kit_auth.0006` 이 `NotSupportedError` 로 멈춘다 — PAD SPACE 로 조용히 넘어가지 않는다. MariaDB 는 영향 없다.
+
+### 올릴 때
+
+- `kit_auth.0006` 은 MySQL·MariaDB 에서 여섯 열의 collation 을 바꾼다. 모델마다 `ALTER TABLE … MODIFY` 한 문장(모두 네 문장 — `FederatedSubject`·`FederatedClient` 는 두 열을 한 문장으로 묶어 표를 한 번만 다시 만든다). `MODIFY` 는 ALGORITHM=COPY(INPLACE 불가)라 복사하는 동안 그 표의 쓰기가 막히고 시간은 행 수에 비례한다 — 쓰기가 적은 때에 적용한다.
+- MySQL DDL 은 트랜잭션이 아니다. 문장 사이에서 실패하면 앞 표는 이미 바뀐 채 `kit_auth.0006` 이 미적용으로 남는다. 원인을 고치고 다시 `migrate` 하면 같은 결과로 끝난다(멱등).
+- 기존 행은 그대로 유효하다 — 이진 비교는 옛 collation 보다 더 잘게 가르기만 해서 옛 유일 제약 아래의 행이 충돌할 수 없다. 되돌리기(0005)는 대소문자만 다른 행이 생긴 뒤에는 유일 제약 때문에 실패한다.
+- MySQL 8.0.17 미만 서버는 `migrate` 가 `kit_core.E161` 로 멈춘다. MySQL 8.0.17 이상 또는 MariaDB 10.5 이상으로 올린 뒤 적용한다.
+- 설정을 더하지 않으면 물결 2 의 동작은 이전과 같다.
+
+## 0.3.0
+
+MCP 앱 적용 선행 물결 3(#128–#132) — 새 설정은 모두 없으면 지금 동작 그대로다.
+
+- `MCP["PRINCIPAL_RESOLVER"]`(#128): 앱이 인증을 끝낸 요청을 위한 주체 해석기 `resolve(request) -> Principal`. 설정되면 토큰 읽기·`aud` 검사·`current_principal` 대신 이것이 주체를 정한다(`via` 는 `mcp` 고정). `KitError` 는 그 응답 그대로, 그 밖의 오류는 500 `internal_error` 로 닫는다. 시스템 검사 `kit_mcp.E003`. 주체의 `tenant_id` 가 요청 테넌트 문맥과 없거나 다르면 키트가 403 `tenant_forbidden`(보안 기록 `tenant.resolve`)으로 닫는다.
+- `MCP["LIST"]`(#129): `"visible"`(기본) | `"all"` — `tools/list` 를 스코프로 거를지. `tools/call` 의 스코프 검사는 그대로. 시스템 검사 `kit_mcp.E004`.
+- `Tool.confirm="app"`(#130): 앱 소유 2단계 확인. 키트는 `confirm_token` 을 꺼내 `ToolContext.confirm_token`(새 칸)으로 넘기고 처리기를 한 번만 부른다. `Tool.confirm_description`.
+- `MCP["CALL_AUDIT"]`(#131): 호출 감사 대체 `begin`·`finish`. `begin` 에는 `AUDIT_ARGS` 제한을 거친 인자 사본이 가고, 훅이 실패해도 도구 결과·감사가 빠지지 않는다(키트 감사 행이 대신 남는다). 시스템 검사 `kit_mcp.E005`·`W002`.
+- 비동기(#132): `Tool.handler`·`preview` 가 코루틴이면 await, `http.async_endpoint`·`mcp_urls(asynchronous=True)`. 동기·async 엔드포인트가 같은 본체를 쓴다. `async_endpoint` 는 `non_atomic_requests` — `ATOMIC_REQUESTS=True` 앱에서도 200. 입구가 `RESOURCE` 경로 밖이면 시스템 검사 `kit_mcp.W003`.
+- `CALL_AUDIT.finish` 가 실패해 대신 남기는 키트 감사 행은 `AUDIT_READ_TOOLS` 샘플링을 하지 않는다(읽기 도구 호출도 언제나 남는다).
+
+## 0.3.1
+
+기존 결함 고침(#141) — 감사에 쓰는 문자열의 NUL.
+
+- 고침: MCP 도구 인자에 NUL(`\u0000`)이 있으면 PostgreSQL 이 감사 행을 `DataError` 로 못 써서(`text`·`jsonb` 는 NUL 을 저장하지 못한다) 호출이 HTTP 500 이 되고 키트 감사 행도, `CALL_AUDIT` 훅이 실패해 대신 남기는 행도 빠졌다. 감사 쓰기 한 곳(`audit.record.save`)이 쓰기 직전에 모든 문자열(키·값, 중첩 포함)의 NUL 을 `\u0000` 6글자 표지로 바꾼다. `record_change`·`record_security`·MCP 호출 감사를 지나는 모든 입구가 같다. 해시 사슬은 바꾼 값으로 계산한다. 도구 인자 자체는 거부하지 않는다. `CALL_AUDIT.begin` 에 가는 사본은 바뀌지 않는다(앱 훅이 자기 저장소에 맞게 처리한다).
+- 고침: `approval="human"` 도구(승인 큐 `queue.propose`·`propose_rule`)가 NUL 이 든 `payload`·`draft_text`·`reason` 에서 `DataError`(500)로 멈췄다. 이제 `invalid_args`(`fields` 는 `payload.<경로>`: `["nul"]`)로 거부하고 제안 행을 만들지 않는다. 승인 뒤 그대로 실행되는 인자라 다른 글자로 바꿔 두지 않는다. 같은 저장소에 쓰는 `approve(draft_text·note)`·`reject(note)` 도 NUL 이면 `invalid_args`(`fields`: `draft_text`·`note`)로 거부한다(제안은 `pending` 그대로). 검사는 권한 검사 **뒤**라 권한 없는 요청은 전과 같이 권한 거부와 보안 기록을 받는다.
+- 바뀐 점: 감사 객체의 키가 NUL 치환 뒤 같아지면 뒤의 것에 `#2`·`#3`… 을 붙여 둘 다 남긴다. 감사에서 진짜 NUL 이던 값과 글자 그대로 `\u0000` 이던 값은 구별되지 않는다.
+
+### 올릴 때
+
+- **동작 변화**: SQLite·MySQL 은 NUL 을 저장할 수 있어서 이전 판에서는 NUL 이 든 제안 `payload`·`draft_text`·`reason`(과 결정 `note`)이 저장되고 승인 뒤 실행까지 됐다. 이제 모든 DB 에서 `invalid_args` 로 거부한다 — NUL 을 보내던 앱·에이전트는 NUL 을 빼고 보낸다(PostgreSQL 에서는 전에도 500 이었다).
+- 설정·마이그레이션 변경 없음. SQLite·MySQL 은 NUL 을 저장했으므로 그 DB 의 감사 행은 이전 판에서 NUL 이 든 채 남아 있을 수 있다 — 바꾸지 않는다.
+
+## 0.4.0
+
+앱 적용 선행 마무리(사슬 R, #120) + 2차 모듈·데모 공개(사슬 D, #119) + 리뷰 정리(사슬 T, #146). 새 설정은 모두 없으면 지금 동작 그대로다. **0.3.1 에서 올리면 마이그레이션이 있다.**
+
+### 올릴 때
+
+- **마이그레이션**: `manage.py migrate` — 새 앱 `kit_storage` 0001, `kit_documents` 0001–0002, `kit_payments` 0001–0002, `kit_privacy` 0001–0003(`INSTALLED_APPS` 에 넣을 때만 필요하다), 기존 앱 `kit_notify` 0007. 0007 은 `WebhookEndpoint.secret` 의 필드 종류만 암호화 필드(`EncryptedField`)로 바꾸는 `AlterField` 하나라 **`migrate` 가 기존 비밀을 봉인하지 않는다**. 옛 평문은 그대로 읽히고, 그 행을 **다음에 저장할 때** 또는 `manage.py kit_privacy rotate`(`kit_privacy` 앱이 있어야 하고 키 묶음이 필요하다)가 돌 때 봉인된다. 그 전까지는 DB 에 평문이 남아 있다 — 백업·복제본·DB 접근 권한을 평문이 있는 것으로 다루고, 다 봉인했는지는 `manage.py kit_privacy keys` 출력의 「봉인 전」 건수가 없어지는지로 확인한다. 봉인한 뒤에는 키를 잃으면 비밀을 풀 수 없다.
+- **웹훅을 쓰는 앱은 올리기 전에 암호화 키를 준비한다**: `WebhookEndpoint.secret` 이 암호화 필드가 되어 저장할 때 `core.crypto` 가 키 묶음을 요구한다 — **privacy 앱을 쓰지 않아도, `AUTH["KEY_ENCRYPTION_KEY"]` 와는 별개로** 그렇다. `[privacy]` extras(cryptography)를 설치하고, 환경 변수 `KIT_ENCRYPTION_KEYS`(`kid:키`, 첫 키가 쓰기 키)와 `KIT_BLIND_INDEX_KEY`(`id:키`)를 준비한다(또는 `SANDCORP_KIT["CRYPTO"]` 의 `KEYS`·`INDEX_KEY`, 고객 KMS 면 `set_key_provider`). 키 없이 운영 조건에서 웹훅 엔드포인트를 저장하면 `KitConfigError` 가 난다(`TESTING`·`DEMO_MODE`·`ALLOW_FAKE` 에서만 개발 키). **그 키를 보존한다** — 잃으면 봉인된 웹훅 비밀을 풀 수 없고(`DecryptionFailed`), 키를 바꿀 때는 옛 키를 묶음에 남기고 `kit_privacy rotate` 로 다시 봉인한다.
+- **의존성(extras)**: 새 extras `s3`(boto3)·`documents`(weasyprint·pypdf)·`privacy`(cryptography). 쓰는 모듈의 것만 깐다.
+- **동작 변화 — 시스템 점검 `kit_auth.W001`**(세션 쿠키 `Secure` 경고)은 이제 **`check --deploy` 에서만** 난다. 일반 `check --fail-level WARNING` 이 이 경고에 기대 있었다면(드물다) CI 에 `--deploy` 를 더한다. HTTP 로 개발하는 앱은 W001 억제 한 줄을 지워도 된다. W002–W005 는 일반 점검 그대로다.
+- **동작 변화 — 사슬 D 고침**: 발급자 응답의 `signer_name` 은 가린 이름이다(원문이 필요하면 앱이 따로 보관). 서명 요청은 `HASH_CHAIN` 이 꺼져 있으면 `FeatureUnavailable`.
+- **동작 변화 — 사슬 T**: 재조회가 `Seen.UNKNOWN` 으로 끝난 Outbox 행도 운영 알림(`kit_ops_alert`)을 보낸다(워커가 한 번). `FunctionHandler` 를 같은 topic 에 다른 함수로 거는 것은 `RegistryConflict`. 0.2.0 이전에서 올리는 곳은 `kit_notify` 0005 가 큰 `Message` 표에서 오래 걸릴 수 있어 점검 시간에 올리고 `manage.py kit_slots unassigned` 로 빈 행을 확인한다.
+- **새 점검**: `kit_auth.E005`(`AUTH["ON_BEARER_REJECTED"]` 를 함수로 불러올 수 없음), `kit_core.W181`(읽지 않는 옛 설정 키).
+- 공개 API 추가(앱이 쓸 수 있다): 설정 `AUTH["ON_BEARER_REJECTED"]`, 함수 `sandcorp_kit.auth.resource.notify_bearer_rejected`·상수 `BEARER_REJECTION_REASONS`, `sandcorp_kit.core.asgi.application`, 새 모듈 `kit_storage`·`kit_documents`·`kit_payments`·`kit_privacy`.
+
+### 사슬 R — 앱 적용 선행(#142 #133 #148)
+
+- 추가(#142): `AUTH["ON_BEARER_REJECTED"]` = `모듈.함수(request, reason)` — Bearer 401 을 내기 직전에 입구마다 한 번 부른다(HTTP `BearerMiddleware`, MCP 동기·async 엔드포인트, `PROTECTED_PATHS` 밖 Bearer 를 받은 MCP). 사유는 닫힌 목록: 토큰 검증 사유(`malformed`·`untrusted_issuer`·`typ`·`alg`·`unknown_kid`·`claims`·`signature`·`issuer`·`audience`·`expired`·`not_yet_valid`), `unmapped_subject`·`inactive_user`·`unknown_client`, MCP 입구의 `missing`·`outside_protected_paths`·`unverified`. 토큰 원문·클레임 값은 넘기지 않는다. **응답 본문·헤더는 그대로**이고 설정이 없으면 이전 동작이다. 훅이 던져도 응답은 바뀌지 않는다(`sandcorp_kit.auth` 로거에 예외 클래스 이름만). `MCP["PRINCIPAL_RESOLVER"]` 가 켜져 있으면 인증은 앱 몫이라 불리지 않는다.
+- 바뀐 점(#133): `kit_auth.W001` 을 `check --deploy` 전용으로(`check_session_cookie_secure`, `deploy=True`). W002–W005 는 일반 점검 그대로.
+- 정리(#148, 시험): CPU 한도 근처로 흔들리던 시험 셋의 비용을 줄였다(한도는 그대로). 저장소를 훑는 검사기 `tools/check_adapters.py`·`check_tenancy.py` 는 트리마다 `ast.walk` 를 한 번만 돌고 `parse_paths`/`check_parsed` 로 나뉜다(`check_paths` 는 그대로).
+
+### 사슬 D — 2차 모듈·데모 공개(K25–K33, #119)
+
+- 새 모듈: 파일 저장소 `kit_storage`(K25, 슬롯 `storage.backend` — fake·local·s3, 서명 주소, `KitFileField`), 문서 PDF `kit_documents`(K26–K27, 번호·스냅숏·서명 요청, WeasyPrint 자식 프로세스), 결제 `kit_payments`(K28, 토스·포트원·fake, 일할·월 정산), 개인정보 노출 통제 `kit_privacy`(K29–K31, `pii` 마스킹·`reveal`·접속기록·보관·파기·암호화 필드 `EncryptedField`), 운영 묶음(K32, `kit_check --deploy`·`kit_watchdog`·`ops/`), 공개 데모(K33, `kit_check --demo`·`AUTH["CIMD_ALLOW"]`·데모 앱 `public`). 규약은 `spec/modules/{storage,documents,payments,privacy,ops}.md`.
+- 공개 데모(K33): `kit_check --demo`(fake 아닌 어댑터·실 키·실 수신 번호 검사), 인증 설정 `AUTH.CIMD_ALLOW`(허용 client_id 목록, 목록 밖은 가져오기 전에 거부), 데모 앱 `public`(체험 계정·방문자 임시 테넌트·IP 한도·매일 04:00 초기화·`/api/demo/status`·robots), 운영 겹침 `ops/django/compose.public.yml`.
+- 운영 묶음(K32): `kit_check --deploy`(옵트인, DEBUG·SECRET_KEY·서명·암호화 키·TLS·백업 설정), `kit_watchdog`(워커·디스크·백업·Outbox·작업·미확정·어댑터 health 를 운영자 메일·문자로, 같은 문제는 한 번), `ops/`(Dockerfile·compose·백업·복원 점검·systemd·종단 시험). 데모 의존성 그룹 `ops`(gunicorn·psycopg).
+- 개인정보 리뷰 고침(K30·K31, #119): 만료 파기 줄 재적용 오류·복원 뒤 법정 보관 표지 복원(원장 `holds`), 못 지운 파일 상태(`PendingFile`·`/readyz` `files_pending`, `kit_privacy.0003`), 보관 중 결제는 `privacy.reveal` 로만 조회(`PiiPolicy.check_held`), 수강생 파기가 알림·문의·AI 기록·제안·견적서까지, 마스킹한 상세 조회 접속기록, 접속기록 NUL 치환, 로그·감사 메타의 `name` 마스킹(`pii_names()` 인자 제거).
+
+#### 사슬 D 영역 B 리뷰 고침(#25 #28 #29) — 저장소·문서·서명
+
+- 고침: 저장소 `complete` 가 행 잠금 안에서 검증·전이·원본 삭제를 한다. 같은 파일을 동시에 완료한 경합에서 진 쪽이 이긴 쪽이 쓴 객체를 지우지 못한다(PostgreSQL·MySQL 에서 시험, SQLite 는 행 잠금이 없어 건너뛴다).
+- 고침: 저장소는 파일 행에 기록된 어댑터·계정으로 읽고(`read_bytes`·`download_url`)·완료하고·지운다. 새 업로드만 현재 바인딩을 따른다. 기록된 계정이 사라졌으면 다른 계정으로 대신하지 않고 `RecordedAccountMissing` 으로 멈춘다.
+- 고침: 파일 삭제는 상태 전이·이벤트·바이트 삭제를 한 트랜잭션으로 한다. 바이트 삭제가 실패하면 모두 되돌아 행이 그대로 남아 다시 지울 수 있다. `sweep` 은 행마다 실패를 잡고 끝까지 돈 뒤 첫 오류를 올린다. 데모 `booking.attachments.remove` 도 연결 삭제와 파일 삭제를 한 트랜잭션으로 묶는다.
+- 고침: 서명 요청이 교체·재발급·무효·형제 서명으로 만료될 때도 요청마다 감사 행(`documents.sign.expire`)을 남기고 메시지를 지운다(`_close` 한 길).
+- 고침: 발급자 응답의 `signer_name` 은 가린 이름(김서명 → 김*명)이다. 원문은 나가지 않는다.
+- 바뀐 점: 서명 요청은 `HASH_CHAIN` 이 꺼져 있으면 `FeatureUnavailable` 로 거부된다(W004 문구를 맞춤).
+- 고침: 파기한 정보주체의 파일을 다시 지우다 실패한 로그는 예외 종류 이름만 남긴다(원문·traceback 없음).
+- 고침: PG 재조회가 「기록 없음」이라 `unknown` → `ready` 로 돌리는 결제 전이도 업무 감사(`payments.payment.ready`)를 남긴다. 결제 전이는 전부 감사된다.
+- 고침: 공개 데모의 PDF 입구(견적·계약·정산서·문서 재시도)가 현재 사용량에 만들어질 PDF 의 예약분(`PDF_RESERVE_BYTES`, 기본 1MiB)을 더해 상한을 본다. 넘으면 만들기·저장 전에 503 `demo_full`.
+- 고침(시험): `kit_core` 0004 되돌림 시험이 끝에 되돌린 앱 전부(`kit_notify` 0005~0007 포함)를 원래 끝점으로 되돌려 뒤 시험의 DB 가 어긋나지 않는다. `kit_core` 0002 되돌림 시험(`test_core_ops`)도 같은 꼴로 고쳤다 — 조상 상태로 되돌려 CPU 1.09s → 0.57s.
+
+- 올릴 때: 발급자 응답의 `signer_name` 을 그대로 쓰던 앱은 가린 값을 받는다 — 원문이 필요하면 앱이 따로 보관한다.
+
+### 사슬 T — 리뷰 남은 사소·스멜 정리(#146)
+
+- 고침(#114): notify SMTP 채널 — DATA 250 으로 접수된 뒤 QUIT 의 시간 초과·소켓 오류가 `Transient`(재시도)가 되어 메일이 두 번 나가던 것을 고쳤다. 연결 닫기 실패는 운영 로그만 남긴다.
+- 바뀐 점(#114): 재조회가 `Seen.UNKNOWN` 으로 끝나 `unknown` 이 된 Outbox 행도 `NeedsHuman` 처럼 운영 알림(`kit_ops_alert`, boundary `worker outbox:<topic>`)을 보낸다.
+- 고침(#114): `GuardedBackend` 가 `BaseEmailBackend` 의 하위이고, `with` 로 열다 실패하면 닫는다.
+- 추가(#114): 시스템 점검 `kit_core.W181` — 지금은 읽지 않는 옛 설정 키(`AUTH.HTTP_TRANSPORT`·`AI.PROVIDERS`·`NOTIFY.CHANNELS`)가 남아 있으면 경고.
+- 정리(#114): 데모 설정(`config.settings`)이 시험 앱을 찾아 넣지 않는다. 시험은 `tests.settings`(pytest·mypy)가 더한다.
+- 문서(#114): `enqueue(max_attempts>8)` 도 재시도 간격표를 처음부터 다시 돈다 — 재큐와 같은 규칙으로 못 박고 벡터 `outbox-retry#higher_max_attempts_cycles_intervals` 를 더했다(동작 그대로).
+- 고침(#118): AI 용도 경로의 대체 모델 계정이 설정 오류면 앞 모델을 부르기 전에 멈춘다 — 첫 `AiRun`·예약액이 남지 않는다(경로의 모든 제공자를 예약 전에 해석).
+- 추가(#118): `sandcorp_kit.core.asgi.application` — uvicorn·daphne 도 WSGI 처럼 키트 점검(E 수준)이 틀리면 기동하지 않는다. 기동 점검 본체는 `core/startup.py`.
+- 고침(#118): `FunctionHandler(f1)`·`(f2)` 를 같은 topic 에 걸면 조용히 덮지 않고 `RegistryConflict`(같은 함수의 다시 선언은 갱신).
+- 바뀐 점(#118): 재조회 `unknown` 의 운영 알림은 워커가 한 번 낸다(notify 처리기가 따로 내던 알림을 뺐다). 재조회를 지원하지 않는 채널도 `unknown` 이면 알린다.
+- 정리(#118): 테넌트 행이냐의 갈래는 `scoped.update_rows` 한 곳(임대·전이표가 각자 가르지 않는다). 테넌트 행이 아닌 `WebhookEndpoint` 의 쓸데없는 `check_tenancy` 허용 표지를 뺐다. 시험 conftest 의 `TESTING` 채우기가 시험 모듈 상수 딕셔너리를 고치지 않는다.
+- 알려진 한계(#118): `health` 의 마지막 결과 기억(`_memo`)은 프로세스 안에만 있다(프로세스 수만큼 호출이 늘 수 있음 — core.md 「health」). `kit_notify` 0005 는 큰 `Message` 표에서 채우는 동안 같은 트랜잭션에서 잠기고 설정이 틀리면 조용히 비워 둔다 — 이미 배포돼 고치지 않는다. 0.2.0 이전에서 올리는 곳은 점검 시간에 올리고 `manage.py kit_slots unassigned` 로 빈 행을 확인한다.
+- 정리(#117): `AUTH` 설정 읽기는 `auth_settings()`(`AuthSettings` 필드) 한 방식이다 — `auth_section().get(...)` 날 읽기를 `social`·`server`·`cimd`·`issuer`·`resource`·`tokens`·점검·`kit_mcp_tools` 에서 옮겼다. 설정 키·기본값은 그대로.
+- 정리(#117): `auth.outbound.use_network`·`auth.cimd.use_fetcher` 가 `core.override.Override` 를 쓴다(시각·식별자·난수원과 같은 바꿔 끼우기 꼴).
+- 정리(#117): 임대 다시 잡기 조건·넘겨받기를 `core/lease.py`(`expired`·`take_over`)로 모았다 — Outbox·JobRun 집기 질의와 AI 걸림·제안 다시 잡기가 같은 식. 열 이름(`locked_until`·`lease_until`)은 통일하지 않는다(롤링 배포 중 옛·새 워커가 다른 열을 쓰게 됨).
+- 고침(시험, #117 곁): `test_mcp_nul_audit::test_batch_with_nul_keeps_every_row` 가 ULID id 순서(같은 ms 안 무작위)에 기대 약 4분의 1 꼴로 흔들리던 것을 행별 결과를 세는 단언으로 바꿨다.
+- 고침(#117 인계): `sheets.importing.purge_expired` 가 보관 기간과 임대 마감이 모두 지난 `committing` 행(확정이 죽은 채 남음)의 원본을 지워 `expired` 로 만든다. 임대가 살아 있는 `committing` 만 건너뛴다. 벡터 `transitions/importjob#purge`·`sheets/transitions.json` 갱신.
+- 정리(#117 인계): `lease.held(strict=)`(ImportJob 확정 `_mine` 의 `>` 경계가 같은 식을 씀)·`renew`·`keep` 의 `field` 인자·`lease.turns`(워커·jobs 의 남은 행 임대 잇기 꼴 하나)·`_lost` → `_lease_lost` 이름.

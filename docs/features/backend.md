@@ -48,7 +48,11 @@ fail-closed 라 구멍은 아니지만 원인을 찾기 어렵다.
 쿠키명·Origin 검사·운영자 서로소. 로그인 감사는 키트가 `auth.login.succeeded`·`auth.login.failed` 로 남기고(앱 쪽 호출은 건너뛴다) 입력한
 아이디 원문은 싣지 않는다(`LOGIN_ID_IN_AUDIT=hash`). 어느 모드에서든 세션에는 `ModelBackend` 경로만 박혀 스위치·설정을 되돌려도 만들어진
 세션이 산다. 잠긴 운영자는 15분을 기다리거나 서버에서 `manage.py unlock_operator_logins [--username U]` 로 푼다. TOTP·키트 로그인 엔드포인트·
-`/kit/auth/…` 는 쓰지 않는다. 개발·CI 의 `kit_auth.W001`(HTTP 라 보안 쿠키가 꺼짐)만 가리고 운영 대상에서는 목록이 비어 있다.
+`/kit/auth/…` 는 쓰지 않는다. `kit_auth.W001`(보안 쿠키 꺼짐)은 키트 0.4.0 부터 `check --deploy` 에서만 나서 가릴 것이 없다.
+
+**실명·생년월일·CI·DI 와 전화번호는 키트 암호화 칸에도 같이 저장된다**(#1566, 스펙 #1553 1단계) — `Verification.*_sealed`·`PhoneContact.phone_number_sealed`
+(키트 `EncryptedField`). 읽기는 아직 옛 칸(Fernet)이고 새 칸은 사본이다. 키 묶음(`KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`)이 없는 운영에서는 새 칸이
+비어 있다. 파기(탈퇴·휴면·미성년 판정)는 두 칸을 함께 비운다. 운영 절차·되돌리기는 [키트](../ops/kit.md) 「개인정보 암호화」.
 
 **내부 표면과 운영자 표면은 다른 것이다.** 내부는 사람이 판단하지 않는 자동 스캔 전용이고,
 사람이 판단하는 행위는 전부 운영자 표면에서 신원과 함께 이루어진다(ADR-0019).
@@ -304,6 +308,8 @@ pango·harfbuzz-subset 시스템 라이브러리가 들어간다(`docker/backend
 — 이 스위치가 공모전 쪽 새 결제를 막는다. `/webhook`은 닫지 않는다(PG가 서버 대
 서버로 부른다) — 새 REQUESTED Payment 자체가 안 생기므로 사실상 부를 일이
 없어진다. 지급·원장은 그대로 연다 — 이미 확정된 지급을 마무리하는 표면이다.
+
+**`/payments/webhook` 은 서명이 맞아도 본문을 그대로 믿지 않는다**(#1567) — 실물 PG 어댑터(`PAYMENT_ADAPTER_MODE` 가 Fake 아님)에서는 본문의 `status` 를 PG 조회(`query_status`·`query_refund_status`)와 맞춰 본 뒤에만 반영한다. 다르면 409(아무것도 안 바뀐다), 조회가 실패하면 502·503(보낸 쪽이 다시 보낸다). Fake PG 는 조회 없이 본문대로 반영한다(웹훅이 승인보다 먼저 오는 장애 흐름 시험). `webhook_id`·`status` 가 `WebhookDelivery` 열(64·16자)보다 길면 422 다. 키트 `payments` 와의 대조는 [키트](../ops/kit.md) 「결제 어댑터·웹훅 대조」.
 
 **`POST /api/payments`도 개최자 표시 이름이 없으면 422다**(#447) — 결제로
 공개되는 경로라 PG 등록 전에 여기서 막는다. 무료 공개와 같은 조건
