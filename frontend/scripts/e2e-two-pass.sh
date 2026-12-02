@@ -42,7 +42,7 @@ elif [ "$target" = classroom ]; then
 fi
 
 # E2E_TIMINGS_DIR(절대 경로)가 있으면 패스마다 Playwright JSON 리포트를 `<대상>[-exclusive].json` 으로 남긴다(#1112) —
-# scripts/ci/e2e_durations.py 가 읽어 e2e 조각을 시간으로 나누는 기록을 만든다.
+# 느린 시험 상위를 가려 줄일 몫을 정하는 데 쓴다(docs/ops/ci-speed.md) — 시험을 조각으로 나누는 데 쓰지 않는다.
 first_json=""; second_json=""
 if [ -n "${E2E_TIMINGS_DIR:-}" ]; then
   mkdir -p "$E2E_TIMINGS_DIR"

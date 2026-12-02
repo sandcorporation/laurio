@@ -55,7 +55,7 @@ ALLOWED_WRITES = {
     ("pr-check.yml", "e2e-images"): {"packages"},  # 같은 방식으로 e2e 이미지(#1572)
 }
 # 잡마다 권한을 따로 적어도 되는 워크플로 — 승격 흐름은 잡마다 권한이 달라야 한다.
-JOB_PERMISSIONS_ALLOWED = {"release.yml", "release-cache.yml", "e2e.yml", "pr-check.yml", "after-push.yml"}
+JOB_PERMISSIONS_ALLOWED = {"release.yml", "release-cache.yml", "e2e.yml", "e2e-app.yml", "pr-check.yml", "after-push.yml"}
 
 
 def permission_blocks(code: str) -> list[tuple[str, dict[str, str]]]:

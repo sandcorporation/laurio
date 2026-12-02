@@ -128,8 +128,8 @@ case "$kind" in
     # tree-sitter 문법은 처음 쓸 때 인터넷에서 받는다 — 캐시가 빈 머신(새 mac)에서는 문법 검사 시험이 「AI 판정으로
     # 넘김」 길로 빠져 셋이 깨진다. 받아 둔다(이미 있으면 그대로, 못 받아도 시험은 계속 돈다).
     uv run python classroom/grammar_prefetch.py >/dev/null 2>&1 || echo "tree-sitter 문법을 받지 못했다 — 문법 검사 시험이 깨질 수 있다"
-    # pyproject 의 `-n auto` 를 칸 크기로 덮는다 — 뒤에 준 값이 이긴다.
-    exec ${PIN[@]+"${PIN[@]}"} uv run pytest -n "$CPUS" "$@"
+    # 시험을 프로세스로 가르지 않는다(xdist·`-n` 없음) — 칸의 코어에 고정한 한 프로세스다.
+    exec ${PIN[@]+"${PIN[@]}"} uv run pytest "$@"
     ;;
   e2e)
     # SIGKILL 이면 아래 trap 이 안 돈다 — 표식(`.owner`=이 pid)을 남겨 다음 `reap`·다음 e2e 시작이 고아를 판정하게

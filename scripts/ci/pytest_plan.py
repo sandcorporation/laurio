@@ -1,4 +1,4 @@
-"""백엔드 pytest 를 무엇을, 몇 조각으로 돌지 — 바뀐 파일 → 앱 → 시험 파일 → 조각(#1088, spec #1079).
+"""백엔드 pytest 를 무엇을 돌지 — 바뀐 파일 → 앱 → 시험 파일(#1088, spec #1079). 시험을 쪼개 나누지 않는다 — pytest 잡은 하나다.
 
     python3 scripts/ci/pytest_plan.py --base <기준 커밋>   # PR: 바뀐 앱과 그 앱에 기대는 앱의 시험만
     python3 scripts/ci/pytest_plan.py --all                # 병합 대기열·main: 전부
@@ -12,17 +12,13 @@
   앱과 겹칠 때만 돈다. 다 안 보이는 파일(전체 주소·손으로 자리를 정한 것)은 늘 돈다.
 - 구조·전체 주소 시험(`tests/` 바로 아래)은 pytest 가 돌면 늘 돈다 — 경계 시험이 여기 있다.
 
-출력(줄마다 `KEY=값`): `PYTEST=0|1`, `ALL=0|1`, `MATRIX={"include":[{"name","args"}…]}`(checks 잡 조각),
-`FILES=<backend 기준 시험 파일, 빈칸으로>`(ALL=1 이면 비운다 — 조각이 저장소의 시험 전부를 나눈다).
-조각 수는 시간 기록(pytest-durations.json)의 합을 SHARD_SECONDS 로 나눈 것(1~MAX_SHARDS)이라 전부면 MAX_SHARDS 다.
+출력(줄마다 `KEY=값`): `PYTEST=0|1`, `ALL=0|1`, `FILES=<backend 기준 시험 파일, 빈칸으로>`(ALL=1 이면 비운다 — 저장소의 시험 전부).
 """
 
 from __future__ import annotations
 
 import argparse
 import functools
-import json
-import math
 import subprocess
 import sys
 from collections.abc import Iterable, Mapping
@@ -33,18 +29,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app_deps import Declared, affected, load_table  # noqa: E402
 from paths import kind  # noqa: E402
-from pytest_shards import read_record, test_files  # noqa: E402
 from tests_layout import touched as _touched  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-#: 조각 하나가 맡을 시험 시간(기록 기준, 초). 기록 합 ~720초 → 전부면 5조각, 조각마다 xdist 로 ~75초.
-#: 6조각(120초)이던 것을 5조각으로 줄였다(#1572) — CI 이미지를 한 번만 굽고 조각은 불러오기만 해서(굽기 61초 → 불러오기 20초)
-#: 조각의 시험 밖 시간이 ~70초가 됐다. 조각 시간 ≈ 70 + 시험 본문이라 5조각이면 150초 안쪽이다. 작업마다 3분 규칙이라 조각을 더 쪼개
-#: 맞추지 않고 시험·준비를 줄여 이 수를 내려 간다(docs/ops/ci-speed.md).
-SHARD_SECONDS = 150.0
-MAX_SHARDS = 5
 #: 통합 시험마다 닿는 앱 — 시험 파일 전부를 읽어 1초 남짓이라 한 번만
 touched = functools.cache(_touched)
+BACKEND = ROOT / "backend"
+
+
+def test_files(backend: Path = BACKEND) -> list[str]:
+    """backend/ 기준 시험 파일 — `tests/`(통합·구조)와 앱마다 `<앱>/tests/`(#1087). python_files=test_*.py."""
+    found = [*(backend / "tests").rglob("test_*.py"), *backend.glob("*/tests/**/test_*.py")]
+    return sorted({p.relative_to(backend).as_posix() for p in found})
 
 
 def select(
@@ -93,27 +89,16 @@ def select(
     return out
 
 
-def shard_count(chosen: Iterable[str], durations: Mapping[str, float]) -> int:
-    chosen = list(chosen)
-    known = list(durations.values())
-    default = sum(known) / len(known) if known else 1.0
-    cost = sum(durations.get(f, default) for f in chosen)
-    return max(1, min(MAX_SHARDS, math.ceil(cost / SHARD_SECONDS)))
-
-
 def plan(changed: list[str] | None) -> dict[str, str]:
     files = test_files()
     chosen = None if changed is None else select(changed, load_table(), files, touched())
     if chosen is not None and chosen >= set(files):
         chosen = None
     if chosen is not None and not chosen:
-        return {"PYTEST": "0", "ALL": "0", "MATRIX": json.dumps({"include": []}), "FILES": ""}
-    n = shard_count(files if chosen is None else chosen, read_record())
-    include = [{"name": f"pytest-{i}of{n}", "args": f"pytest {i}/{n}"} for i in range(1, n + 1)]
+        return {"PYTEST": "0", "ALL": "0", "FILES": ""}
     return {
         "PYTEST": "1",
         "ALL": "1" if chosen is None else "0",
-        "MATRIX": json.dumps({"include": include}, separators=(",", ":")),
         "FILES": "" if chosen is None else " ".join(sorted(chosen)),
     }
 

@@ -23,7 +23,7 @@ class ThisRepo(unittest.TestCase):
         self.assertEqual(out.stdout.strip(), playwright_image.REF_FILE.read_text().strip())
 
     def test_the_workflow_runs_e2e_in_the_image_without_installing_system_packages(self) -> None:
-        pr = (playwright_image.ROOT / ".github/workflows/pr-check.yml").read_text()
+        pr = (playwright_image.ROOT / ".github/workflows/e2e-app.yml").read_text()  # PR 검사·매시 e2e 가 같이 부르는 e2e 앱 잡
         self.assertIn("CODEMIT_E2E_PLAYWRIGHT_IMAGE: 1", pr)
         self.assertNotIn("--with-deps", pr)
         self.assertNotIn("install-deps", pr)

@@ -113,16 +113,8 @@ def _local_limit_applies() -> bool:
 
 
 def pytest_collection_modifyitems(session, config, items):
-    # xdist 워커는 각자 전체를 수집한다 — 판정은 아래 컨트롤러 걸이가 한 번 한다.
-    if hasattr(config, "workerinput") or config.pluginmanager.hasplugin("dsession"):
-        return
     if _local_limit_applies() and len(items) > _LOCAL_TEST_LIMIT:
         raise pytest.UsageError(_local_limit_message(len(items)))
-
-
-def pytest_xdist_node_collection_finished(node, ids):
-    if _local_limit_applies() and len(ids) > _LOCAL_TEST_LIMIT:
-        pytest.exit(_local_limit_message(len(ids)), returncode=4)
 
 
 @pytest.hookimpl(wrapper=True)
@@ -171,46 +163,16 @@ def _cpu_key(nodeid: str) -> str:
 
 # --- 시험 DB 는 템플릿에서 복제한다 (#755) ------------------------------------------
 #
-# pytest-django 의 `django_db_setup` 을 덮는다. xdist 컨트롤러가 워커를 띄우는 동안 템플릿 DB 를
-# 만들어 마이그레이션하고, 워커는 복제한다 — 왜·어떻게는 `tests/db_template.py` 의 docstring.
-# 워커당 첫 시험의 setup 에 복제 비용(1초 미만)만 남고 마이그레이션(약 7.5초)은 어느 시험에도
-# 붙지 않는다(`-n 0` 은 픽스처가 처음 쓰일 때 만들어 그 시험 하나에 붙는다).
+# pytest-django 의 `django_db_setup` 을 덮는다. 템플릿 DB 를 한 번 마이그레이션하고 시험 DB 는 거기서 복제한다 —
+# 왜·어떻게는 `tests/db_template.py` 의 docstring. 시험을 프로세스로 가르지 않으니(xdist 없음) 템플릿은 이 프로세스
+# 하나가 만들고, 픽스처가 처음 쓰일 때 선다.
 # `--reuse-db`·`--no-migrations` 는 이 길에 없다 — CI 는 매번 새 DB 컨테이너이고, 마이그레이션
 # 자체를 시험하는 것(#453, 배포 가드)과 syncdb 는 어긋난다.
 
 
-def pytest_configure_node(node):
-    # xdist 컨트롤러가 워커를 띄울 때 — 세션 표를 넘겨 모두가 같은 템플릿을 알아본다.
-    from tests.db_template import WORKERINPUT_KEY, session_token
-
-    node.workerinput[WORKERINPUT_KEY] = session_token(node.config)
-
-
-@pytest.hookimpl(trylast=True)
-def pytest_sessionstart(session):
-    # xdist 컨트롤러에서, 워커를 띄운 뒤(trylast — dsession 다음)·시험을 나눠 주기 전에 템플릿을
-    # 만든다. 워커는 그동안 수집한다. 워커와 -n 0 은 픽스처가 처음 쓰일 때 만든다.
-    config = session.config
-    if (
-        hasattr(config, "workerinput")
-        or not config.pluginmanager.hasplugin("dsession")
-        or config.option.collectonly
-    ):
-        return
-    from pytest_django.plugin import blocking_manager_key
-
-    from tests.db_template import prebuild_template, session_token
-
-    with config.stash[blocking_manager_key].unblock():
-        prebuild_template(connections, token=session_token(config), verbosity=config.option.verbose)
-
-
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session):
-    # 컨트롤러(또는 -n 0 의 단일 프로세스)에서 워커가 전부 내려간 뒤(trylast — xdist 의 노드
-    # 정리 다음) 템플릿을 지운다. 워커 DB 는 pytest-django 의 보통 teardown 이 지운다.
-    if hasattr(session.config, "workerinput"):
-        return
+    # 세션이 끝나면 템플릿을 지운다. 시험 DB 는 pytest-django 의 보통 teardown 이 지운다.
     from django.conf import settings
 
     from tests.db_template import drop_template, template_db_name
@@ -242,7 +204,7 @@ def django_db_setup(  # noqa: PLR0917 - pytest-django 의 서명 그대로(의�
         old_config = setup_test_databases(
             connections,
             token=session_token(request.config),
-            worker_id=getattr(request.config, "workerinput", {}).get("workerid"),
+            worker_id=None,
             verbosity=verbosity,
         )
     yield

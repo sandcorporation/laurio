@@ -83,7 +83,7 @@ export default defineConfig({
   // 사건으로 한다.
   timeout: 3_000,
   // PLAYWRIGHT_JSON_OUTPUT_FILE 가 있으면 시험 시간 리포트도 남긴다(#1112) — e2e-two-pass.sh 가 패스마다 정한다.
-  // scripts/ci/e2e_durations.py 가 읽어 e2e 조각을 시간으로 나누는 기록을 만든다.
+  // 느린 시험 상위를 가려 줄일 몫을 정하는 데 쓴다(docs/ops/ci-speed.md) — 시험을 조각으로 나누는 데 쓰지 않는다.
   reporter: [
     ...(process.env.CI ? ([["github"], ["list"]] as const) : ([["list"]] as const)),
     ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? ([["json"]] as const) : []),

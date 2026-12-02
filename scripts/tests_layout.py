@@ -22,7 +22,6 @@
 from __future__ import annotations
 
 import ast
-import json
 import re
 import subprocess
 import sys
@@ -35,7 +34,6 @@ BACKEND = ROOT / "backend"
 TESTS = BACKEND / "tests"
 INTEGRATION = "integration"
 STAY = "tests"
-DURATIONS = ROOT / "scripts" / "ci" / "pytest-durations.json"
 
 sys.path.insert(0, str(ROOT / "scripts"))
 from app_deps import load_table  # noqa: E402
@@ -466,17 +464,6 @@ def apply(placements: dict[str, Placement]) -> None:
         new = relink(old, moved)
         if new != old:
             src.write_text(new, encoding="utf-8")
-
-    if DURATIONS.exists():
-        record: dict[str, float] = json.loads(DURATIONS.read_text())
-        files = _module_files()
-        fixed = {}
-        for key, value in record.items():
-            stem = Path(key).stem
-            if stem in files:
-                key = files[stem].relative_to(BACKEND).as_posix()
-            fixed[key] = value
-        DURATIONS.write_text(json.dumps(dict(sorted(fixed.items())), indent=2, ensure_ascii=False) + "\n")
 
 
 def main(argv: list[str]) -> int:
