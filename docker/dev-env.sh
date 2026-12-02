@@ -11,6 +11,10 @@
 #   eval "$(sh docker/dev-env.sh)"
 #   docker compose -f docker/compose.dev.yaml up -d
 #
+# 내릴 때는 `sh docker/dev-env.sh down` — 이 체크아웃의 프로젝트만 `down -v` 한다(#1589). compose.dev.yaml 은
+# 프로젝트 이름을 고정하지 않으니(`-p`·COMPOSE_PROJECT_NAME 이 없으면 풀리지 않는다) 이름 없는 `docker compose down -v`
+# 가 공용 스택을 겨누는 길은 없다. 공용 프로젝트 `codemit-dev`(오프셋 0)를 내리려면 `down --shared` 를 명시한다.
+#
 # **기본 체크아웃은 오프셋 0 이다.** CLAUDE.md 의 포트 표(55432·58000·16379·53000·
 # 53001)가 그대로 살아야 하고, 이미 떠 있는 스택과 사람의 습관도 그대로여야 한다.
 # 그 판정 기준은 이름이 아니라 **git 이 말하는 주 워크트리인가**이다 — 디렉터리
@@ -22,6 +26,23 @@
 # (`dev-stack-orphans.sh`) 둘로 본다 — 라벨만으로는 컨테이너가 없는 동안 주인이 없다.
 
 set -eu
+
+# 하위 명령: 인자 없음 = 환경 변수를 낸다(eval 용), `down [--shared]` = 이 체크아웃의 스택을 내린다.
+cmd=env
+shared=
+case "${1:-}" in
+  "") ;;
+  down)
+    cmd=down
+    case "${2:-}" in
+      "") ;;
+      --shared) shared=1 ;;
+      *) echo "dev-env.sh: 알 수 없는 옵션: $2 (쓸 수 있는 것: --shared)" >&2; exit 2 ;;
+    esac
+    [ $# -le 2 ] || { echo "dev-env.sh: 인자가 너무 많다" >&2; exit 2; }
+    ;;
+  *) echo "dev-env.sh: 알 수 없는 명령: $1 (인자 없이 eval 하거나 down [--shared])" >&2; exit 2 ;;
+esac
 
 # **거절은 stdout 으로도 말한다.** 이 스크립트는 `eval "$(sh docker/dev-env.sh)"` 로 불리고,
 # 명령 치환 안의 종료코드는 eval 이 삼킨다 — stdout 이 빈 채 끝나면 오프셋 변수가 비어 뒤따른
@@ -196,9 +217,21 @@ if command -v docker >/dev/null 2>&1; then
     docker volume create codemit-pnpm-store >/dev/null 2>&1 || true
 fi
 
+project=codemit-dev$( [ "$offset" -eq 0 ] || printf '%s' "-$offset" )
+
+if [ "$cmd" = down ]; then
+  # 공용 프로젝트(오프셋 0)는 남이 같이 쓴다 — 명시 옵션 없이는 내리지 않는다.
+  if [ "$project" = codemit-dev ] && [ -z "$shared" ]; then
+    echo "dev-env.sh: 이 체크아웃의 프로젝트는 공용 스택 $project 이다 — 정말 내리려면 down --shared" >&2
+    exit 1
+  fi
+  echo "dev-env.sh: $project 를 내린다(볼륨 포함)" >&2
+  exec docker compose -p "$project" -f "$root/docker/compose.dev.yaml" --profile '*' down -v --remove-orphans
+fi
+
 cat <<ENV
 unset -f docker 2>/dev/null || true
-export COMPOSE_PROJECT_NAME=codemit-dev$( [ "$offset" -eq 0 ] || printf '%s' "-$offset" )
+export COMPOSE_PROJECT_NAME=$project
 export CODEMIT_DB_PORT=$(( 55432 + slot ))
 export CODEMIT_API_PORT=$(( 58000 + slot ))
 export CODEMIT_EVENTS_PORT=$(( 58001 + slot ))

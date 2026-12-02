@@ -716,7 +716,8 @@ Django 가 둘로 가른다).
 그런 DB 가 있다면 볼륨째 다시 만든다:
 
 ```bash
-docker compose -f docker/compose.dev.yaml down -v
+sh docker/dev-env.sh down            # 주 워크트리(오프셋 0, 공용 스택)면 down --shared
+eval "$(sh docker/dev-env.sh)"
 docker compose -f docker/compose.dev.yaml up -d
 ```
 
