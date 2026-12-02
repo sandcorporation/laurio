@@ -28,6 +28,17 @@ e2e_key() {
   echo "$ctx-$compose"
 }
 
+# 레지스트리 요청은 가끔 EOF 로 끊긴다(#1572 첫 실행에서 올리기 하나가 그래서 실패해 실행이 취소됐다) — 세 번까지 다시 한다
+retry() {
+  local n
+  for n in 1 2 3; do
+    "$@" && return 0
+    echo "다시 시도($n/3): $*" >&2
+    sleep $((n * 3))
+  done
+  return 1
+}
+
 case "${1:-}" in
   repo) echo "$repo" ;;
   login)
@@ -38,11 +49,11 @@ case "${1:-}" in
     ;;
   have) docker manifest inspect "$repo:${2:?태그}" >/dev/null 2>&1 ;;
   push)
-    docker tag "${2:?로컬 이미지}" "$repo:${3:?태그}" && docker push -q "$repo:$3" >/dev/null
+    docker tag "${2:?로컬 이미지}" "$repo:${3:?태그}" && retry docker push -q "$repo:$3" >/dev/null
     ;;
   pull)
     started=$SECONDS
-    docker pull -q "$repo:${2:?태그}" >/dev/null && docker tag "$repo:$2" "${3:?로컬 이미지}" \
+    retry docker pull -q "$repo:${2:?태그}" >/dev/null && docker tag "$repo:$2" "${3:?로컬 이미지}" \
       && echo "받음 $2 ($((SECONDS - started))초)"
     ;;
   ci-tag) echo "ci-deps-$(python3 scripts/ci/ci_deps_key.py)" ;;

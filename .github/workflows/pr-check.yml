@@ -26,8 +26,10 @@
 # ref 에서 저장한 캐시는 다른 PR 이 못 읽는다. 저장은 release-cache.yml 의 cache 잡이 main 에서 한다(키가 없을 때만 굽는다).
 # 별도 권한(`actions: write`)이 필요 없다 — GHA 캐시 백엔드(type=gha) 대신 actions/cache 를 쓰는 까닭이다.
 #
-# 여기서 굽는 이미지는 amd64 시험용이고 레지스트리에 올리지 않는다(ctx·e2e 태그 없음). 배포할 arm64 이미지는
-# image.yml 이 main 에서 굽고 부팅 가드를 다시 돈다.
+# 여기서 굽는 이미지는 amd64 시험용이다. 배포할 arm64 이미지는 image.yml 이 main 에서 굽고 부팅 가드를 다시 돈다.
+# 시험용 이미지(CI 의존 이미지·e2e 이미지, #1572)는 굽는 잡 둘(ci-deps·e2e-images)이 ghcr 패키지 하나(pr-images)에 내용 해시 태그로 올리고
+# 조각이 받는다 — 태그가 있으면 굽는 잡이 돌지 않는다(plan 이 확인). 쓰기는 그 두 잡의 올리기 단계뿐(github.token, 새 secret 없음),
+# 포크 PR 은 읽기만 한다(없는 이미지는 조각이 직접 굽는다). 아티팩트로 넘기지 않는다(받기가 6~93초 흔들렸다).
 #
 # 보안(공개 저장소): `pull_request` 만(`pull_request_target` 금지), 호스팅 실행기만, secrets 를 쓰지 않는다(값은
 # scripts/ci/*.env 의 CI 전용 가짜 값), 권한은 contents: read, 액션은 SHA 로 고정한다. 잡 권한을 넓히는 곳은 둘뿐(#1139):
