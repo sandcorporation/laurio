@@ -49,17 +49,18 @@ def test_production_with_both_keys_turns_sealing_on_and_silences_nothing():
     )
 
 
-def test_production_check_deploy_is_clean_with_and_without_the_keys():
-    for env in (
-        {},
-        {"KIT_ENCRYPTION_KEYS": _FAKE_ENCRYPTION_KEYS, "KIT_BLIND_INDEX_KEY": _FAKE_INDEX_KEY},
-    ):
-        code = (
-            "import django; django.setup(); from django.core.management import call_command; "
-            "call_command('check', deploy=True, fail_level='WARNING')"
-        )
-        result = boot_process.run(["-c", code], {**_production_env(), **env})
-        assert result.returncode == 0, result.stderr
+_DEPLOY_CHECK = (
+    "import django; django.setup(); from django.core.management import call_command; "
+    "call_command('check', deploy=True, fail_level='WARNING')"
+)
+
+
+def test_production_check_deploy_is_clean_without_the_keys():
+    result = boot_process.run(["-c", _DEPLOY_CHECK], _production_env())
+    assert result.returncode == 0, result.stderr
+
+
+# 키가 있는 쪽의 `check --deploy` 는 PR 검사의 정적 단계(`scripts/ci/deploy-check.env` 의 가짜 키)가 매번 돈다.
 
 
 def test_production_with_a_malformed_key_does_not_boot_clean():
