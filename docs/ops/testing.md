@@ -312,8 +312,11 @@ DATABASE … TEMPLATE` 로 복제한다 — **워커당 첫 시험의 setup 은 
 파일의 내용 해시다**(#1575, `schema_fingerprint`). 세션이 끝나도 템플릿을 지우지 않아, 마이그레이션·모델이 그대로면 다음 실행이 지난
 템플릿을 복제만 한다(로컬 `scripts/test.sh backend tests/test_cpu_speed.py` 벽시계 **13.0초 → 4.0초**). 새 마이그레이션이 있으면 해시가
 달라 그대로 migrate 해서 새로 만든다(체크아웃마다 템플릿 하나). `--reuse-db`·`--no-migrations` 는 쓰지 않는다 — 시험이 쓴 DB 를 다시
-쓰는 것이 아니고 템플릿은 복제만 된다. PR 검사의 postgres 는 잡마다 새 tmpfs 컨테이너라 거기서는 늘 처음 만든다 — 이 재사용은
-DB 가 오래 사는 로컬에서 듣는다. `-n` 으로 띄운 실행은 DB 를 안 쓰는 시험만 골라도 템플릿 값을 치른다(처음 한 번 약 9초, 재사용이면
+쓰는 것이 아니고 템플릿은 복제만 된다. PR 검사의 postgres 는 잡마다 새 tmpfs 컨테이너라 거기서는 템플릿을 덤프로 건넨다 — pytest 조각 잡이
+`actions/cache`(키 = 마이그레이션·모델·앱 설정·`db_template.py`·`uv.lock` 해시)로 `pgtpl-…` 폴더를 복원하면 `scripts/ci/pgtpl.sh restore` 가
+`pg_restore` 로 템플릿 DB 를 되살리고(약 1초, 덤프 0.5MB), 시험 뒤 `save` 가 덤프를 남긴다(복원한 덤프가 있으면 다시 쓰지 않는다).
+맞는지는 덤프가 아니라 DB COMMENT 의 표가 가른다 — 낡은 덤프는 `ensure_template` 이 지우고 다시 migrate 하니 느려질 뿐 틀리지 않는다.
+캐시는 같은 ref 의 다음 실행이 받는다(PR 의 재 push, main 뒤따른 검사가 채우면 다른 PR 도 — 병합 대기열 ref 의 캐시는 PR 이 못 읽는다). `-n` 으로 띄운 실행은 DB 를 안 쓰는 시험만 골라도 템플릿 값을 치른다(처음 한 번 약 9초, 재사용이면
 복제 몫) — 컨트롤러는 어느 시험이 DB 를 쓰는지 모른다.
 
 **수집은 컴파일이 반이다**(#1575 측정, 백엔드 시험 전부 `--collect-only` 한 프로세스): pyc 가 없으면(CI 이미지) 8.2초, 있으면

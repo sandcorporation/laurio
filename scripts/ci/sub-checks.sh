@@ -59,9 +59,15 @@ case "${1:-all}" in
     ;;
 esac
 
+# 시험 DB 템플릿 덤프(#1575) — 워크플로가 복원한 폴더가 있으면 pytest 묶음 앞뒤로 되살리고 남긴다(pgtpl.sh)
+pgtpl="${CODEMIT_PGTPL_CACHE:-}"
+case "${1:-all}" in all|pytest) ;; *) pgtpl="" ;; esac
+[ -z "$pgtpl" ] || bash scripts/ci/pgtpl.sh restore "$pg" "$pgtpl"
+
 status=0
 # CODEMIT_PYTEST_FILES(#1088): PR 의 선택 실행이 고른 시험 파일 — 없으면 전부(pytest_shards.py)
 docker run --name "$box" --network "$net" --env-file scripts/ci/backend-test.env -e CI=true -e CODEMIT_PYTEST_FILES \
   ${mounts[@]+"${mounts[@]}"} "$image" bash scripts/ci/sub-checks-inside.sh "$@" || status=$?
 docker cp "$box:/repo/test-results/." test-results/ >/dev/null 2>&1 || true
+[ -z "$pgtpl" ] || bash scripts/ci/pgtpl.sh save "$pg" "$pgtpl"
 exit "$status"
