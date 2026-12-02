@@ -28,7 +28,13 @@ case "${1:-}" in
     ;;
   get)
     bash scripts/ci/pr-images.sh login >/dev/null
-    bash scripts/ci/pr-images.sh pull "$tag" "$LOCAL"
+    # 사이드카 postgres 이미지도 같이 받는다(네트워크 두 줄이 겹친다) — sub-checks.sh 가 곧 띄운다
+    docker pull -q postgres:17-alpine >/dev/null 2>&1 &
+    pg_pull=$!
+    rc=0
+    bash scripts/ci/pr-images.sh pull "$tag" "$LOCAL" || rc=1
+    wait "$pg_pull" || true
+    exit "$rc"
     ;;
   *)
     echo "사용: ci-image.sh build | push | get" >&2
