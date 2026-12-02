@@ -1,0 +1,136 @@
+// 백엔드 OpenAPI 스키마의 응답 꼴로 만든 시험 자료 — 필드가 사라지거나 이름이 바뀌면 `tsc` 가 잡는다.
+import type { components } from "@codemit/bff-client/schema";
+
+type S = components["schemas"];
+
+export function me(over: Partial<S["MeOut"]> = {}): S["MeOut"] {
+  return {
+    id: 1,
+    username: "kim",
+    email: "kim@example.test",
+    has_developer_profile: false,
+    has_sponsor_profile: false,
+    ...over,
+  };
+}
+
+export function joinPreview(over: Partial<S["JoinPreviewOut"]> = {}): S["JoinPreviewOut"] {
+  return {
+    class_id: 7,
+    class_name: "가입 시험 클래스",
+    instructor_display_name: "김소유",
+    instructor_display_names: ["김소유"],
+    open_problem_count: 1,
+    member_count: 0,
+    archived: false,
+    already_joined: false,
+    suggested_name: null,
+    ...over,
+  };
+}
+
+export function classOut(over: Partial<S["ClassOut"]> = {}): S["ClassOut"] {
+  return {
+    agent_models: [],
+    anthropic_key_selectable: false,
+    archived: false,
+    created_at: "2026-12-01T09:00:00Z",
+    default_model: "gpt-4.1-mini",
+    default_model_is_reasoning: false,
+    default_reasoning_effort: "",
+    grading_method_options: [
+      { value: "single", selectable: true },
+      { value: "agent", selectable: false },
+    ],
+    has_openai_key: false,
+    has_submissions: false,
+    id: 7,
+    instructor_display_name: "김소유",
+    join_code: "abc123",
+    member_count: 0,
+    my_instructor_display_name: "김소유",
+    name: "시험 클래스",
+    oversize_agent_model: "gpt-5-mini",
+    oversize_policy: "reject",
+    problem_count: 0,
+    quality_method: "single",
+    role: "owner",
+    scored_attempt_count: 0,
+    scoring_connection_kind: "none",
+    scoring_method: "single",
+    scoring_quota_exhausted: false,
+    scoring_server_unreachable: false,
+    signal_rev: 0,
+    token_usage_estimated: 0,
+    token_usage_total: 0,
+    ...over,
+  };
+}
+
+export function checklistItem(over: Partial<S["ChecklistItemOut"]> = {}): S["ChecklistItemOut"] {
+  return { grade: "required", hidden: false, id: 11, label: "통과 조건", order: 0, points: 1, required: true, ...over };
+}
+
+export function problemOut(over: Partial<S["ProblemOut"]> = {}): S["ProblemOut"] {
+  return {
+    available_transitions: [],
+    checklist_items: [],
+    classroom_id: 7,
+    deletable: true,
+    description: "",
+    effective_model: "gpt-4.1-mini",
+    effective_model_is_reasoning: false,
+    effective_reasoning_effort: "",
+    gradability_warnings: [],
+    grading_guideline_text: "",
+    grading_strictness: "standard",
+    id: 21,
+    instructor_note: "",
+    member_count: 0,
+    model: "",
+    model_is_reasoning: false,
+    order: 0,
+    participant_attempt_count: 0,
+    passed_count: 0,
+    quality_public: false,
+    reasoning_effort: "",
+    scoring_model_rejected: false,
+    status: "draft",
+    submission_formats: ["repository"],
+    syntax_check_enabled: true,
+    title: "시험 문제",
+    ...over,
+  };
+}
+
+export function memberOut(over: Partial<S["MemberOut"]> = {}): S["MemberOut"] {
+  return { display_name: "참여자", expelled: false, id: 31, is_instructor: false, joined_at: "2026-12-01T09:00:00Z", left: false, ...over };
+}
+
+export function scoringModels(over: Partial<S["ScoringModelCatalogOut"]> = {}): S["ScoringModelCatalogOut"] {
+  return {
+    models: [
+      { id: "gpt-4.1-mini", is_reasoning_model: false, label: "gpt-4.1-mini" },
+      { id: "gpt-5-mini", is_reasoning_model: true, label: "gpt-5-mini" },
+    ],
+    source: "static",
+    ...over,
+  };
+}
+
+export function scoringCost(over: Partial<S["ScoringCostEstimateOut"]> = {}): S["ScoringCostEstimateOut"] {
+  return {
+    attempts_per_participant: 1,
+    attempts_per_participant_measured: false,
+    baseline_model_id: "gpt-4.1-mini",
+    basis: "default",
+    krw_per_usd: 1400,
+    min_sample_count: 5,
+    participant_count: 0,
+    rows: [],
+    sample_count: 0,
+    source_size_bands: [],
+    unit: "KRW",
+    ...over,
+  };
+}
