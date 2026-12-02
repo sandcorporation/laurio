@@ -249,8 +249,11 @@ run_target() {
   while IFS= read -r name; do envs+=(-e "$name"); done < <(compgen -e | grep -E '^(CODEMIT_|E2E_|INTERNAL_API_TOKEN$|PLAYWRIGHT_WORKERS$|CI$|GITHUB_ACTIONS$)')
   # 작은따옴표 안은 안쪽 셸이 펼친다, CODEMIT_E2E_PATHS 는 공백으로 나눈 경로 목록이다
   # shellcheck disable=SC2016,SC2086
+  # corepack 이 pnpm 을 받는 곳은 호스트의 캐시를 그대로 쓴다(#1572) — 패스마다 새 컨테이너가 pnpm 을 다시 내려받던 2~3초가 없다
+  corepack_cache="${COREPACK_HOME:-$HOME/.cache/node/corepack}"
+  mkdir -p "$corepack_cache"
   docker run --rm --init --network host --ipc host --user "$(id -u):$(id -g)" \
-    -v "$PWD:$PWD" -w "$PWD" -e HOME=/tmp -e COREPACK_HOME=/tmp/corepack -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    -v "$PWD:$PWD" -v "$corepack_cache:/tmp/corepack" -w "$PWD" -e HOME=/tmp -e COREPACK_HOME=/tmp/corepack -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     "${envs[@]}" "$pw_image" \
     bash -c 'mkdir -p /tmp/bin && corepack enable --install-directory /tmp/bin && PATH=/tmp/bin:$PATH exec frontend/scripts/e2e-two-pass.sh "$@"' \
     _ "$1" ${CODEMIT_E2E_PATHS:-}

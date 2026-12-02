@@ -98,10 +98,12 @@ services:
     # **요청마다 한 줄을 stdout 에 적는다**(#699) — 메서드·경로·상태·응답 바이트·걸린 ms·
     # 워커 pid. 시각은 `e2e.sh` 가 로그를 거둘 때 붙이는 Docker 타임스탬프(나노초)가 맡는다
     # (gunicorn 의 `%(t)s` 는 초 단위라 3초 정지를 가르지 못한다). 배포 compose 는 그대로다.
+    # migrate 와 seed_dev_data 는 파이썬 프로세스 하나에서 부른다(#1572) — `manage.py` 를 따로 두 번 치면 Django 를 두 번 불러 기동마다 ~4초가 더 들었다.
+    # `call_command` 는 시스템 검사를 건너뛴다(검사는 static 잡의 `manage.py check` 가 한다).
     # 옵션은 gunicorn 과 한 줄에 둔다 — 더 들여 쓴 줄은 접힘(`>`)에서도 줄바꿈이 남아 sh 가
     # 다른 명령으로 읽고, 줄 끝 `\` 은 compose 가 먹는다(실측).
     command: >
-      sh -c "python manage.py shell -c \"from django.core.management import call_command as run; run('migrate', interactive=False); run('seed_dev_data')\" &&
+      sh -c "python manage.py shell -c \"from django.core.management import call_command as c; c('migrate', interactive=False); c('seed_dev_data')\" &&
              exec gunicorn -c config/gunicorn.conf.py config.wsgi:application --bind 0.0.0.0:8000 --workers 4 --access-logfile - --access-logformat '%(r)s %(s)s %(B)s %(M)sms pid=%(p)s'"
 
   # 이벤트 서비스(ADR-0046, #379) — `backend`와 같은 이유로 마운트를 걷는다.
