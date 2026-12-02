@@ -187,6 +187,16 @@ INSTALLED_APPS = [
     "ops_metrics",
     # 건의·버그 제보(#1237 스펙) — 두 앱이 함께 쓰는 공유층.
     "feedback",
+    # 공용 키트(스펙 #1553, `vendor/`). 운영자 세션·권한·감사에만 얇게 쓴다 — 참가자 JWT·자체 OAuth·MCP·
+    # 결제·개인정보는 앱 그대로다. 키트 앱 라벨은 `kit_<모듈>` 이라 앱 테이블과 겹치지 않는다.
+    "sandcorp_kit.core",
+    # 감사(스펙 #1553 T03) — 운영자 로그인·로그아웃·거절을 새로 기록한다. 앱의 기존 기록(`HostingPermissionChange`·
+    # `ConnectedAppWrite`·장부)은 그대로 둔다(이중 기록 감수).
+    "sandcorp_kit.audit",
+    # 권한(스펙 #1553 T04) — 운영자 역할을 `is_staff`·`is_superuser`·`is_active` 의 파생으로 얹는다.
+    "sandcorp_kit.perm",
+    # 세션 로그인(스펙 #1553 T07) — 운영자 로그인 판단만 스위치 `KIT_OPERATOR_LOGIN` 뒤에서 옮긴다. 참가자 JWT·소셜·자체 OAuth·MCP 는 앱 그대로.
+    "sandcorp_kit.auth",
 ]
 
 MIDDLEWARE = [
@@ -216,6 +226,9 @@ MIDDLEWARE = [
     # 아직 리버스 프록시가 없다. STATIC_ROOT 에 산출물이 없으면 그냥 통과시킬
     # 뿐이라 아무 비용도 들지 않는다.
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    # 키트 세션·Bearer 경계(스펙 #1553 T07) — 세션 쿠키와 Bearer 가 한 요청에 함께 오면 400, Bearer 만이면 CSRF 면제.
+    # `SessionMiddleware`·`CsrfViewMiddleware` 앞이어야 한다. 운영자는 Bearer 를 안 보내고 참가자 BFF 는 쿠키를 넘기지 않는다.
+    "sandcorp_kit.auth.middleware.CredentialBoundary",
     "django.contrib.sessions.middleware.SessionMiddleware",
     # 운영자 경로의 변경 요청에 Origin 검증을 건다(#43, ADR-0016 의 성립 조건).
     # 세션 미들웨어 뒤에 두어 request.scheme·get_host() 가 준비된 상태에서 본다.
@@ -226,12 +239,66 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "accounts.middleware.JWTAuthenticationMiddleware",
+    # 공용 키트(스펙 #1553, `core/kit_bridge.py`) — JWT 가 인증한 참가자를 키트 `Principal` 로 보이게 한다. JWT 뒤,
+    # 키트 `TenantMiddleware` 앞이어야 한다(`TenantMiddleware` 가 이 주입을 먼저 본다). 세션 사용자(운영자)가 있으면
+    # 아무것도 걸지 않는다. 최종 순서는 `tests/test_kit_middleware_order.py` 가 지킨다.
+    "core.kit_bridge.ParticipantPrincipalMiddleware",
+    # 키트 감사 문맥(요청 id·IP·주체) — Tenant 앞이어야 테넌트 거부도 기록한다. IP 는 `REMOTE_ADDR` 그대로(BFF 뒤라
+    # 컨테이너 주소 — 스펙 E15, 키트 형식 raw).
+    "sandcorp_kit.audit.middleware.AuditMiddleware",
+    # 키트 테넌트 문맥(단일 모드 — 기본 테넌트 하나)과 세션 주체. `AuthenticationMiddleware` 뒤여야 한다.
+    "sandcorp_kit.core.middleware.TenantMiddleware",
+    # 세션 주체(운영자)의 실효 스코프를 역할로 채운다 — Tenant 뒤여야 한다. 이게 없으면 세션 주체 `scopes` 가 비어 있다.
+    "sandcorp_kit.perm.effective.ScopeMiddleware",
     # 요청 하나 = PlatformPolicy 스코프 하나(#145, ADR-0023) — 그 안에서 `policies.scope.
     # current_policy()` 는 첫 호출에 한 번만 SELECT 한다.
     "policies.middleware.PolicyScopeMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
+
+# --- 공용 키트(스펙 #1553) -----------------------------------------------------
+# 단일 테넌트 — 앱 코드는 테넌트를 모른다(기본 테넌트 한 행, T02).
+SANDCORP_KIT = {
+    "TENANCY": "single",
+    # 키트 시스템 검사 `kit_core.E141` — 메일은 키트 가드(`GuardedBackend`)를 거쳐야 하고, 가드가 감싸는 안쪽
+    # 백엔드가 이 값이다. 앱은 메일을 직접 보내지 않으며(`send_mail`·`get_connection` 호출 없음), 안쪽은 지금까지
+    # Django 기본이던 SMTP 그대로다 — 보내는 길이 바뀌지 않는다.
+    "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+}
+EMAIL_BACKEND = "sandcorp_kit.core.mail.GuardedBackend"
+# 운영자 판정 스위치(스펙 #1553 T05·T06). `legacy`(기본)는 앱 판정이 정하고 키트 스코프 판정은 견주어 세기만 한다(그림자,
+# `core/kit_authz.py`). `kit` 은 원천(`is_staff`·`is_superuser`)과 파생(스코프)이 둘 다 맞을 때만 허용한다. 되돌리기는 환경변수를
+# `legacy` 로 두고 재시작 — 재배포가 없다. 켜는 것은 운영 담당 몫이다(그림자 불일치 0 을 하루 본 뒤).
+KIT_OPERATOR_AUTH = _env("CODEMIT_KIT_OPERATOR_AUTH", "legacy")
+if KIT_OPERATOR_AUTH not in {"legacy", "kit"}:
+    raise ImproperlyConfigured(f"CODEMIT_KIT_OPERATOR_AUTH 는 legacy 또는 kit 이다: {KIT_OPERATOR_AUTH!r}")
+
+# 운영자 로그인 판단 스위치(스펙 #1553 T07). `legacy`(기본)는 앱의 로그인 뷰가 판단하고, `kit` 은 키트 `auth.session` 이 판단한다 — 같은
+# 아이디 실패 5회/15분 잠금(429 `login_locked`)이 새로 생긴다. 응답 문구·401/403 구분·쿠키명·Origin 검사는 같다. 어느 모드에서든 세션에는
+# `ModelBackend` 경로만 박혀 스위치를 되돌려도 만들어진 세션이 산다. 되돌리기는 환경변수 `legacy` + 재시작.
+KIT_OPERATOR_LOGIN = _env("CODEMIT_KIT_OPERATOR_LOGIN", "legacy")
+if KIT_OPERATOR_LOGIN not in {"legacy", "kit"}:
+    raise ImproperlyConfigured(f"CODEMIT_KIT_OPERATOR_LOGIN 는 legacy 또는 kit 이다: {KIT_OPERATOR_LOGIN!r}")
+# 키트 인증 백엔드: 「운영자만 로그인」을 인증 단계에서 건다. 둘째 `ModelBackend` 는 세션 복원용이다(`accounts/auth_backends.py`).
+AUTHENTICATION_BACKENDS = [
+    "accounts.auth_backends.OperatorOnlyBackend",
+    "django.contrib.auth.backends.ModelBackend",
+]
+# 감사 해시 사슬 — 행마다 앞 행의 해시를 이어 사후 변조를 잡는다(`manage.py kit_audit_verify`).
+SANDCORP_KIT["AUDIT"] = {"HASH_CHAIN": True}
+# 운영자 전역 역할 둘 — 값은 `{"name", "scopes"(목록)}` 사전이다(집합이면 부팅이 실패한다). 스코프는 현재 `OperatorAuth` 가
+# 가르는 것과 같다: `operator.access`(운영자 표면), `operator.manage`(운영자 관리 — 지금의 `SuperuserOperatorAuth`).
+# 키트 기본 역할 넷(owner·admin·staff·viewer)은 만들어지지만 배정하지 않는다. 배정은 `accounts/kit_roles.py` 가 파생한다.
+# 로그인 감사에 입력한 아이디를 어떻게 남기나 — `hash`(같은 아이디의 반복 시도는 묶이고 원문은 남지 않는다). 잠금은 키트 기본(같은 아이디
+# 실패 5회/15분). `MODES` 는 세션뿐이다 — 인가 서버·자원 서버는 켜지 않는다(앱의 자체 OAuth·MCP 가 그대로다).
+SANDCORP_KIT["AUTH"] = {"MODES": ["session"], "LOGIN_ID_IN_AUDIT": "hash"}
+SANDCORP_KIT["PERM"] = {
+    "ROLES": {
+        "operator": {"name": "운영자", "scopes": ["operator.access"]},
+        "superoperator": {"name": "상위 운영자", "scopes": ["operator.access", "operator.manage"]},
+    }
+}
 
 TEMPLATES = [
     {
@@ -1314,6 +1381,10 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = IS_PRODUCTION_DEPLOYMENT
 SECURE_HSTS_PRELOAD = IS_PRODUCTION_DEPLOYMENT
 SESSION_COOKIE_SECURE = IS_PRODUCTION_DEPLOYMENT
 CSRF_COOKIE_SECURE = IS_PRODUCTION_DEPLOYMENT
+# 키트 시스템 검사 `kit_auth.W001`(세션 쿠키 Secure 꺼짐)은 deploy 전용이 아니라 일반 `check` 에서도 돈다. 개발·CI 는 HTTP 라 보안 쿠키가
+# 꺼져 있고(위), 전 환경에서 켜면 HTTP 개발 로그인이 깨진다. 그래서 이 ID 하나만 가린다 — 운영 대상에서는 목록이 비어 `check --deploy` 가
+# 회귀를 계속 잡는다. 키트가 이 검사를 배포 점검 전용으로 옮기면 이 줄을 지운다.
+SILENCED_SYSTEM_CHECKS = [] if IS_PRODUCTION_DEPLOYMENT else ["kit_auth.W001"]
 if IS_PRODUCTION_DEPLOYMENT:
     # AWS/OCI 배포는 로드밸런서가 TLS를 종단하고 백엔드까지는 평문 HTTP로 붙는다 —
     # 그 앞단이 원본 스킴을 이 헤더로 넘겨준다는 전제다. 이 헤더를 신뢰하는 로드밸런서를

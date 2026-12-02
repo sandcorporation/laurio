@@ -138,7 +138,7 @@ class GitObjects(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = pathlib.Path(tmp)
             _git(repo, "init", "-q")
-            for rel in ("backend/app.py", "docker/backend.Dockerfile", ".dockerignore", "classroom/page.tsx"):
+            for rel in ("backend/app.py", "vendor/python/kit.whl", "docker/backend.Dockerfile", ".dockerignore", "classroom/page.tsx"):
                 (repo / rel).parent.mkdir(parents=True, exist_ok=True)
                 (repo / rel).write_text(rel)
             _git(repo, "add", "-A")
@@ -183,7 +183,7 @@ class GitObjects(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = pathlib.Path(tmp)
             _git(repo, "init", "-q")
-            for rel in ("backend/app.py", "docker/backend.Dockerfile", ".dockerignore"):
+            for rel in ("backend/app.py", "vendor/python/kit.whl", "docker/backend.Dockerfile", ".dockerignore"):
                 (repo / rel).parent.mkdir(parents=True, exist_ok=True)
                 (repo / rel).write_text(rel)
             _git(repo, "add", "-A")
@@ -348,7 +348,7 @@ class ChangedServices(unittest.TestCase):
     `frontend/playwright.config.ts` 주석만 바뀐 커밋에 frontend 를 다시 띄웠다)."""
 
     FILES = (
-        ".dockerignore", "backend/app.py", "frontend/page.tsx", "operator/page.tsx", "classroom/page.tsx",
+        ".dockerignore", "backend/app.py", "vendor/python/kit.whl", "frontend/page.tsx", "operator/page.tsx", "classroom/page.tsx",
         "packages/shared/index.ts", "package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml",
         "docker/pgbouncer/entry.sh", "backend/scoring/agent_runner.py", "backend/scoring/selfloop.py", "backend/core/vendor_paths.py",
         "docker/entrypoint/wait.cjs",
@@ -392,6 +392,11 @@ class ChangedServices(unittest.TestCase):
     def test_a_shared_package_changes_the_three_apps(self) -> None:
         head = self.commit("packages/shared/index.ts", "changed")
         self.assertEqual(self.changed(self.base, head), ["frontend", "operator", "classroom"])
+
+    def test_the_pinned_kit_wheel_changes_only_the_backend(self) -> None:
+        """공용 키트 휠(#1553)은 backend 이미지가 COPY 한다 — 판을 올리면 backend 만 다시 굽는다."""
+        head = self.commit("vendor/python/kit.whl", "changed")
+        self.assertEqual(self.changed(self.base, head), ["backend"])
 
     def test_a_dockerfile_changes_only_its_service(self) -> None:
         head = self.commit("docker/search.Dockerfile", "changed")

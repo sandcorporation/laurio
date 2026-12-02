@@ -267,6 +267,44 @@ def _urlconf_of(path: Path) -> str:
 
 
 @pytest.fixture(scope="session", autouse=True)
+def _guarded_locmem_mail(django_test_environment):
+    """Django 시험 환경은 `EMAIL_BACKEND` 를 locmem 으로 바꾼다(#1555) — 그러면 시험 안 `call_command("check")` 가
+    키트 시스템 검사 `kit_core.E141`(메일은 `GuardedBackend` 를 거쳐야 한다)을 낸다. 키트 시험 도우미와 같은 모양으로
+    가드를 다시 씌우고 안쪽 백엔드 자리에 locmem 을 둔다 — 배포 설정과 같은 길로 시험하고 `mail.outbox` 는 그대로
+    쓰인다. 배포 값(SMTP)은 `config.settings` 에 그대로 남는다(`override_settings` 라 모듈 값을 건드리지 않는다)."""
+
+    from sandcorp_kit.core.mail import GUARDED_BACKEND
+
+    override = override_settings(
+        EMAIL_BACKEND=GUARDED_BACKEND,
+        SANDCORP_KIT={**settings.SANDCORP_KIT, "EMAIL_BACKEND": "django.core.mail.backends.locmem.EmailBackend"},
+    )
+    override.enable()
+    yield
+    override.disable()
+
+
+_security_writes_seen = 0
+
+
+@pytest.fixture(autouse=True)
+def _forget_kit_security_log(django_db_blocker):
+    """키트 보안 기록(#1557)은 업무 트랜잭션 밖의 별도 연결로 커밋돼 시험 트랜잭션을 롤백해도 남는다 — 앞 시험이
+    남긴 것을 이 시험 전에 지운다. 별도 연결 쓰기가 없었으면 아무것도 하지 않는다(키트 시험 도우미와 같은 모양)."""
+
+    global _security_writes_seen
+
+    from sandcorp_kit.audit.security import separate_writes
+    from sandcorp_kit.audit.testing import forget_committed_security_log
+
+    if separate_writes() == _security_writes_seen:
+        return
+    with django_db_blocker.unblock():
+        forget_committed_security_log()
+    _security_writes_seen = separate_writes()
+
+
+@pytest.fixture(scope="session", autouse=True)
 def _load_urlconf_before_any_test(request):
     """이 워커가 돌 시험의 URLconf 를 시험 전에 한 번씩 적재한다(2026-10-02).
 

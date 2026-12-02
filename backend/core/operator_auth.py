@@ -17,6 +17,8 @@ from django.conf import settings
 from django.http import JsonResponse
 from ninja.errors import HttpError
 
+from .kit_audit import security
+from .kit_authz import ACCESS_SCOPE, KIT, MANAGE_SCOPE, kit_decision, mode, shadow_compare
 from .observability import set_sentry_user_id
 
 # 세션 쿠키로 인증하는 표면들. 쿠키는 브라우저가 자동으로 실어 보내므로 이들의
@@ -78,6 +80,27 @@ class OperatorOriginMiddleware:
         return self.get_response(request)
 
 
+def _gate(request, scope: str, legacy_allowed: bool, legacy_reason: str, message: str) -> None:
+    """운영자 판정 한 칸 — 거절이면 보안 기록을 남기고 앱 문구의 403 을 올린다(키트 오류를 올리지 않는다).
+
+    `legacy`(기본)는 앱 판정이 정하고 키트 스코프 판정은 견주기만 한다(그림자, #1559). `kit` 은 **원천(`is_staff`·
+    `is_superuser`)과 파생(스코프)이 둘 다 맞을 때만** 허용한다 — 한쪽만 틀려도 거절(스펙 E14, #1560). 스위치는 설정
+    `KIT_OPERATOR_AUTH`(환경변수 `CODEMIT_KIT_OPERATOR_AUTH`)이고 `legacy` 로 돌리면 그림자 비교로 즉시 복귀한다.
+    """
+
+    if mode() == KIT:
+        kit_allowed, kit_reason = kit_decision(request, scope)
+        allowed = legacy_allowed and kit_allowed
+        reason = legacy_reason if not legacy_allowed else kit_reason
+    else:
+        shadow_compare(request, scope, legacy_allowed)
+        allowed, reason = legacy_allowed, legacy_reason
+    if not allowed:
+        # 거절을 감사에 남긴다(보안 기록 — 별도 연결, 실패해도 응답은 그대로다. #1557).
+        security(scope, reason)
+        raise HttpError(403, message)
+
+
 class OperatorAuth:
     """세션으로 Operator 를 식별한다.
 
@@ -97,8 +120,7 @@ class OperatorAuth:
         user = getattr(request, "user", None)
         if user is None or not user.is_authenticated or not user.is_active:
             return None
-        if not user.is_staff:
-            raise HttpError(403, "Operator 권한이 필요합니다.")
+        _gate(request, ACCESS_SCOPE, user.is_staff, "not_staff", "Operator 권한이 필요합니다.")
         # 운영자 화면에서 난 오류도 누구에게 났는지 알아야 한다 — JWT 경로
         # (accounts.middleware)와 같이 내부 id 하나만 붙인다.
         set_sentry_user_id(user.pk)
@@ -116,6 +138,5 @@ class SuperuserOperatorAuth(OperatorAuth):
         user = super().__call__(request)
         if user is None:
             return None
-        if not user.is_superuser:
-            raise HttpError(403, "Operator 를 관리하려면 상위 등급이 필요합니다.")
+        _gate(request, MANAGE_SCOPE, user.is_superuser, "not_superuser", "Operator 를 관리하려면 상위 등급이 필요합니다.")
         return user

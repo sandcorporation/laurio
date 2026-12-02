@@ -11,14 +11,24 @@
 
 from __future__ import annotations
 
+import logging
+
+from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model, login, logout
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.http import HttpRequest
 from ninja import Router, Schema
 from pydantic import Field
 from ninja.errors import HttpError
 
+from core.kit_audit import note_logout_audit_failure, security
 from core.operator_auth import OperatorAuth, SuperuserOperatorAuth
+from sandcorp_kit.audit.record import record_change
+from sandcorp_kit.auth.errors import InvalidCredentials, LoginLocked
+from sandcorp_kit.auth.session import login_password
+from sandcorp_kit.auth.session import logout as kit_logout
+
+from .auth_backends import MODEL_BACKEND
 
 from .operators import (
     OperatorInvariantError,
@@ -26,6 +36,10 @@ from .operators import (
     deactivate_operator,
     reactivate_operator,
 )
+
+logger = logging.getLogger("core.kit_totp_unexpected")
+#: 키트 세션 로그인이 TOTP 단계를 기다릴 때 세션에 두는 대기 표시의 키(`sandcorp_kit.auth.session._PENDING`). 운영자 TOTP 는 꺼져 있어 쓰일 일이 없다.
+KIT_PENDING_KEY = "kit_auth_pending"
 
 router = Router(tags=["operator"], auth=OperatorAuth())
 
@@ -67,23 +81,12 @@ class ErrorOut(Schema):
 _LOGIN_FAILED = "아이디 또는 비밀번호가 올바르지 않습니다."
 
 
-@router.post("/login", response={200: OperatorOut, 401: ErrorOut}, auth=None)
-def operator_login(request: HttpRequest, payload: OperatorLoginIn):
-    """세션을 연다. `Origin` 검증은 미들웨어가 이미 통과시킨 뒤다.
+# 같은 아이디의 실패가 많아 키트가 막은 로그인(`kit` 모드)의 단일 문구 — 아이디가 있는지와 무관하게 같다.
+_LOGIN_LOCKED = "로그인 실패가 많아 잠시 로그인할 수 없습니다. 잠시 뒤에 다시 시도하세요."
 
-    `authenticate()` 는 비활성 계정에 대해 None 을 돌려준다(ModelBackend 의
-    `user_can_authenticate`) — 그래서 여기서 따로 막지 않는다.
-    """
 
-    user = authenticate(request, username=payload.username, password=payload.password)
-    if user is None or not user.is_staff:
-        # Operator 가 아닌 계정이 올바른 비밀번호를 냈더라도 같은 문구다. 참가자는
-        # 애초에 비밀번호가 봉인되어 있지만(ADR-0013), 그 사실이 여기서 드러날
-        # 이유는 없다.
-        raise HttpError(401, _LOGIN_FAILED)
-
-    login(request, user)
-    return 200, OperatorOut(
+def _operator_out(user) -> OperatorOut:
+    return OperatorOut(
         id=user.id,
         username=user.username,
         is_superuser=user.is_superuser,
@@ -91,11 +94,87 @@ def operator_login(request: HttpRequest, payload: OperatorLoginIn):
     )
 
 
+@router.post("/login", response={200: OperatorOut, 401: ErrorOut, 429: ErrorOut}, auth=None)
+def operator_login(request: HttpRequest, payload: OperatorLoginIn):
+    """세션을 연다. `Origin` 검증은 미들웨어가 이미 통과시킨 뒤다.
+
+    스위치 `KIT_OPERATOR_LOGIN`(기본 `legacy`)이 로그인 **판단**을 가른다 — `legacy` 는 아래 앱의 판단, `kit` 은 키트 세션 로그인
+    (같은 아이디 실패 5회/15분 잠금이 새로 생긴다). 응답 문구·401/403 구분·쿠키명·Origin 검사는 어느 쪽이든 같다.
+    """
+
+    if getattr(settings, "KIT_OPERATOR_LOGIN", "legacy") == "kit":
+        return _kit_login(request, payload)
+    return _legacy_login(request, payload)
+
+
+def _legacy_login(request: HttpRequest, payload: OperatorLoginIn):
+    """`authenticate()` 는 비활성 계정에 대해 None 을 돌려준다(ModelBackend 의 `user_can_authenticate`) — 그래서 여기서 따로 막지 않는다."""
+
+    user = authenticate(request, username=payload.username, password=payload.password)
+    if user is None or not user.is_staff:
+        # Operator 가 아닌 계정이 올바른 비밀번호를 냈더라도 같은 문구다. 참가자는
+        # 애초에 비밀번호가 봉인되어 있지만(ADR-0013), 그 사실이 여기서 드러날
+        # 이유는 없다. 감사에서만 둘을 가른다 — 응답은 단일 문구이고 아이디는 싣지 않는다(#1557).
+        security("auth.login.failed", "invalid_credentials" if user is None else "not_operator")
+        raise HttpError(401, _LOGIN_FAILED)
+
+    # 변경 기록은 업무와 같은 트랜잭션이다 — 기록이 실패하면 `last_login` 도 되돌아가고 응답은 5xx 라
+    # 세션 쿠키가 나가지 않는다. 로그인 전이라 행위자는 익명이고 대상이 사용자다.
+    with transaction.atomic():
+        # 세션에 박히는 인증 백엔드 경로는 어느 모드에서든 `ModelBackend` 다 — `OperatorOnlyBackend` 경로가 박히면 스위치·설정을 되돌린
+        # 판에서 그 세션이 복원되지 않는다(`accounts/auth_backends.py`).
+        login(request, user, backend=MODEL_BACKEND)
+        record_change(
+            "auth.login.succeeded",
+            target_type="user",
+            target_id=user.pk,
+            changes={},
+            meta={"method": "password"},
+            tenant_id=None,
+        )
+    return 200, _operator_out(user)
+
+
+def _kit_login(request: HttpRequest, payload: OperatorLoginIn):
+    """키트 `login_password` 가 판단한다 — 잠금·실패 기록(`auth.login.failed`)·성공 기록(`auth.login.succeeded`)·세션 발급이 키트 몫이라
+    앱 쪽 감사 호출은 건너뛴다(중복 금지). 키트 오류는 여기서 앱 모양(`{detail, code}`)으로 옮긴다 — 두면 `TenantMiddleware.process_exception`
+    이 키트 오류 모양으로 답한다. 키트 안의 보안 기록이 실패하면 예외가 그대로 올라와 로그인이 5xx 다(인증 앞단이라 닫히는 쪽 실패)."""
+
+    try:
+        step = login_password(request, payload.username, payload.password)
+    except InvalidCredentials:
+        raise HttpError(401, _LOGIN_FAILED) from None
+    except LoginLocked:
+        return 429, ErrorOut(detail=_LOGIN_LOCKED, code="login_locked")
+    if step != "ok":
+        # 운영자 TOTP 는 켜지 않는다(E7) — 오면 안 되는 길이다. 대기 표시를 지우고 단일 실패 문구로 답한다.
+        request.session.pop(KIT_PENDING_KEY, None)
+        logger.error("core.kit_totp_unexpected: 운영자 로그인에서 TOTP 단계가 왔다")
+        raise HttpError(401, _LOGIN_FAILED)
+    return 200, _operator_out(request.user)
+
+
 @router.post("/logout", response={200: dict})
 def operator_logout(request: HttpRequest):
-    """세션을 지운다 — 다음 요청부터 그 자리에서 막힌다."""
+    """세션을 지운다 — 다음 요청부터 그 자리에서 막힌다. 세션 지우기는 감사 기록의 성패와 상관없다(실패는 로그·지표로 남긴다)."""
 
-    logout(request)
+    try:
+        # 기록은 안쪽 트랜잭션(세이브포인트)에서 — 실패해도 바깥 연결이 깨진 채로 남아 세션 삭제를 막지 않게 한다.
+        with transaction.atomic():
+            record_change(
+                "auth.logout",
+                target_type="user",
+                target_id=request.auth.pk,
+                changes={},
+                meta={},
+                tenant_id=None,
+            )
+    except Exception:  # noqa: BLE001 - 감사 장애가 로그아웃을 막으면 안 된다.
+        note_logout_audit_failure()
+    if getattr(settings, "KIT_OPERATOR_LOGIN", "legacy") == "kit":
+        kit_logout(request)
+    else:
+        logout(request)
     return 200, {"detail": "로그아웃되었습니다."}
 
 

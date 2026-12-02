@@ -36,6 +36,15 @@ ADR-0048이 amend). 스위치가 둘이다:
   겹쳐 쓴다 — dev·CI는 건드리지 않으므로 둘 다 켜진 채다(기존 유료 공모전
   테스트가 계속 초록인 이유).
 
+**운영자 판정 스위치**(#1553) — `CODEMIT_KIT_OPERATOR_AUTH=legacy|kit`(기본 `legacy`, `compose.prod.yaml` 의 backend env). `legacy` 는 앱의
+`OperatorAuth` 가 정하고 공용 키트 스코프 판정은 견주기만 한다(지표 `codemit_kit_shadow_mismatch_total`·로그 `core.kit_shadow_mismatch`).
+`kit` 은 앱과 키트가 둘 다 허용할 때만 연다. **켜는 것은 운영 담당 몫**이다 — 그림자 불일치 0 을 하루 본 뒤 `.env.prod` 에 한 줄을 넣고
+재시작한다. 되돌리기는 그 줄을 지우고 재시작(재배포 없음).
+
+**운영자 로그인 스위치**(#1561) — `CODEMIT_KIT_OPERATOR_LOGIN=legacy|kit`(기본 `legacy`, 같은 자리). `kit` 은 로그인 판단을 키트 세션 로그인으로 옮기고
+**같은 아이디 실패 5회/15분 잠금**이 생긴다(429 `login_locked`). 켜는 것은 운영 담당 몫이다. 잠긴 운영자는 15분 뒤 자동으로 풀리고, 급하면
+`docker compose … exec backend python manage.py unlock_operator_logins [--username U]`. 되돌리기는 줄을 지우고 재시작 — 이미 만든 세션은 그대로 산다.
+
 코드도 데이터도 지우지 않았다(ADR-0048) — 닫는 것은 표면뿐이다:
 
 - **백엔드가 거절한다(진짜 문).** 공모전 스위치가 꺼지면 목록·상세·홈 큐레이션·

@@ -12,6 +12,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
+from django.test import Client
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import override_settings
@@ -761,8 +762,10 @@ def test_failed_webhook_alone_leaves_contest_draft_with_no_ledger_entries(
     assert contest_row.status == Contest.Status.DRAFT
 
     ledger_id = contest_row.ledger_id
-    _login_operator(client)
-    entries = client.get(f"{LEDGER_URL}/contests/{ledger_id}/entries").json()
+    # 운영자는 별도 클라이언트로 본다 — 세션 쿠키와 참가자 Bearer 가 한 요청에 함께 오면 키트 `CredentialBoundary` 가 400 으로 거절한다(#1561).
+    operator = Client()
+    _login_operator(operator)
+    entries = operator.get(f"{LEDGER_URL}/contests/{ledger_id}/entries").json()
     assert entries == []
 
     # 실패로 종결된 뒤에도 같은 Contest로 결제를 다시 시작할 수 있다 — 새

@@ -23,6 +23,33 @@ Django + django-ninja. 하나의 `NinjaAPI` 에 라우터를 붙여 `/api` 아�
 걸린다. 그 오리진이 어긋나면 로그인을 포함한 모든 운영자 변경 요청이 조용히 403 이 된다 —
 fail-closed 라 구멍은 아니지만 원인을 찾기 어렵다.
 
+**운영자의 로그인·로그아웃·거절은 공용 키트 감사(`kit_audit`)에도 남는다**(#1557, 스펙 #1553). 변경 기록 `auth.login.succeeded` 는
+업무와 같은 트랜잭션이라 기록이 실패하면 로그인도 5xx 로 실패하고, `auth.logout` 은 예외다 — 세션 지우기가 먼저 보장돼 기록이 실패해도
+로그아웃은 끝나고 200 이며 실패는 로그 `core.kit_audit_failed`·지표 `codemit_kit_audit_logout_failures_total` 로 남는다. 보안 기록 `auth.login.failed`(까닭
+`invalid_credentials`·`not_operator` — 감사 안에서만 가른다, 응답은 단일 문구)·`operator.access`(비운영자 세션 403)·
+`operator.manage`(슈퍼유저 아님 403)는 별도 연결이라 실패해도 응답이 그대로다(`core/kit_audit.py` 의 `security()`,
+로그 `core.kit_audit_failed`·지표 `codemit_kit_audit_security_failures_total`). 해시 사슬이 켜져 있어
+`manage.py kit_audit_verify` 가 변조를 찾는다. 앱의 기존 기록(`HostingPermissionChange`·`ConnectedAppWrite`·장부)은 그대로다.
+감사 IP 는 `REMOTE_ADDR` 라 BFF 뒤에서는 컨테이너 주소다.
+
+**운영자 권한은 키트 `kit_perm` 에 역할로도 비친다**(#1558) — 원천은 그대로 `is_staff`·`is_superuser`·`is_active` 이고 역할은 거기서
+**파생**한다(`accounts/kit_roles.py`, 두 원천을 두지 않는다). 전역 역할 `operator`(스코프 `operator.access`)·`superoperator`
+(`operator.access`·`operator.manage`)를 User 저장(`post_save`) 한 지점에서 맞춘다 — 운영자는 기본 테넌트의 `active` 멤버십과 역할 배정을
+받고, 비활성화·강등은 배정만 지운다(멤버십은 `disabled` 로 바꾸지 않는다 — 비활성 멤버십은 공개 API 까지 뷰 앞에서 거절한다).
+`QuerySet.update` 처럼 신호가 없는 길은 `manage.py sync_operator_roles --all`(바뀐 수를 출력)이 잡는다. 참가자에게는 멤버십·역할이
+없다. 요청 주체의 `scopes` 는 `ScopeMiddleware` 가 채운다. 판정은 `OperatorAuth` 가 한다 — 그 안에서 키트 스코프 판정(`check`)을 **견주기만**
+한다(#1559, `core/kit_authz.py`): 앱과 키트가 다르면 로그 `core.kit_shadow_mismatch` 와 지표 `codemit_kit_shadow_mismatch_total` 만 남고
+응답은 앱 판정 그대로다(`codemit_kit_shadow_compared_total` 이 비교가 돌았다는 증거). 설정 `KIT_OPERATOR_AUTH` 기본 `legacy`.
+
+**운영자 로그인 판단은 스위치 `KIT_OPERATOR_LOGIN`(기본 `legacy`) 뒤에서 키트 세션 로그인으로 옮길 수 있다**(#1561). `kit` 이면 키트
+`auth.session.login_password` 가 판단하고 **같은 아이디의 실패가 15분 안에 5회면 맞는 비밀번호도 막는 잠금**이 새로 생긴다 — 응답은 429
+`{detail, code: "login_locked"}`(없는 아이디도 같이 잠겨 존재가 드러나지 않는다). 그 밖은 같다: 단일 실패 문구(401), 비운영자의 올바른
+비밀번호도 인증 단계(`accounts/auth_backends.py` 의 `OperatorOnlyBackend`)에서 막혀 같은 401·실패 한 번으로 세고 세션이 생기지 않는다,
+쿠키명·Origin 검사·운영자 서로소. 로그인 감사는 키트가 `auth.login.succeeded`·`auth.login.failed` 로 남기고(앱 쪽 호출은 건너뛴다) 입력한
+아이디 원문은 싣지 않는다(`LOGIN_ID_IN_AUDIT=hash`). 어느 모드에서든 세션에는 `ModelBackend` 경로만 박혀 스위치·설정을 되돌려도 만들어진
+세션이 산다. 잠긴 운영자는 15분을 기다리거나 서버에서 `manage.py unlock_operator_logins [--username U]` 로 푼다. TOTP·키트 로그인 엔드포인트·
+`/kit/auth/…` 는 쓰지 않는다. 개발·CI 의 `kit_auth.W001`(HTTP 라 보안 쿠키가 꺼짐)만 가리고 운영 대상에서는 목록이 비어 있다.
+
 **내부 표면과 운영자 표면은 다른 것이다.** 내부는 사람이 판단하지 않는 자동 스캔 전용이고,
 사람이 판단하는 행위는 전부 운영자 표면에서 신원과 함께 이루어진다(ADR-0019).
 
@@ -415,7 +442,9 @@ Escrow 해제·지급 절차 자체가 없다. 그 결과 `POST/GET .../handover
 공동 강사는 자기 이름을 `PATCH .../instructors/me` 로 바꾼다(#565 — 같은 칸이 부르는 사람마다 다른 사람을
 가리키지 않게).
 공동 강사가 부르면 403이다(클래스는 보이므로 404 가 아니다, `classroom.instructor_scope` 의
-`owner=True`). 강사 전용 라우트 전부를 세 사람(소유자·공동 강사·남)으로 훑는 표가
+`owner=True`). 같은 판정을 공용 키트 `@rule` 로도 **등록만** 해 두었다(#1562, `classroom/kit_rules.py` — 스코프 `class_instructor.read`·
+`.write`(보관 아님)·`.owner`, `classroom.instructors` 술어 짝을 쓴다). 라우트는 아직 이 규칙을 부르지 않고 `class_scope` 가 문이며,
+두 판정이 같은 답을 내는지는 `classroom/tests/test_classroom_kit_rules.py` 가 지킨다. 강사 전용 라우트 전부를 세 사람(소유자·공동 강사·남)으로 훑는 표가
 `classroom/tests/test_classroom_co_instructor_permissions.py` 에 있다. 달성률 분모·명단·격자에서 빠지는
 「강사」는 지금 강사인 사람 전원이다 — 참여자였다가 공동 강사가 된 사람도 빠지고, 그 사람의
 지난 시도는 남는다. 공동 강사와 소유자의 시도만 있는 문제는 지울 수 있다. 강사용 실시간
@@ -845,6 +874,12 @@ CALLS_PER_MINUTE`)을 넘으면 429 와 JSON-RPC 오류로 몇 초 뒤에 다시
 트랜잭션에 남는다. 거절된 시도는 남지 않는다. 대상은 번호로 적어 문제를 지운 뒤에도 남는다.
 **읽기는 기록하지 않는다**(ADR-0040) — 리포트를 받고 소스를 연 것도 마찬가지다. 「마지막으로 쓴 날」만 허락에 남는다. 이 기록을 보여 주는
 화면은 아직 없다.
+
+**MCP 쓰기·거절은 공용 키트 감사에도 남는다**(#1563, 스펙 #1553) — 앱의 MCP 서버(`core/mcp_server.py`, 강의실·공모전이 같은 클래스)는 그대로이고
+`kit_audit` 에 기록만 잇는다. 쓰기 성공은 변경 기록 `mcp.tool.write`(`via=mcp`, 행위자는 허락의 주인, `meta.app` 은 `classroom`·`contests`,
+`meta.destructive`)로 `ConnectedAppWrite` 와 **같은 트랜잭션**에 쓴다 — 감사가 실패하면 쓰기도 되돌아가고 응답은 성공이 아니다. 쓰기 도구의 거절
+(확인 표 오류·화면과 같은 규칙의 거절)은 보안 기록 `mcp.tool.refused`(사유는 `tool_input`·`http_<상태>`뿐)로 별도 연결에 남고 저장소 장애가 도구
+결과를 바꾸지 않는다. 읽기·미리보기는 남기지 않는다. 도구 인자 원문·예외 메시지는 감사에 싣지 않는다. 모든 MCP 쓰기가 한 사슬을 지난다.
 
 ### 공모전 MCP — 무료 공모전 만들기·관리(#870, ADR-0070)
 

@@ -38,7 +38,12 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from ninja.errors import HttpError
 
+from sandcorp_kit.audit.context import audit_context, current_audit_context
+from sandcorp_kit.audit.record import record_change
+
 from .clock import Clock
+from .kit_audit import security
+from .kit_bridge import mcp_principal
 from .mcp_tool import Preview, Tool, ToolInputError, WriteResult
 from .models import ConnectedApp
 from .oauth import OAuthResource, authenticate_access_token, protected_resource_metadata_url
@@ -176,8 +181,21 @@ class McpServer:
                         raise TypeError(f"쓰기 도구 {tool.name} 는 WriteResult 를 돌려줘야 합니다.")
                     else:
                         self.record_write(grant, tool.name, outcome)
+                        # 키트 감사 한 줄(#1563, via=mcp) — 같은 트랜잭션의 마지막이다: 기록이 실패하면 쓰기도 되돌아간다.
+                        # 도구 인자 원문은 싣지 않는다(문제 본문·정답이 들 수 있다) — 도구 이름이 대상이다.
+                        record_change(
+                            "mcp.tool.write",
+                            target_type="tool",
+                            target_id=tool.name,
+                            changes={},
+                            meta={"destructive": tool.destructive},
+                        )
                 structured = outcome.structured
         except (HttpError, ToolInputError) as exc:
+            if not tool.read_only:
+                # 쓰기 도구의 거절(확인 표 오류·화면과 같은 규칙의 거절)을 보안 기록으로 — 롤백 뒤라 별도 연결로 남고, 저장소
+                # 장애가 도구 결과를 바꾸지 않는다. 사유는 분류만 싣는다(예외 메시지·인자는 싣지 않는다).
+                security("mcp.tool.refused", "tool_input" if isinstance(exc, ToolInputError) else f"http_{exc.status_code}")
             # 화면 API 가 4xx 로 거절할 자리(남의 것 404, 잘못된 입력 422, 잠금 409 …)와
             # 인자 모양이 틀린 것은 도구 오류로 돌려준다 — 프로토콜 오류가 아니라 모델이 읽고
             # 고쳐 부를 수 있는 결과다(MCP 「Tool Execution Errors」). 문장은 화면이 받는 것과 같다.
@@ -337,7 +355,15 @@ class McpServer:
                 _check_modern_headers(request, str(meta[_META_VERSION]), method, params)
             else:
                 _check_legacy_header(request)
-            result = self.dispatch(grant, method, params, modern=modern)
+            outer = current_audit_context()
+            # 토큰이 확인된 뒤의 호출은 이 허락의 주인이 한 일로 감사에 남는다(주체는 `mcp_principal`, 스코프는 비운다).
+            with audit_context(
+                mcp_principal(grant),
+                request_id="" if outer is None else outer.request_id,
+                ip="" if outer is None else outer.ip,
+                meta={"app": grant.scope},
+            ):
+                result = self.dispatch(grant, method, params, modern=modern)
         except RpcError as error:
             return _error_response(request_id, error)
 
