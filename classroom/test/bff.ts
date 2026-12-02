@@ -102,6 +102,11 @@ export function mockBff() {
     });
   }
 
+  /** 백엔드 스키마에 없는 이 앱 자신의 길(`/api/theme` 같은 라우트 핸들러)에 답한다 — 상태만 정한다. */
+  function local(method: Method, path: string, respond: (call: Call) => Response | Promise<Response>) {
+    routes.push({ method: method.toUpperCase(), pattern: new RegExp(`^${path.replace(/[.*+?^$()|[\]\\]/g, "\\$&")}/?$`), template: path, respond });
+  }
+
   /** 바깥 주소로 나가는 호출에 답한다(스키마 타입이 없다) — 상태와 본문만 정한다. */
   function external(method: Method, url: string, respond: (call: Call) => Response | Promise<Response>) {
     routes.push({ method: method.toUpperCase(), pattern: /^$/, template: url, external: url, respond });
@@ -116,7 +121,7 @@ export function mockBff() {
     return calls.filter((c) => c.method === method.toUpperCase() && c.path.includes(pathPart)).length;
   }
 
-  const mock = { on, external, calls, unhandled, bodiesOf, countOf };
+  const mock = { on, local, external, calls, unhandled, bodiesOf, countOf };
   active.push(mock);
   return mock;
 }
@@ -128,6 +133,7 @@ export type BffMock = {
     respond: Responder<SuccessBody<P, M>>,
     status?: number,
   ) => void;
+  local: (method: Method, path: string, respond: (call: Call) => Response | Promise<Response>) => void;
   external: (method: Method, url: string, respond: (call: Call) => Response | Promise<Response>) => void;
   calls: Call[];
   unhandled: string[];

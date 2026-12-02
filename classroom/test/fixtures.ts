@@ -348,3 +348,32 @@ export function attemptRow(over: Partial<S["ClassroomAttemptRowOut"]> = {}): S["
     ...over,
   };
 }
+
+export function gridMember(over: Partial<S["ClassroomGridMemberOut"]> = {}): S["ClassroomGridMemberOut"] {
+  return {
+    cells: [],
+    display_name: "참여자",
+    expelled: false,
+    id: 31,
+    is_instructor: false,
+    joined_at: "2026-12-01T09:00:00Z",
+    last_submitted_at: null,
+    left: false,
+    ...over,
+  };
+}
+
+export function gridProblem(over: Partial<S["ClassroomProblemStatsOut"]> = {}): S["ClassroomProblemStatsOut"] {
+  return {
+    due_at: null,
+    id: 21,
+    member_count: 0,
+    pass_rate: null,
+    passed_count: 0,
+    perfect_count: null,
+    recommended_due_at: null,
+    status: "open",
+    title: "문제",
+    ...over,
+  };
+}

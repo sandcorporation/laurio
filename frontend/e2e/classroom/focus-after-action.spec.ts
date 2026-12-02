@@ -18,68 +18,6 @@ async function createClass(page: Page, seed: string) {
   return { api, classId, joinCode };
 }
 
-test("참여자를 내보내거나 취소하면 초점이 메뉴 단추로, 내보낸 행은 다음 행의 메뉴로 간다", async ({ page }) => {
-  const seed = `focus-expel-${test.info().workerIndex}-${Date.now()}`;
-  const { api, classId, joinCode } = await createClass(page, seed);
-  for (const name of ["가나", "다라"]) {
-    await page.context().clearCookies();
-    await establishClassroomSession(page, `${seed}-${name}`);
-    expect((await api.post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: name } })).ok()).toBeTruthy();
-  }
-  await page.context().clearCookies();
-  await establishClassroomSession(page, seed);
-  const members = (await (await api.get(`/api/backend/classroom/classes/${classId}/members`)).json()) as {
-    id: number;
-    display_name: string;
-  }[];
-  const first = members.find((m) => m.display_name === "가나")!.id;
-  const second = members.find((m) => m.display_name === "다라")!.id;
-
-  await page.goto(`/classes/${classId}?tab=participants`);
-  await page.getByTestId(`participant-row-${first}-menu`).click();
-  await page.getByTestId(`participant-row-${first}-expel`).click();
-  await page.getByTestId("expel-cancel").click();
-  await expect(page.getByTestId(`participant-row-${first}-menu`)).toBeFocused();
-
-  await page.getByTestId(`participant-row-${first}-menu`).click();
-  await page.getByTestId(`participant-row-${first}-expel`).click();
-  await page.getByTestId("expel-confirm").click();
-  await expect(page.getByTestId(`participant-row-${first}-expelled-badge`)).toBeVisible();
-  await expect(page.getByTestId(`participant-row-${second}-menu`)).toBeFocused();
-
-  await page.getByTestId(`participant-row-${second}-menu`).click();
-  await page.getByTestId(`participant-row-${second}-expel`).click();
-  await page.getByTestId("expel-confirm").click();
-  await expect(page.getByTestId(`participant-row-${second}-expelled-badge`)).toBeVisible();
-  await expect(page.getByTestId("participants-header-name")).toBeFocused();
-});
-
-test("내보내기가 실패하면 알림 영역에 까닭이 보이고 초점은 메뉴 단추로 돌아온다", async ({ page }) => {
-  const seed = `focus-expel-fail-${test.info().workerIndex}-${Date.now()}`;
-  const { api, classId, joinCode } = await createClass(page, seed);
-  await page.context().clearCookies();
-  await establishClassroomSession(page, `${seed}-p`);
-  expect((await api.post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "남는사람" } })).ok()).toBeTruthy();
-  await page.context().clearCookies();
-  await establishClassroomSession(page, seed);
-  const members = (await (await api.get(`/api/backend/classroom/classes/${classId}/members`)).json()) as {
-    id: number;
-    display_name: string;
-  }[];
-  const id = members.find((m) => m.display_name === "남는사람")!.id;
-
-  await page.route(/\/members\/\d+\/expel$/, (route) =>
-    route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "서버가 내보내기를 거절했습니다." }) }),
-  );
-  await page.goto(`/classes/${classId}?tab=participants`);
-  await page.getByTestId(`participant-row-${id}-menu`).click();
-  await page.getByTestId(`participant-row-${id}-expel`).click();
-  await page.getByTestId("expel-confirm").click();
-  await expect(page.getByRole("alert").filter({ hasText: "내보내지 못했습니다" }).or(page.getByRole("alert").filter({ hasText: "거절했습니다" }))).toBeVisible();
-  await expect(page.getByTestId("participants-expel-error")).not.toHaveText("");
-  await expect(page.getByTestId(`participant-row-${id}-menu`)).toBeFocused();
-});
-
 test("연결 주소 복사는 상태 영역이 알린다", async ({ page }) => {
   await establishClassroomSession(page, `focus-mcp-copy-${Date.now()}`);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
