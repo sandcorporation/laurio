@@ -59,6 +59,13 @@ mac 에서만 다르게 하는 것(#1419): `scripts/test.sh backend` 가 `DYLD_F
 tree-sitter 문법을 미리 받는다(캐시가 빈 머신). 시험 하나 CPU 한도는 mac 에서 1.25배다(프로세스 띄우기가 비싸다 — `conftest.py`).
 mac 의 tree-sitter 캐시는 `~/Library/Caches` 라 `XDG_CACHE_HOME` 으로 못 비운다 — `TREE_SITTER_LANGUAGE_PACK_CACHE_DIR` 로 비운다.
 
+**강의실 컴포넌트 시험(ADR-0086).** `classroom/test/**/*.test.tsx` — jsdom, `pnpm --filter codemit-classroom exec vitest run --project components [파일]`
+(`pnpm test:unit` 이 순수 함수 시임 `pure` 와 함께 돈다). 일꾼은 하나고(`maxWorkers: 1`, 쪼개지 않는다) 한도는 다른 vitest 와 같다. 규칙:
+**응답은 `test/fixtures.ts` 의 스키마 타입 자료로만 만든다**(`@codemit/bff-client/schema` — 손으로 쓴 임의 객체로 단언을 약하게 만들지 않는다) —
+백엔드가 늘 주는 `null` 도 그대로 적는다. `test/bff.ts` 의 `mockBff()` 가 `fetch` 를 가로채고, 등록하지 않은 요청은 시험을 실패시킨다.
+화면은 `renderScreen()`(`test/render.tsx`)으로 그린다 — `BusyGuard`·`MeProvider`·`EventStreamProvider` 로 감싸고 주소는 `route` 로 정한다.
+jsdom 이 못 보는 단언(레이아웃·`toBeInViewport`·CSS·`document.title` 의 SSR·화면 캡처)과 신호(SSE)가 있어야 하는 단언은 옮기지 않고 e2e 에 둔다.
+
 **로컬 시험 고르기 — `scripts/test.sh affected`(#1330).** 바뀐 파일(기준 커밋 뒤의 커밋·커밋하지 않은 변경·새 파일)에서
 백엔드·vitest·e2e 를 골라 돈다. `--list` 는 고르기만, `--only backend,vitest,e2e` 로 좁힌다. 기준을 주지 않으면
 `origin/main`·`origin/spec/*` 가운데 HEAD 와 가장 가까운 것이다. 고른 시험마다 까닭이 한 줄 붙고, 고르지 못한 것은
