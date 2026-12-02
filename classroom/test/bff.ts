@@ -23,6 +23,8 @@ type Route = {
   method: string;
   pattern: RegExp;
   template: string;
+  /** 브라우저가 우리 서버를 거치지 않고 직접 치는 바깥 주소(예: 벤더의 키 확인). */
+  external?: string;
   respond: (call: Call) => Response | Promise<Response>;
 };
 
@@ -67,9 +69,12 @@ export function mockBff() {
     const call: Call = { method, path: url.pathname, query: url.searchParams, body };
     calls.push(call);
     // 뒤에 등록한 길이 이긴다 — 시험이 기본값 위에 덮어쓴다.
-    const route = [...routes].reverse().find((r) => r.method === method && r.pattern.test(url.pathname));
+    const absolute = request || /^https?:\/\//.test(String(input)) ? `${url.origin}${url.pathname}` : null;
+    const route = [...routes]
+      .reverse()
+      .find((r) => r.method === method && (r.external ? r.external === absolute : r.pattern.test(url.pathname)));
     if (!route) {
-      unhandled.push(`${method} ${url.pathname}`);
+      unhandled.push(`${method} ${absolute && !url.pathname.startsWith("/api/") ? absolute : url.pathname}`);
       return failure(404, "대역이 없는 요청");
     }
     return route.respond(call);
@@ -95,6 +100,11 @@ export function mockBff() {
     });
   }
 
+  /** 바깥 주소로 나가는 호출에 답한다(스키마 타입이 없다) — 상태와 본문만 정한다. */
+  function external(method: Method, url: string, respond: (call: Call) => Response | Promise<Response>) {
+    routes.push({ method: method.toUpperCase(), pattern: /^$/, template: url, external: url, respond });
+  }
+
   /** 같은 길의 마지막 호출 본문. */
   function bodiesOf(method: string, pathPart: string): unknown[] {
     return calls.filter((c) => c.method === method.toUpperCase() && c.path.includes(pathPart)).map((c) => c.body);
@@ -104,7 +114,7 @@ export function mockBff() {
     return calls.filter((c) => c.method === method.toUpperCase() && c.path.includes(pathPart)).length;
   }
 
-  const mock = { on, calls, unhandled, bodiesOf, countOf };
+  const mock = { on, external, calls, unhandled, bodiesOf, countOf };
   active.push(mock);
   return mock;
 }
@@ -116,6 +126,7 @@ export type BffMock = {
     respond: Responder<SuccessBody<P, M>>,
     status?: number,
   ) => void;
+  external: (method: Method, url: string, respond: (call: Call) => Response | Promise<Response>) => void;
   calls: Call[];
   unhandled: string[];
   bodiesOf: (method: string, pathPart: string) => unknown[];

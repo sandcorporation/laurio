@@ -69,7 +69,7 @@ class SilentEventSource {
   }
 }
 beforeEach(() => {
-  // jsdom 은 레이아웃이 없다 — 스크롤은 부른 사실만 본다(`toBeInViewport` 는 e2e 에서 옮길 수 없는 단언이다).
+  // jsdom 은 레이아웃이 없다 — 스크롤 호출은 받기만 한다. 화면 안에 들어왔는지(`toBeInViewport`)는 e2e 에 남긴다.
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("EventSource", SilentEventSource);
   vi.stubGlobal(

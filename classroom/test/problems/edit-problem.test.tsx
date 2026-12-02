@@ -82,8 +82,6 @@ describe("문제 삭제 확인", () => {
 
     const input = screen.getByTestId("delete-problem-confirm-input");
     expect(input).toHaveFocus();
-    // e2e 의 `toBeInViewport` — jsdom 은 화면 안 여부를 모르니 화면 안으로 스크롤하는 호출을 본다.
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "center" });
     expect(input).toHaveAccessibleDescription(/되돌릴 수 없습니다/);
 
     screen.getByTestId("delete-problem-cancel").focus();

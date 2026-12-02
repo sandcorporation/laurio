@@ -62,3 +62,25 @@ test("삭제가 끝나 목록으로 가면 초점이 body 에 남지 않는다 (
   await expect(page).toHaveURL(`/classes/${classId}`);
   await expect(page.getByTestId("classroom-detail-heading")).toBeFocused();
 });
+
+// 초점·입력칸 설명은 컴포넌트 시험이 본다. 입력칸이 실제로 화면 안에 들어오는지는 레이아웃이 있어야 알 수 있다(jsdom 불가).
+test("삭제 확인을 열면 제목 입력칸이 화면 안에 들어온다 (#1517)", async ({ page }) => {
+  const seed = `problem-deletion-viewport-${test.info().workerIndex}-${Date.now()}`;
+  await establishClassroomSession(page, seed);
+  const api = classroomApi(page);
+  const classResponse = await api.post("/api/backend/classroom/classes", {
+    data: { name: `문제 삭제 화면 ${Date.now()}`, instructor_display_name: "강사" },
+  });
+  const classId = (await classResponse.json()).id as number;
+  const problemResponse = await api.post(`/api/backend/classroom/classes/${classId}/problems`, {
+    data: { title: `화면 문제 ${Date.now()}`, submission_formats: ["repository"] },
+  });
+  const problemId = (await problemResponse.json()).id as number;
+
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto(`/classes/${classId}/problems/${problemId}`);
+    await page.getByTestId("delete-problem-open").click();
+    await expect(page.getByTestId("delete-problem-confirm-input")).toBeInViewport();
+  }
+});

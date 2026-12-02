@@ -154,3 +154,53 @@ export function scoringCost(over: Partial<S["ScoringCostEstimateOut"]> = {}): S[
     ...over,
   };
 }
+
+const spread = { median: null, p90: null, sample_count: 0 };
+
+export function scoringCalculator(over: Partial<S["ScoringCalculatorOut"]> = {}): S["ScoringCalculatorOut"] {
+  const single = {
+    capacity_chars: 120_000,
+    capacity_chars_hangul: 120_000,
+    capacity_files: 90,
+    capacity_files_hangul: 90,
+    fits: true,
+    input_tokens: 9_000,
+    krw: 30,
+    open_ended: false,
+    output_tokens: 600,
+    partial_krw: 30,
+    route: "single",
+    seconds: 4,
+    usd: 0.02,
+  };
+  const agent = { available: false, krw: null, measured_krw: spread, measured_seconds: spread, seconds: null, usd: null };
+  return {
+    agent_limits: { attempt_seconds: 300, attempts: 4, budget_usd: 1, max_extracted_bytes: 5_000_000, max_zip_bytes: 50_000_000, max_zip_entries: 500 },
+    agent_vendors: ["openai"],
+    assumptions: {
+      instruction_chars: 300,
+      requirements: 6,
+      requirements_from: "default",
+      source_chars: 32_000,
+      source_chars_per_file: 1_600,
+      source_files: 20,
+      source_from: "default",
+    },
+    defaults: { requirements: 6, source_chars_median: 32_000, source_chars_p90: 60_000 },
+    krw_per_usd: 1400,
+    min_sample_count: 5,
+    oversize: { agent_krw: null, agent_model: "gpt-5-mini", policy: "reject" },
+    problems: [],
+    providers: [
+      {
+        has_key: true,
+        vendor: "openai",
+        models: [{ context_tokens: 128_000, id: "gpt-4.1-mini", input_usd_per_million: 0.4, output_usd_per_million: 1.6 }],
+      },
+    ],
+    rows: [{ agent, model_id: "gpt-4.1-mini", single, vendor: "openai" }],
+    selection: { method: "single", model_id: "gpt-4.1-mini", source: "default", source_chars: 32_000, vendor: "openai" },
+    staged: { budget_chars: 0, enabled: false, threshold_chars: 0 },
+    ...over,
+  };
+}
