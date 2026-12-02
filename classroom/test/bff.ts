@@ -43,6 +43,8 @@ export function failure(status: number, detail: unknown): Response {
   return json({ detail }, status);
 }
 
+const active: BffMock[] = [];
+
 /** 한 시험 안에서 쓰는 BFF 대역. 시험 끝에 `unstubAllGlobals` 로 되돌아간다. */
 export function mockBff() {
   const routes: Route[] = [];
@@ -102,14 +104,29 @@ export function mockBff() {
     return calls.filter((c) => c.method === method.toUpperCase() && c.path.includes(pathPart)).length;
   }
 
-  return { on, calls, unhandled, bodiesOf, countOf };
+  const mock = { on, calls, unhandled, bodiesOf, countOf };
+  active.push(mock);
+  return mock;
 }
 
-export type BffMock = ReturnType<typeof mockBff>;
+export type BffMock = {
+  on: <P extends keyof paths, M extends Method>(
+    method: M,
+    path: P,
+    respond: Responder<SuccessBody<P, M>>,
+    status?: number,
+  ) => void;
+  calls: Call[];
+  unhandled: string[];
+  bodiesOf: (method: string, pathPart: string) => unknown[];
+  countOf: (method: string, pathPart: string) => number;
+};
 
-/** 길을 등록하지 않은 요청이 있었는지 — 시험 끝에서 부른다. */
-export function assertNoUnhandled(mock: BffMock) {
-  if (mock.unhandled.length > 0) {
-    throw new Error(`대역이 없는 요청: ${mock.unhandled.join(", ")}`);
+/** 시험 끝마다(setup 의 afterEach) 부른다 — 길을 등록하지 않은 요청이 있었으면 시험을 실패시킨다. */
+export function assertNoUnhandled() {
+  const missed = active.flatMap((mock) => mock.unhandled);
+  active.length = 0;
+  if (missed.length > 0) {
+    throw new Error(`대역이 없는 요청: ${[...new Set(missed)].join(", ")}`);
   }
 }

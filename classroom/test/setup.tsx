@@ -5,6 +5,7 @@ import { cleanup } from "@testing-library/react";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, beforeEach, vi } from "vitest";
 
+import { assertNoUnhandled } from "./bff";
 import { resetRoute } from "./route";
 
 vi.mock("next/link", () => ({
@@ -68,6 +69,8 @@ class SilentEventSource {
   }
 }
 beforeEach(() => {
+  // jsdom 은 레이아웃이 없다 — 스크롤은 부른 사실만 본다(`toBeInViewport` 는 e2e 에서 옮길 수 없는 단언이다).
+  Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("EventSource", SilentEventSource);
   vi.stubGlobal(
     "matchMedia",
@@ -86,6 +89,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  assertNoUnhandled();
   resetRoute();
   vi.unstubAllGlobals();
   vi.useRealTimers();

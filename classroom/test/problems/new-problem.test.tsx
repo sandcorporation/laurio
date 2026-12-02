@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import NewProblemPage from "@/app/classes/[id]/problems/new/page";
 
+import { expectDisabled } from "../aria";
 import { failure, mockBff } from "../bff";
 import { classOut, scoringCost, scoringModels } from "../fixtures";
 import { renderScreen } from "../render";
@@ -74,5 +75,28 @@ describe("새 문제 화면", () => {
 
     await waitFor(() => expect(screen.getByTestId("new-problem-error")).toHaveTextContent("제목: 200자까지 쓸 수 있습니다."));
     expect(screen.queryByText("String should")).toBeNull();
+  });
+});
+
+describe("새 문제 화면 — 안내", () => {
+  it("항목 입력칸 아래에 채점이 확인할 수 있는 것을 알리는 한 줄이 선다", async () => {
+    openNewProblem();
+
+    expect(await screen.findByTestId("new-problem-checklist-gradability-note")).toHaveTextContent("정적 내용만 확인합니다");
+  });
+
+  it("필수 항목이 없으면 꺼진 단추 옆에 이유가 보이고 단추가 그 글을 가리킨다", async () => {
+    const user = userEvent.setup();
+    openNewProblem();
+
+    await user.type(await screen.findByTestId("new-problem-title-input"), "필수 없는 문제");
+
+    const open = screen.getByTestId("new-problem-create-and-open-submit");
+    const reason = screen.getByTestId("new-problem-open-blocked-reason");
+    expectDisabled(open);
+    expect(reason).toBeVisible();
+    expect(reason).toHaveTextContent("필수 항목이 없어 아직 열 수 없습니다.");
+    expect(open).toHaveAttribute("aria-describedby", reason.getAttribute("id") ?? "");
+    expect(open).not.toHaveAttribute("title");
   });
 });

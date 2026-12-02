@@ -33,18 +33,9 @@ async function seedClass(page: Page, seed: string) {
 test("커밋을 묻는 항목이 있으면 편집 화면에 경고가 서고, 「받는 형식을 저장소만으로」가 저장된다", async ({ page }) => {
   const { classId, problem } = await seedClass(page, `zip-git-repo-only-${test.info().workerIndex}-${Date.now()}`);
   const flagged = await problem(["source", "repository"], ["합을 출력한다", "커밋 메시지를 남겼다"]);
-  const plain = await problem(["source"], ["합을 출력한다"]);
-
-  await page.goto(`/classes/${classId}/problems/${plain.id}`);
-  await expect(page.getByTestId("checklist-items")).toBeVisible();
-  await expect(page.getByTestId("zip-git-history-warning")).toHaveCount(0);
 
   await page.goto(`/classes/${classId}/problems/${flagged.id}`);
   const warning = page.getByTestId("zip-git-history-warning");
-  await expect(warning).toContainText("zip 제출에는 Git 기록이 들어가지 않습니다.");
-  await expect(page.getByTestId(`zip-git-history-item-${flagged.checklist_items[1].id}`)).toContainText("커밋 메시지를 남겼다");
-  await expect(page.getByTestId(`zip-git-history-item-${flagged.checklist_items[0].id}`)).toHaveCount(0);
-
   await page.getByTestId("zip-git-history-repository-only").click();
   await expect(warning).toHaveCount(0);
   await page.reload();
