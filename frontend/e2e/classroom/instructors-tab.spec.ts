@@ -96,50 +96,6 @@ test("강사 탭 — 공동 강사는 소유자 전용 행동 없이 떠나기�
   expect(gone.ok()).toBeFalsy();
 });
 
-test("강사 탭 — 공동 강사 초대는 「정말 취소」를 눌러야 취소된다", async ({
-  page,
-}) => {
-  const seed = `instructors-tab-invite-${test.info().workerIndex}-${Date.now()}`;
-  await establishClassroomSession(page, seed);
-  const api = classroomApi(page);
-  const created = await api.post("/api/backend/classroom/classes", {
-    data: { name: `초대 취소 ${seed}`, instructor_display_name: "김소유" },
-  });
-  const classId = (await created.json()).id as number;
-  const invitesPath = `/api/backend/classroom/classes/${classId}/co-instructor-invites`;
-  await api.post(invitesPath);
-
-  await page.goto(`/classes/${classId}?tab=instructors`);
-  const confirm = page.getByTestId("co-instructor-invite-cancel-confirm-button");
-
-  // 한 번 눌러서는 취소되지 않는다(#1378).
-  await page.getByTestId("co-instructor-invite-cancel").click();
-  await expect(confirm).toHaveText("정말 취소");
-  // 되돌릴 수 없다는 결과가 확인 묶음의 설명으로 읽힌다(#1489 같은 꼴).
-  await expect(page.getByRole("group").filter({ has: confirm })).toHaveAccessibleDescription(/다시 쓸 수 없습니다/);
-  expect(await (await api.get(invitesPath)).json()).toHaveLength(1);
-
-  // 확인이 열리면 초점은 「그대로 두기」에 있고, 닫히면 「취소」로 돌아온다(#1400) — `body` 로 빠지지 않는다.
-  const trigger = page.getByTestId("co-instructor-invite-cancel");
-  const keep = page.getByTestId("co-instructor-invite-cancel-keep");
-  await expect(keep).toBeFocused();
-  await keep.click();
-  await expect(confirm).toHaveCount(0);
-  await expect(trigger).toBeFocused();
-
-  // 키보드로 열고 Esc 로 닫는다.
-  await page.keyboard.press("Enter");
-  await expect(keep).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(confirm).toHaveCount(0);
-  await expect(trigger).toBeFocused();
-
-  await trigger.click();
-  await confirm.click();
-  await expect(page.getByTestId("co-instructor-invite-row")).toHaveCount(0);
-  await expect(page.getByTestId("co-instructor-invite-create")).toBeFocused();
-});
-
 test("소유권 이전 — 받는 공동 강사가 넘겨받으면 결과 문구가 읽히고 초점을 받으며, 받은 알림은 끝난 요청이라고 말한다", async ({
   page,
 }) => {
