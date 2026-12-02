@@ -190,6 +190,12 @@ cd <worktree>
   (`toHaveText`·`toHaveURL`), 동작 전에 건 `waitForResponse`, 요소 `waitFor` 다. 시험의
   대기가 아닌 것(고장 주입의 늦은 서버, 부정 단언의 창, 브라우저 안 백오프 흉내)만 그 줄
   윗줄에 `// TEST-WAIT-EXCEPTION: <이유>` 로 연다 — 이유가 비면 실패한다.
+- **실시간 신호의 「늦게·두 번」은 순서로 만든다**(#1577) — 강의실 `realtime-*` 시험은 신호를 1.5초 미루고 그만큼 기다리지
+  않는다. `e2e/classroom/lib/stream-signals.ts` 의 `tapSignals` 가 스트림 신호를 붙잡았다(`hold`) 시험이 정한 사건 뒤에
+  놓고(`release`), 같은 신호를 한 번 더 넘기고(`twice`), `rev` 를 뺀다(`stripRev`). `next`·`arrived` 는 그 신호가 화면에
+  닿았음을 기다린다 — 「더 오는 요청이 없다」를 세기 전에 그 변경의 신호가 이미 닿았음을 이름 붙이는 데 쓴다. 부정 단언의
+  앞자리는 `untilQuiet`(요청이 부른 순간부터 0.4초 조용할 때까지)이고, 이 시험 쪽의 **유일한** `TEST-WAIT-EXCEPTION` 이다
+  (Playwright 의 `networkidle` 은 이미 조용했던 화면에서 즉시 돌아와 방금 놓은 신호의 재조회를 놓친다).
 - **서버 쪽 비용** — dev·CI 는 빠른 비밀번호 해셔를 쓴다(운영자 시드 1.06 → 0.08초,
   로그인 0.55 → 0.23초; 배포는 PBKDF2 그대로, `config/settings.py`). dev·CI 의 Postgres 는
   `synchronous_commit=off`(시드 하나가 커밋 대기로 1.5초를 썼다). CI 의 e2e 백엔드는
