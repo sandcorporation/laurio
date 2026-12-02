@@ -190,9 +190,11 @@ cd backend && CODEMIT_DB_PORT=55432 uv run python manage.py prune_e2e_junk
 **Contest 를 먼저 걷어야 기준데이터가 풀린다** — `Contest.category` 가 PROTECT 라서다.
 `global-setup.ts` 의 순서가 그래서 그 순서다.
 
-**pytest 는 나누지 않는다 — 한 프로세스다**(#1572). pytest-xdist·`-n`·`--numprocesses` 와 PR 검사의 조각(matrix)·시험 시간 기록으로 나누기를 모두 걷었다. PR 검사의 pytest 잡 하나는 3분 이하여야 하고 그 한도는
+**pytest 는 프로세스를 가르지 않는다**(#1572). pytest-xdist·`-n`·`--numprocesses` 를 걷었다. PR 검사의 pytest 잡 하나는 3분 이하여야 하고 그 한도는
 시험·준비를 줄여 맞춘다([PR 검사 시간](ci-speed.md)) — 병렬로 갈라 시간이 줄어 보이게 하지 않는다(split-lint 가 막는다). 로컬 `scripts/test.sh backend` 도 한 프로세스다(칸의 코어에 고정).
-CI 의 `--durations=10` 이 느린 시험 상위 10 을 로그에 남긴다. 아래 `-n` 실측과 템플릿 DB 의 xdist 이야기는 쪼개 돌리던 때의 기록이다.
+**예외 하나**: PR 검사의 `pytest` 잡만 한 잡이 3분을 넘어 matrix 조각으로 돈다 — 시험 시간 기록(`scripts/ci/pytest-durations.json`)으로 파일을 고르게 나눈 조각마다 프로세스 하나다
+([PR 검사 시간](ci-speed.md) 「쪼개기 예외」, 줄이기 #1575 가 끝나 한 잡이 4분 안에 두 run 연속 들면 걷는다). 기록은 `scripts/ci/pytest-durations-update.sh` 로 사람이 올린다.
+CI 의 `--durations=10` 이 느린 시험 상위 10 을 로그에 남긴다. 아래 `-n` 실측과 템플릿 DB 의 xdist 이야기는 프로세스를 가르던 때의 기록이다.
 
 **(옛 기록) 스위트는 병렬 실행되던 때**(#104, `-n auto` — 지금은 없다). 실측(이 머신, 당시 1192건 — 지금 2482건 통과·1건 skip(요청 id·배포 JSON 로그·prod 지표를 더한 로깅·모니터링 4단계까지, 2026-09-21). Assignment 가 #205~#212 로
 1312건에서 1377건까지, staging 검증이 낳은 #214~#217 로 1388건까지, 저장소만으로

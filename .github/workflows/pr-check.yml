@@ -2,10 +2,11 @@
 # 검사 내용은 이 파일에 쓰지 않고 scripts/ci/ 의 스크립트들을 그대로 부른다.
 #
 #   plan    문서(.md·docs/)만 바뀌었나(`changed.sh`) — 그러면 ADR 상태 검사만
-#   checks  `sub-checks.sh` — Django check·check --deploy·마이그레이션 호환(#1091)·pytest·생성물·문서 검사·단위 시험·타입 검사
-#           pytest(#1088)는 PR 이면 바뀐 앱과 그 앱에 기대는 앱의 시험만, 병합 대기열은 전부를 조각 나란히로(`pytest_plan.py`)
+#   static·pytest·web  `sub-checks.sh <묶음>` — Django check·check --deploy·마이그레이션 호환(#1091)·생성물·문서 검사(static) · pytest · 단위 시험·타입 검사(web)
+#           묶음마다 잡 하나다 — 단 pytest 만 조각이다(쪼개기 예외 둘 중 하나, docs/ops/ci-speed.md). pytest(#1088)는 PR 이면 바뀐 앱과 그 앱에 기대는 앱의 시험만,
+#           병합 대기열은 전부를(`pytest_plan.py`). 어느 쪽이든 시험 시간 기록으로 고른 수의 조각에 나눠 돈다
 #   guard   (PR 에서는 건너뜀, 병합 대기열에서만 — #1015·#1090) 세 앱 prod 이미지(amd64)를 여기서 굽고 `deploy-guard.sh` — 설정 없이는 죽고, 완전한 설정으로는 뜬다
-#   e2e     (#1089) PR 에서만 — 바뀐 앱의 시험을 조각 나란히로(`e2e_plan.py`), 「결과」 필수. 병합 대기열은 돌지 않는다(#1111) —
+#   e2e     (#1089) PR 에서만 — 바뀐 앱의 시험을 앱마다 잡으로(`e2e_plan.py`, 강의실만 조각 — 쪼개기 예외 둘 중 하나), 「결과」 필수. 병합 대기열은 돌지 않는다(#1111) —
 #           e2e 전부는 매시 main 의 `e2e.yml` 이 돈다
 #   celery  `celery-broker.sh` — 실제 Redis 브로커로 beat → worker
 #   agent-grader  `agent-grader-check.sh` — 에이전트 채점 실행기 이미지를 arm64 실행기에서 굽고, 운영과 같은 격리 설정으로
@@ -595,7 +596,7 @@ jobs:
       project: classroom
       paths: ${{ needs.plan.outputs.e2e_classroom_paths }}
       prebuilt: true
-      # 쪼개기 예외 둘 중 하나(docs/ops/ci-speed.md) — 강의실 한 잡이 ~460초라 조각으로 맞춘다. 조각은 e2e_plan.py 가 시험 시간 기록(e2e-classroom-durations.json)으로 나눈다(전부면 4).
+      # 쪼개기 예외 둘 중 하나(docs/ops/ci-speed.md) — 강의실 한 잡이 ~410초라 조각으로 맞춘다. 조각은 e2e_plan.py 가 시험 시간 기록(e2e-classroom-durations.json)으로 나눈다(전부면 4).
       shards: ${{ needs.plan.outputs.e2e_classroom_shards }}
 
   # 잡 하나가 실패하면 실행을 취소한다(#1139) — 가장 긴 잡(e2e 조각 5~6분)을 기다리지 않고 「결과」가 곧바로 실패로 난다.

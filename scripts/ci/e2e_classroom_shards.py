@@ -18,9 +18,9 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 RECORD = Path(__file__).resolve().parent / "e2e-classroom-durations.json"
-#: 조각 하나가 맡을 시험 시간(기록 기준, 초). 기록 합 ~395초 → 4조각이면 ~99초. 조각 하나의 시험 밖 준비(체크아웃·pnpm·이미지 받기·스택 기동·두 패스 시작)가
-#: ~50초라 3분(180초) 안에 든다. 3조각(~132초)은 넘는다.
-SHARD_SECONDS = 100.0
+#: 조각 하나가 맡을 시험 시간(기록 기준, 초). 기록 합 ~297초 → 4조각이면 ~74초. 조각 하나의 시험 밖 준비(이미지 받기 ~18·pnpm·스택 기동·두 패스 시작·체크아웃)가
+#: ~85초라 3분(180초) 안에 들려면 시험 몫이 ~90초 이하여야 한다 — 3조각(~99초)은 넘는다(실측 조각 4/4: 시험 93초 → 184초).
+SHARD_SECONDS = 80.0
 MAX_SHARDS = 4
 
 
