@@ -262,6 +262,8 @@ SANDCORP_KIT = {
     "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
 }
 EMAIL_BACKEND = "sandcorp_kit.core.mail.GuardedBackend"
+# 운영자 판정 — `legacy`(기본)는 앱 판정이 정하고 키트 스코프 판정은 견주어 세기만 한다(그림자, `core/kit_authz.py`).
+KIT_OPERATOR_AUTH = "legacy"
 # 감사 해시 사슬 — 행마다 앞 행의 해시를 이어 사후 변조를 잡는다(`manage.py kit_audit_verify`).
 SANDCORP_KIT["AUDIT"] = {"HASH_CHAIN": True}
 # 운영자 전역 역할 둘 — 값은 `{"name", "scopes"(목록)}` 사전이다(집합이면 부팅이 실패한다). 스코프는 현재 `OperatorAuth` 가

@@ -36,7 +36,9 @@ fail-closed 라 구멍은 아니지만 원인을 찾기 어렵다.
 (`operator.access`·`operator.manage`)를 User 저장(`post_save`) 한 지점에서 맞춘다 — 운영자는 기본 테넌트의 `active` 멤버십과 역할 배정을
 받고, 비활성화·강등은 배정만 지운다(멤버십은 `disabled` 로 바꾸지 않는다 — 비활성 멤버십은 공개 API 까지 뷰 앞에서 거절한다).
 `QuerySet.update` 처럼 신호가 없는 길은 `manage.py sync_operator_roles --all`(바뀐 수를 출력)이 잡는다. 참가자에게는 멤버십·역할이
-없다. 요청 주체의 `scopes` 는 `ScopeMiddleware` 가 채운다. 아직 판정은 `OperatorAuth` 가 한다 — 역할은 그림자 비교(후속)를 위한 것이다.
+없다. 요청 주체의 `scopes` 는 `ScopeMiddleware` 가 채운다. 판정은 `OperatorAuth` 가 한다 — 그 안에서 키트 스코프 판정(`check`)을 **견주기만**
+한다(#1559, `core/kit_authz.py`): 앱과 키트가 다르면 로그 `core.kit_shadow_mismatch` 와 지표 `codemit_kit_shadow_mismatch_total` 만 남고
+응답은 앱 판정 그대로다(`codemit_kit_shadow_compared_total` 이 비교가 돌았다는 증거). 설정 `KIT_OPERATOR_AUTH` 기본 `legacy`.
 
 **내부 표면과 운영자 표면은 다른 것이다.** 내부는 사람이 판단하지 않는 자동 스캔 전용이고,
 사람이 판단하는 행위는 전부 운영자 표면에서 신원과 함께 이루어진다(ADR-0019).

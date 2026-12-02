@@ -18,6 +18,7 @@ from django.http import JsonResponse
 from ninja.errors import HttpError
 
 from .kit_audit import security
+from .kit_authz import ACCESS_SCOPE, MANAGE_SCOPE, shadow_compare
 from .observability import set_sentry_user_id
 
 # 세션 쿠키로 인증하는 표면들. 쿠키는 브라우저가 자동으로 실어 보내므로 이들의
@@ -99,9 +100,12 @@ class OperatorAuth:
         if user is None or not user.is_authenticated or not user.is_active:
             return None
         if not user.is_staff:
+            # 앱 판정은 거절 — 키트 스코프 판정과 견준다(그림자, #1559). 응답은 앱 판정이 정한다.
+            shadow_compare(request, ACCESS_SCOPE, False)
             # 거절을 감사에 남긴다(보안 기록 — 별도 연결, 실패해도 응답은 그대로다. #1557).
             security("operator.access", "not_staff")
             raise HttpError(403, "Operator 권한이 필요합니다.")
+        shadow_compare(request, ACCESS_SCOPE, True)
         # 운영자 화면에서 난 오류도 누구에게 났는지 알아야 한다 — JWT 경로
         # (accounts.middleware)와 같이 내부 id 하나만 붙인다.
         set_sentry_user_id(user.pk)
@@ -119,6 +123,7 @@ class SuperuserOperatorAuth(OperatorAuth):
         user = super().__call__(request)
         if user is None:
             return None
+        shadow_compare(request, MANAGE_SCOPE, user.is_superuser)
         if not user.is_superuser:
             security("operator.manage", "not_superuser")
             raise HttpError(403, "Operator 를 관리하려면 상위 등급이 필요합니다.")
