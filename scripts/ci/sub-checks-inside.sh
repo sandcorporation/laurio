@@ -64,7 +64,6 @@ pytest_run() {
   # 시험 시간 기록(scripts/ci/pytest-durations.json)으로 고르게 나눈다(#1083) — 기록 없는 새 파일은 평균값
   files=$(python3 scripts/ci/pytest_shards.py pick "$idx" "$total")
   [ -n "$files" ] || { echo "조각 $shard 에 시험 파일이 없다"; return 1; }
-  echo "pytest 시작($(date -u +%T))" # 줄 앞 시각과 pytest 의 「bringing up nodes」 사이가 uv run·import·수집 시간이다(#1572)
   # shellcheck disable=SC2086
   ( cd backend && CODEMIT_TEST_CPU_LIMIT=1.5 uv run pytest -p no:cacheprovider \
       --junitxml="/repo/test-results/backend-junit-${idx}of${total}.xml" $files )

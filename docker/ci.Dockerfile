@@ -11,10 +11,7 @@ FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc
 
 FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim@sha256:7cf77f594be8042dab6daa9fe326f90962252268b4f120a7f5dccce4d947e6c1
 
-# UV_COMPILE_BYTECODE: 이미지를 굽는 잡에서 한 번 컴파일해 둔다(#1572) — 없으면 조각마다 새 컨테이너의 첫 import 가 site-packages 전체를
-# 컴파일한다(pytest 시작 전 ~17초, `uv run` 에서 시험 수집 전까지). backend.Dockerfile 도 같은 값이다.
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
-    UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
