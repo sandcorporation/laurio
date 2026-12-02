@@ -3,7 +3,7 @@
 # 굽는 잡(`scripts/ci/e2e-images.sh build <서비스>`)·받는 조각(`e2e-images.sh get`, `CODEMIT_E2E_PREBUILT=1 e2e.sh`)이 같은 이름을 쓰도록
 # 앱 이미지의 이름을 못 박는다 — 프로젝트 이름은 실행·잡마다 달라 기본 이름(`<프로젝트>-frontend`)으로는 만나지 못한다.
 # backend·events·grader 는 `compose.ci-backend-shared.yaml` 이 이미 `codemit-e2e-backend:<CODEMIT_E2E_BACKEND_TAG>` 하나로 모은다.
-# 이 파일은 그 뒤에 겹친다. build 는 그대로 둔다 — 굽는 잡이 이름을 붙이는 데 쓰고, 조각은 이미지가 있으면 굽지 않는다.
+# 이 파일은 그 뒤에 겹친다(레지스트리 태그의 해시에 든다 — 고치면 e2e 이미지가 다시 구워진다). build 는 그대로 둔다 — 굽는 잡이 이름을 붙이는 데 쓰고, 조각은 이미지가 있으면 굽지 않는다.
 services:
   frontend:
     image: codemit-e2e-frontend:${CODEMIT_E2E_BACKEND_TAG:?e2e.sh 가 정한다}
