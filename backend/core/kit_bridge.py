@@ -37,6 +37,28 @@ def participant_principal(user) -> Principal:
     )
 
 
+#: MCP 연결(OAuth 로 허락받은 외부 앱)의 발급자 — 앱 자체 인가 서버가 발급한 불투명 토큰이라는 뜻이다.
+MCP_ISSUER = "codemit:oauth"
+
+
+def mcp_principal(grant) -> Principal:
+    """연결된 앱의 허락(`ConnectedApp`) → 키트 `Principal` — 감사에서 「이 허락의 주인이 외부 앱으로 한 일」을 가리킨다(#1563).
+
+    **스코프는 비운다** — `ConnectedApp.scope` 값(`classroom`·`contests`)은 키트 스코프 문법(`<자원>.<동작>`)이 아니다. 어느 앱이었는지는
+    감사 `meta` 의 `app` 에 싣는다. `user_id`·`sub`·`client_id` 는 문자열이다.
+    """
+
+    owner = str(grant.instructor_id)
+    return Principal(
+        iss=MCP_ISSUER,
+        sub=owner,
+        kind="user",
+        via="mcp",
+        user_id=owner,
+        client_id=str(grant.client_id),
+    )
+
+
 class ParticipantPrincipalMiddleware:
     """`request.auth_user`(JWT 가 인증한 참가자)를 키트 요청 주체로 건다.
 
