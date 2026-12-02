@@ -51,7 +51,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PROJECT: ${{ inputs.project }}
         run: |
-          case "$PROJECT" in public) apps="backend frontend" ;; operator) apps="backend operator" ;; *) apps="backend frontend classroom" ;; esac
+          # db — 마이그레이션이 적용된 DB(없어도 된다: 못 받으면 backend 가 직접 migrate, e2e-images.sh get)
+          case "$PROJECT" in public) apps="backend frontend db" ;; operator) apps="backend operator db" ;; *) apps="backend frontend classroom db" ;; esac
           # shellcheck disable=SC2086
           if bash scripts/ci/e2e-images.sh get $apps; then echo "prebuilt=1" >>"$GITHUB_OUTPUT"; else echo "::warning::미리 구운 이미지를 못 받았다 — 직접 굽는다"; fi
       # 직접 굽는 길(매시 전체 e2e) — 이미지 층 캐시는 복원만 한다(저장은 release-cache.yml)

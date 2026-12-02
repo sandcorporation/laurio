@@ -54,6 +54,11 @@ fi
 # 겹치는 순서가 중요하다 — 층 캐시 파일이 events·grader 에 build 를 다시 달므로 이 파일이 그 뒤여야 build 가 비워진 채 남는다.
 if [ -z "${CODEMIT_IMAGE_TAG:-}" ]; then C+=(-f docker/compose.ci-backend-shared.yaml); fi
 if [ "${CODEMIT_E2E_PREBUILT:-}" = 1 ] && [ -z "${CODEMIT_IMAGE_TAG:-}" ]; then C+=(-f docker/compose.ci-prebuilt.yaml); fi
+# 마이그레이션이 적용된 DB 이미지가 있으면 그것으로 띄운다(#1572) — backend 의 `migrate` 가 「적용할 것 없음」만 확인한다(약 19초 → 몇 초). 없으면 빈 DB 에서 `migrate` 한다.
+if [ "${CODEMIT_E2E_PREBUILT:-}" = 1 ] && [ -z "${CODEMIT_IMAGE_TAG:-}" ] && docker image inspect codemit-e2e-db:prebuilt >/dev/null 2>&1; then
+  export CODEMIT_E2E_DB_IMAGE=codemit-e2e-db:prebuilt
+  C+=(-f docker/compose.ci-db.yaml)
+fi
 # 정리에서 구운 이미지를 지운다(`--rmi local`) — 일회용 GitHub 호스팅 실행기(GITHUB_ACTIONS=true)에서는 뺀다(#1136): 실행기째
 # 버려져 지울 이유가 없고 지우는 데 26초가 들었다. 굽는 길의 Docker VM 이 남는 노드·로컬에서는 그대로다.
 rmi_flag=(--rmi local)

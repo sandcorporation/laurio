@@ -136,7 +136,8 @@ jobs:
           # e2e.sh 가 프로젝트마다 띄우는 앱: public→frontend, operator→operator, classroom→frontend+classroom. backend 는 늘.
           e2e_images='[]'
           if [ "$e2e" = 1 ]; then
-            e2e_images='["backend"'
+            # db — 마이그레이션이 적용된 DB(#1572, e2e-images.sh build db). 백엔드의 마이그레이션 파일이 같으면 레지스트리에서 받는다
+            e2e_images='["backend","db"'
             if [ "$e2e_public" = 1 ] || [ "$e2e_classroom" = 1 ]; then e2e_images="$e2e_images"',"frontend"'; fi
             if [ "$e2e_operator" = 1 ]; then e2e_images="$e2e_images"',"operator"'; fi
             if [ "$e2e_classroom" = 1 ]; then e2e_images="$e2e_images"',"classroom"'; fi
@@ -484,7 +485,7 @@ jobs:
         run: bash scripts/ci/agent-grader-check.sh
   # e2e 이미지를 서비스마다 한 번 굽는다(#1572) — 앱 잡마다 같은 Next 빌드를 되풀이하지 않는다. 태그가 그 앱의 빌드 문맥 해시라
   # 안 바뀐 앱은 plan 이 레지스트리에 이미 있다고 보고 만들지 않는다(e2e_build 에는 없는 앱만). 포크 PR 은 쓰기 토큰이 없어
-  # 이 잡이 돌지 않는다 — e2e 잡이 직접 굽는다(e2e.sh 의 굽는 길). 서비스 넷은 서로 다른 이미지다 — 시험을 나누는 matrix 가 아니다.
+  # 이 잡이 돌지 않는다 — e2e 잡이 직접 굽는다(e2e.sh 의 굽는 길). 서비스 넷과 마이그레이션이 적용된 DB(db)는 서로 다른 이미지다 — 시험을 나누는 matrix 가 아니다.
   e2e-images:
     name: e2e 이미지 ${{ matrix.app }}
     needs: plan
@@ -498,7 +499,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        app: [backend, frontend, operator, classroom]
+        app: [backend, frontend, operator, classroom, db]
     env:
       # 이 서비스를 구워야 하나 — plan 이 레지스트리에 없다고 본 앱만(아니면 이 잡은 아무것도 하지 않고 끝난다)
       NEEDED: ${{ contains(fromJSON(needs.plan.outputs.e2e_build), matrix.app) }}
@@ -516,7 +517,7 @@ jobs:
         name: 이미지 층 캐시 키(앱 빌드 문맥 해시, #1137)
         run: bash scripts/ci/bk-keys.sh >>"$GITHUB_OUTPUT"
       - id: bk-backend
-        if: env.NEEDED == 'true' && matrix.app == 'backend'
+        if: env.NEEDED == 'true' && (matrix.app == 'backend' || matrix.app == 'db')
         name: 이미지 층 캐시 복원(backend)
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
@@ -524,7 +525,7 @@ jobs:
           key: bk-backend-${{ hashFiles('docker/backend.Dockerfile','backend/uv.lock','vendor/SHA256SUMS') }}
           restore-keys: bk-backend-
       - id: bk-app
-        if: env.NEEDED == 'true' && matrix.app != 'backend'
+        if: env.NEEDED == 'true' && matrix.app != 'backend' && matrix.app != 'db'
         name: 이미지 층 캐시 복원(${{ matrix.app }})
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:

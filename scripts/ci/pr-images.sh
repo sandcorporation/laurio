@@ -23,8 +23,13 @@ repo="${CODEMIT_PR_IMAGES_REPO:-ghcr.io/$(printf '%s' "$owner" | tr 'A-Z' 'a-z')
 # e2e 이미지의 빌드 문맥 해시 + 그 이미지를 정하는 compose 겹치기 파일들(타깃·인자가 거기 있다)
 e2e_key() {
   local ctx compose
-  ctx=$(python3 scripts/ci/image_context.py hash "$1" amd64) || return 1
-  compose=$(cat docker/compose.dev.yaml docker/compose.ci.yaml docker/compose.ci-cache.yaml docker/compose.ci-backend-shared.yaml docker/compose.ci-prebuilt.yaml | sha256sum | cut -c1-8)
+  if [ "$1" = db ]; then
+    # 마이그레이션이 적용된 DB(#1572) — 마이그레이션 파일의 내용이 같으면 같은 DB 다(git 객체 해시)
+    ctx=$(git ls-files -s -- 'backend/*/migrations/*.py' | sha256sum | cut -c1-24)
+  else
+    ctx=$(python3 scripts/ci/image_context.py hash "$1" amd64) || return 1
+  fi
+  compose=$(cat docker/compose.dev.yaml docker/compose.ci.yaml docker/compose.ci-cache.yaml docker/compose.ci-backend-shared.yaml docker/compose.ci-prebuilt.yaml docker/compose.ci-db.yaml | sha256sum | cut -c1-8)
   echo "$ctx-$compose"
 }
 
