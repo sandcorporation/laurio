@@ -170,6 +170,23 @@ for url in "${urls[@]}"; do
   [ "$ok" = 1 ] || { echo "$url 이 응답하지 않는다"; exit 1; }
 done
 
+# backend 의 gunicorn 워커를 모두 데운다(#1572) — 워커마다 첫 요청이 URLconf·뷰를 import 하느라 0.8~1.2초다. 컴포즈 헬스체크와 `warmRoutes` 는 워커 셋쯤만
+# 지나가서, 남은 워커의 첫 요청이 시험 안에서(3초 한도) 일어났다 — 3초 실패 5건 중 둘(operator 로그인 1086ms·classroom 클래스 만들기 933ms, 둘 다 그 워커의
+# 첫 요청이다). 워커마다 요청을 받았다는 사건(로그의 pid 가 워커 수만큼 나옴)을 기다린다 — 시간으로 때우지 않는다.
+warm_backend() {
+  local want got n
+  want=$("${C[@]}" config 2>/dev/null | grep -o -- '--workers [0-9]*' | head -n 1 | awk '{print $2}')
+  want=${want:-4}
+  got=0
+  for n in 1 2 3 4 5 6 7 8; do
+    seq 1 $((want * 8)) | xargs -P $((want * 4)) -I{} sh -c 'curl --silent --output /dev/null "$0/api/health?scope=ready"; curl --silent --output /dev/null "$0/api/contests/categories"' "$CODEMIT_API_BASE_URL"
+    got=$("${C[@]}" logs --no-color backend 2>/dev/null | grep -F 'GET /api/health?scope=ready' | grep -o 'pid=<[0-9]*>' | sort -u | wc -l)
+    [ "$got" -ge "$want" ] && break
+  done
+  echo "backend 워커 $got/$want 데움($n회)"
+}
+warm_backend
+
 corepack enable >/dev/null 2>&1 || true
 pnpm install --frozen-lockfile >/dev/null || { echo "pnpm install 실패"; exit 1; }
 if [ -n "$pw_image" ]; then
