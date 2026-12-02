@@ -21,6 +21,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # 락파일만 먼저 복사해 의존성 레이어를 캐시한다. 소스가 바뀌어도 재설치하지 않는다.
+# 공용 키트 휠(#1553)은 pyproject 의 `../vendor/python/…` 가 가리키는 자리 — WORKDIR 이 /app 이라 /vendor/python 이다.
+COPY vendor/python/sandcorp_kit-0.1.0-py3-none-any.whl /vendor/python/
 COPY backend/pyproject.toml backend/uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked

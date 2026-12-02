@@ -63,7 +63,7 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
   - **필수 검사 이름은 그대로 「결과」 하나다** — e2e 는 「결과」가 PR 에서 집계하고, 대기열에서는 plan 이 조각을 내지 않아 `skipped` 를 기대한다.
   - **pytest 는 PR 에서는 바뀐 앱과 그 앱에 기대는 앱의 시험만, 병합 대기열에서는 전부를 조각 나란히로 돈다**(#1088). `plan` 잡이 `scripts/ci/pytest_plan.py` 로 고른다:
     `backend/<앱>/…` → `app_deps.py affected` 가 고른 앱(바뀐 앱·그 앱을 쓰는·읽는 앱·그 앱들이 꽂힌 앱)의 `<앱>/tests/`, `backend/tests/**/test_*.py` 만 바뀌면 그 파일만,
-    그 밖의 backend(`config/`·`conftest.py`·시험 도우미·`pyproject.toml`·`uv.lock`)·`docker/`·`scripts/`·`.github/`·루트는 전부. 앱 사이 시험(`tests/integration/`)은
+    그 밖의 backend(`config/`·`conftest.py`·시험 도우미·`pyproject.toml`·`uv.lock`)·`docker/`·`scripts/`·`.github/`·`vendor/`(공용 키트 휠, #1553)·루트는 전부. 앱 사이 시험(`tests/integration/`)은
     **닿는 앱**(import·주소 — `tests_layout.py` 가 그 파일의 자리를 정한 규칙, `touched()`)이 고른 앱과 겹칠 때만 돌고, 다 안 보이는 파일(전체 주소·`OVERRIDES`)은 늘 돈다.
     구조·전체 주소 시험(`tests/` 바로 아래, 경계 시험 포함)은 pytest 가 돌면 늘 돈다. 조각 수는 고른 파일의 기록 시간 합 ÷ 120초(1~6) — 전부면 6조각이다.
     고른 파일은 `CODEMIT_PYTEST_FILES` 로 조각 잡에 가고 `pytest_shards.py pick` 이 그 안에서 나눈다(없으면 전부). 규칙은 `scripts/test_pytest_plan.py` 가 고정한다.
@@ -116,7 +116,7 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
   (`scripts/test_ci_images.py` 가 어긋나면 막는다). 이미지를 한 번 굽어 잡들이 나눠 받는 길은 재 보니 걸림 경로가 늘어 접었다(#1081 댓글).
 - **저장은 main 에서만, release-cache.yml 의 `cache`·`cache-node` 잡이 한다**(#1090, #1151 에서 release.yml 에서 떼어 냈다) — PR·대기열(`gh-readonly-queue/…` ref)에서 만든 캐시는 그 ref
   안에서만 쓰여 다른 PR 에 소용이 없고 10GB 만 먹는다. 잡은 이름마다(ci·backend·frontend·operator·classroom) 정확한 키를 `lookup-only` 로 보고
-  **이미 있으면 받지도 굽지도 않는다** — ci·backend 는 키 파일(`docker/*.Dockerfile`·`backend/uv.lock`·`pnpm-lock.yaml`)이, 세 앱은 그 앱의
+  **이미 있으면 받지도 굽지도 않는다** — ci·backend 는 키 파일(`docker/*.Dockerfile`·`backend/uv.lock`·`vendor/SHA256SUMS`·`pnpm-lock.yaml`)이, 세 앱은 그 앱의
   빌드 문맥이 바뀐 병합에서만 굽는다.
   없으면 앞 세대(`bk-<이름>-` 접두사)를 복원해 `--output type=cacheonly` 로 층만 굽고 `/tmp/bk-new` 에 내보낸 뒤 복원 폴더 자리에 바꿔 끼워
   저장한다(actions/cache 의 버전은 경로로 갈려 같은 경로여야 PR 이 받는다, 한 세대만 남는다). 저장한 뒤 **같은 이름의 main 세대(`bk-<이름>-…`)를

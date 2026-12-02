@@ -187,6 +187,9 @@ INSTALLED_APPS = [
     "ops_metrics",
     # 건의·버그 제보(#1237 스펙) — 두 앱이 함께 쓰는 공유층.
     "feedback",
+    # 공용 키트(스펙 #1553, `vendor/`). 운영자 세션·권한·감사에만 얇게 쓴다 — 참가자 JWT·자체 OAuth·MCP·
+    # 결제·개인정보는 앱 그대로다. 키트 앱 라벨은 `kit_<모듈>` 이라 앱 테이블과 겹치지 않는다.
+    "sandcorp_kit.core",
 ]
 
 MIDDLEWARE = [
@@ -232,6 +235,17 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = "config.urls"
+
+# --- 공용 키트(스펙 #1553) -----------------------------------------------------
+# 단일 테넌트 — 앱 코드는 테넌트를 모른다(기본 테넌트 한 행, T02).
+SANDCORP_KIT = {
+    "TENANCY": "single",
+    # 키트 시스템 검사 `kit_core.E141` — 메일은 키트 가드(`GuardedBackend`)를 거쳐야 하고, 가드가 감싸는 안쪽
+    # 백엔드가 이 값이다. 앱은 메일을 직접 보내지 않으며(`send_mail`·`get_connection` 호출 없음), 안쪽은 지금까지
+    # Django 기본이던 SMTP 그대로다 — 보내는 길이 바뀌지 않는다.
+    "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+}
+EMAIL_BACKEND = "sandcorp_kit.core.mail.GuardedBackend"
 
 TEMPLATES = [
     {

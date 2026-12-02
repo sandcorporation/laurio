@@ -495,7 +495,7 @@ def affected(changed: Iterable[str], table: dict[str, Declared]) -> set[str] | N
 
 
 def installed_apps() -> set[str]:
-    """`INSTALLED_APPS` 중 django.contrib 밖의 것 — 설정을 불러오지 않고 글자로 읽는다."""
+    """`INSTALLED_APPS` 중 로컬 앱(이름에 점이 없다 — django.contrib·공용 키트 밖) — 설정을 불러오지 않고 글자로 읽는다."""
 
     tree = ast.parse(SETTINGS.read_text(encoding="utf-8"))
     for node in tree.body:

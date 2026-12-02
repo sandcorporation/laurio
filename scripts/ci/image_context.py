@@ -56,7 +56,8 @@ class Service:
 SERVICES: dict[str, Service] = {
     s.name: s
     for s in (
-        Service("backend", ("backend",)),
+        # vendor/python — pyproject 의 `../vendor/python/…` 가 가리키는 공용 키트 휠(#1553)을 COPY 한다.
+        Service("backend", ("backend", "vendor/python")),
         # docker/entrypoint — 세 앱 runner 가 COPY 하는 진입점(#869), 바뀌면 이미지가 다시 구워져야 한다.
         Service("frontend", ("frontend", *NODE_WORKSPACE, "docker/entrypoint"), target="runner"),
         Service("operator", ("operator", *NODE_WORKSPACE, "docker/entrypoint"), target="runner"),

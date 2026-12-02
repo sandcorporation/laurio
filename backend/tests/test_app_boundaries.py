@@ -59,11 +59,17 @@ def repository():
 # --- 저장소 전체 -----------------------------------------------------------------
 
 
+def _local_apps() -> set[str]:
+    """이 저장소의 로컬 앱 — 이름에 점이 없다. `django.contrib.*`·공용 키트(`sandcorp_kit.core`, #1553)는 표 밖이다."""
+
+    return {app for app in settings.INSTALLED_APPS if "." not in app}
+
+
 def test_the_declared_table_matches_the_code(repository):
     """실패 문구가 어느 파일 어느 줄인지와 무엇을 할지를 말한다 — 규칙만 있고 길이 없으면 다음 사람이 규칙을 지운다."""
 
     table, found, marked = repository
-    installed = {app for app in settings.INSTALLED_APPS if not app.startswith("django.")}
+    installed = _local_apps()
     problems = deps.problems(table, found, marked, installed)
     assert not problems, "앱 의존 선언과 코드가 어긋난다:\n" + "\n".join(problems)
 
@@ -71,7 +77,7 @@ def test_the_declared_table_matches_the_code(repository):
 def test_the_script_reads_installed_apps_like_django():
     """선택 실행은 Django 없이 표만 읽는다 — 그 스크립트가 보는 설치 앱이 Django 의 것과 같아야 한다."""
 
-    assert deps.installed_apps() == {app for app in settings.INSTALLED_APPS if not app.startswith("django.")}
+    assert deps.installed_apps() == _local_apps()
 
 
 def test_classroom_is_actually_installed():

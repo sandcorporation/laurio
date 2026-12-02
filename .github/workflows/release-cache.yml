@@ -53,7 +53,7 @@ jobs:
           # 새 세대를 저장해 층 캐시가 main 의 앱 소스를 따라간다(전에는 Dockerfile·잠금 파일이 바뀔 때만 저장해 COPY·pnpm build 층이 늘 빗나갔다).
           KEY: >-
             ${{ matrix.name == 'ci' && format('bk-ci-{0}', hashFiles('docker/ci.Dockerfile','backend/uv.lock','pnpm-lock.yaml'))
-            || matrix.name == 'backend' && format('bk-backend-{0}', hashFiles('docker/backend.Dockerfile','backend/uv.lock'))
+            || matrix.name == 'backend' && format('bk-backend-{0}', hashFiles('docker/backend.Dockerfile','backend/uv.lock','vendor/SHA256SUMS'))
             || '' }}
         run: |
           [ -n "$KEY" ] || KEY=$(bash scripts/ci/bk-keys.sh "$NAME" | sed -n "s/^$NAME=//p")
