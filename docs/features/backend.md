@@ -31,6 +31,13 @@ fail-closed 라 구멍은 아니지만 원인을 찾기 어렵다.
 `manage.py kit_audit_verify` 가 변조를 찾는다. 앱의 기존 기록(`HostingPermissionChange`·`ConnectedAppWrite`·장부)은 그대로다.
 감사 IP 는 `REMOTE_ADDR` 라 BFF 뒤에서는 컨테이너 주소다.
 
+**운영자 권한은 키트 `kit_perm` 에 역할로도 비친다**(#1558) — 원천은 그대로 `is_staff`·`is_superuser`·`is_active` 이고 역할은 거기서
+**파생**한다(`accounts/kit_roles.py`, 두 원천을 두지 않는다). 전역 역할 `operator`(스코프 `operator.access`)·`superoperator`
+(`operator.access`·`operator.manage`)를 User 저장(`post_save`) 한 지점에서 맞춘다 — 운영자는 기본 테넌트의 `active` 멤버십과 역할 배정을
+받고, 비활성화·강등은 배정만 지운다(멤버십은 `disabled` 로 바꾸지 않는다 — 비활성 멤버십은 공개 API 까지 뷰 앞에서 거절한다).
+`QuerySet.update` 처럼 신호가 없는 길은 `manage.py sync_operator_roles --all`(바뀐 수를 출력)이 잡는다. 참가자에게는 멤버십·역할이
+없다. 요청 주체의 `scopes` 는 `ScopeMiddleware` 가 채운다. 아직 판정은 `OperatorAuth` 가 한다 — 역할은 그림자 비교(후속)를 위한 것이다.
+
 **내부 표면과 운영자 표면은 다른 것이다.** 내부는 사람이 판단하지 않는 자동 스캔 전용이고,
 사람이 판단하는 행위는 전부 운영자 표면에서 신원과 함께 이루어진다(ADR-0019).
 

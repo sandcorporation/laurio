@@ -193,6 +193,8 @@ INSTALLED_APPS = [
     # 감사(스펙 #1553 T03) — 운영자 로그인·로그아웃·거절을 새로 기록한다. 앱의 기존 기록(`HostingPermissionChange`·
     # `ConnectedAppWrite`·장부)은 그대로 둔다(이중 기록 감수).
     "sandcorp_kit.audit",
+    # 권한(스펙 #1553 T04) — 운영자 역할을 `is_staff`·`is_superuser`·`is_active` 의 파생으로 얹는다.
+    "sandcorp_kit.perm",
 ]
 
 MIDDLEWARE = [
@@ -241,6 +243,8 @@ MIDDLEWARE = [
     "sandcorp_kit.audit.middleware.AuditMiddleware",
     # 키트 테넌트 문맥(단일 모드 — 기본 테넌트 하나)과 세션 주체. `AuthenticationMiddleware` 뒤여야 한다.
     "sandcorp_kit.core.middleware.TenantMiddleware",
+    # 세션 주체(운영자)의 실효 스코프를 역할로 채운다 — Tenant 뒤여야 한다. 이게 없으면 세션 주체 `scopes` 가 비어 있다.
+    "sandcorp_kit.perm.effective.ScopeMiddleware",
     # 요청 하나 = PlatformPolicy 스코프 하나(#145, ADR-0023) — 그 안에서 `policies.scope.
     # current_policy()` 는 첫 호출에 한 번만 SELECT 한다.
     "policies.middleware.PolicyScopeMiddleware",
@@ -260,6 +264,15 @@ SANDCORP_KIT = {
 EMAIL_BACKEND = "sandcorp_kit.core.mail.GuardedBackend"
 # 감사 해시 사슬 — 행마다 앞 행의 해시를 이어 사후 변조를 잡는다(`manage.py kit_audit_verify`).
 SANDCORP_KIT["AUDIT"] = {"HASH_CHAIN": True}
+# 운영자 전역 역할 둘 — 값은 `{"name", "scopes"(목록)}` 사전이다(집합이면 부팅이 실패한다). 스코프는 현재 `OperatorAuth` 가
+# 가르는 것과 같다: `operator.access`(운영자 표면), `operator.manage`(운영자 관리 — 지금의 `SuperuserOperatorAuth`).
+# 키트 기본 역할 넷(owner·admin·staff·viewer)은 만들어지지만 배정하지 않는다. 배정은 `accounts/kit_roles.py` 가 파생한다.
+SANDCORP_KIT["PERM"] = {
+    "ROLES": {
+        "operator": {"name": "운영자", "scopes": ["operator.access"]},
+        "superoperator": {"name": "상위 운영자", "scopes": ["operator.access", "operator.manage"]},
+    }
+}
 
 TEMPLATES = [
     {

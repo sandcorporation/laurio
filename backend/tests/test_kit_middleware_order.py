@@ -23,11 +23,12 @@ FULL_ORDER = [
     "policies.middleware.PolicyScopeMiddleware",
 ]
 
-#: 지금까지 들어간 키트 줄(T02·T03). 다음 티켓이 더한다.
+#: 지금까지 들어간 키트 줄(T02·T03·T04). 다음 티켓이 더한다.
 REQUIRED = [
     "core.kit_bridge.ParticipantPrincipalMiddleware",
     "sandcorp_kit.audit.middleware.AuditMiddleware",
     "sandcorp_kit.core.middleware.TenantMiddleware",
+    "sandcorp_kit.perm.effective.ScopeMiddleware",
 ]
 
 

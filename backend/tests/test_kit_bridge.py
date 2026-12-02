@@ -15,7 +15,7 @@ from django.test import Client, override_settings
 from django.test.utils import CaptureQueriesContext
 
 from core.kit_bridge import PARTICIPANT_ISSUER, ParticipantPrincipalMiddleware, participant_principal
-from sandcorp_kit.core.models import Tenant
+from sandcorp_kit.core.models import Membership, Tenant
 from sandcorp_kit.core.principal import Principal
 
 pytestmark = pytest.mark.django_db
@@ -145,7 +145,8 @@ def test_operator_request_has_session_principal_with_default_tenant():
     assert principal["kind"] == "user" and principal["via"] == "web"
     assert principal["user_id"] == str(user.pk) and principal["sub"] == str(user.pk)
     assert principal["tenant_id"] == default_tenant.pk
-    assert principal["membership_id"] is None  # T04 가 멤버십을 만들기 전
+    # 운영자는 기본 테넌트의 활성 멤버십이 있다(T04, `accounts/kit_roles.py`).
+    assert principal["membership_id"] == Membership.objects.get(user=user, tenant=default_tenant).pk
     assert principal["display"] == "kit-op"
 
     # 운영자 요청에만 테넌트·멤버십 조회가 생긴다.
