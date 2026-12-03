@@ -29,14 +29,15 @@ describe("방금 연 클래스", () => {
   it("시작하기 카드와 빈 목록의 입구를 보인다", async () => {
     openDetail();
 
-    expect(await screen.findByTestId("class-stat-members")).toHaveTextContent("0");
+    // 빈 목록은 문제 목록 응답이 온 뒤에 선다.
+    expect(await screen.findByTestId("problems-empty-state")).toHaveTextContent("아직 문제가 없습니다.");
+    expect(screen.getByTestId("class-stat-members")).toHaveTextContent("0");
     expect(screen.getByTestId("class-stat-average-rate")).toHaveTextContent("—");
     expect(screen.getByTestId("join-link")).toHaveTextContent("/join/");
     expect(screen.getByTestId("getting-started")).toBeVisible();
     expect(screen.getByTestId("getting-started-connect")).toHaveAttribute("data-done", "false");
     // 시작하기 1단계와 채점 카드는 같은 행동을 같은 말로 부른다.
     expect(screen.getByTestId("classroom-missing-api-key-settings-link")).toHaveTextContent("채점 연결 넣기");
-    expect(screen.getByTestId("problems-empty-state")).toHaveTextContent("아직 문제가 없습니다.");
     expect(screen.getByTestId("problems-empty-import")).toBeVisible();
     // 방금 연 클래스에는 「채점」 카드가 아직 없다 — 시작하기가 그 자리다.
     expect(screen.queryByTestId("scoring-card-status")).toBeNull();
@@ -49,9 +50,9 @@ describe("문제와 참여자가 생긴 클래스", () => {
       problemOut({ id: 21, title: "표 확인 문제", status: "open", checklist_items: [checklistItem()] }),
     ]);
 
-    expect(await screen.findByTestId("class-stat-members")).toHaveTextContent("1");
+    expect(await screen.findByTestId("problem-row-21")).toHaveTextContent("표 확인 문제");
+    expect(screen.getByTestId("class-stat-members")).toHaveTextContent("1");
     expect(screen.getByTestId("class-stat-problems")).toHaveTextContent("1");
-    expect(screen.getByTestId("problem-row-21")).toHaveTextContent("표 확인 문제");
     expect(screen.getByTestId("problem-row-21-submissions")).toBeVisible();
 
     // 문제와 참여자가 둘 다 있으면 시작하기 대신 채점 카드다 — 키가 없으니 연결 없음과 갈 곳.
@@ -84,9 +85,9 @@ describe("보관된 클래스는 읽기 전용이다", () => {
     openDetail({ archived: true });
 
     expect(await screen.findByTestId("classroom-archived-banner")).toBeVisible();
+    expect(await screen.findByTestId("new-problem-blocked")).toBeVisible();
     // 「새 문제」가 눌러도 아무 일도 하지 않는 자리로 바뀐다 — 링크가 사라지고 감춰진 이유가 남는다.
     expect(screen.queryByTestId("new-problem-link")).toBeNull();
-    expect(screen.getByTestId("new-problem-blocked")).toBeVisible();
   });
 
   it("직접 주소로 새 문제 화면에 들어가도 폼 대신 이유가 뜬다", async () => {

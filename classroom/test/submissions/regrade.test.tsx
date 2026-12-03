@@ -31,7 +31,7 @@ describe("제출 화면", () => {
     openAttempts();
 
     expect(await screen.findByTestId("class-attempts-heading")).toHaveTextContent(/^제출$/);
-    const row = screen.getByTestId("class-attempt-301");
+    const row = await screen.findByTestId("class-attempt-301");
     expect(row).toHaveTextContent("서지우");
     expect(row).toHaveTextContent("채점 실패");
     expect(screen.getByTestId("regrade-301")).toBeVisible();

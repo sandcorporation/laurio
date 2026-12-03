@@ -109,6 +109,6 @@ describe("채점·완성도 검사 방식", () => {
     expect(model.querySelector("option[value='gpt-5-nano']")).toBeNull();
     await user.selectOptions(model, "gpt-5-mini");
     await waitFor(() => expect(screen.getByTestId("oversize-policy-agent")).toHaveAttribute("aria-checked", "true"));
-    expect(screen.getByTestId("oversize-agent-model")).toHaveValue("gpt-5-mini");
+    await waitFor(() => expect(screen.getByTestId("oversize-agent-model")).toHaveValue("gpt-5-mini"));
   });
 });
