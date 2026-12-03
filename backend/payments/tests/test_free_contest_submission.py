@@ -13,7 +13,7 @@ from uuid import uuid4
 import pytest
 from django.core.management import call_command
 from django.test import Client
-from tests import clock
+from tests import clock, world_factory
 
 from contests.models import Category, Contest, ContestSubmission, DeliverableType
 
@@ -42,14 +42,9 @@ def _operator_client(username, *, superuser=True):
 
 
 def _login(client, uid="dev-1", email=None):
-    email = email or f"{uid}@example.com"
-    response = client.post(
-        "/api/auth/social/kakao/login",
-        data={"access_token": f"{uid}:{email}"},
-        content_type="application/json",
-    )
-    assert response.status_code == 200, response.content
-    return response.json()
+    """소셜 로그인(`POST /auth/social/kakao/login`)과 같은 결과 — 준비라 공장이 짓는다(`tests/world_factory.py`)."""
+
+    return {**world_factory.user(uid, email=email), "token_type": "bearer"}
 
 
 def _hosted_user(client, uid: str) -> dict:

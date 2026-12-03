@@ -12,7 +12,7 @@ from datetime import date, timedelta
 
 import pytest
 from django.conf import settings
-from tests import clock
+from tests import clock, world_factory
 
 from accounts.models import DeveloperProfile, PhoneContact, SponsorProfile, Withdrawal
 from accounts.withdrawal import WithdrawalBlockReason
@@ -35,14 +35,9 @@ RETAINED_SCAN_URL = "/api/internal/scans/retained-identity-purge"
 
 
 def _login(client, uid="wd-user", email=None):
-    email = email or f"{uid}@example.com"
-    response = client.post(
-        "/api/auth/social/kakao/login",
-        data={"access_token": f"{uid}:{email}"},
-        content_type="application/json",
-    )
-    assert response.status_code == 200, response.content
-    return response.json()
+    """소셜 로그인(`POST /auth/social/kakao/login`)과 같은 결과 — 준비라 공장이 짓는다(`tests/world_factory.py`)."""
+
+    return {**world_factory.user(uid, email=email), "token_type": "bearer"}
 
 
 def _auth_header(access: str) -> dict:
@@ -210,18 +205,12 @@ def _accept_handover(client, sponsor: dict, contest_id: int) -> dict:
 
 
 def _ready_for_payout(client, category, landing_type, *, sponsor_uid, dev_uid, prize=1_000_000):
-    deadline = clock.now() + timedelta(hours=1)
-    sponsor = _verified_user(client, sponsor_uid, f"{sponsor_uid}-ci")
-    sponsor["uid"] = sponsor_uid
-    contest = _publish_contest(
-        client, category=category, deliverable_type=landing_type, sponsor=sponsor,
-        deadline_at=deadline, prize=prize,
+    """에스크로까지 풀린 공모전 하나 — 준비라 공장이 짓는다(`tests/world_factory.py`)."""
+
+    sponsor, dev, contest, submission = world_factory.ready_for_payout(
+        category, landing_type, sponsor_uid=sponsor_uid, dev_uid=dev_uid, prize=prize
     )
-    dev = _verified_user(client, dev_uid, f"{dev_uid}-ci")
-    submission = _submit(client, dev, contest["id"])
-    _close_contest(client, contest["id"], deadline=deadline)
-    _award(client, sponsor, contest["id"], submission["id"])
-    _accept_handover(client, sponsor, contest["id"])
+    sponsor["uid"] = sponsor_uid
     return sponsor, dev, contest, submission
 
 
