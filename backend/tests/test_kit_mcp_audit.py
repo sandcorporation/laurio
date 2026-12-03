@@ -155,8 +155,9 @@ def test_mcp_audit_meta_has_no_tool_arguments(client):
 
 
 @override_settings(CLASSROOM_MCP_CALLS_PER_MINUTE=2)
-def test_mcp_rate_limit_unchanged(client):
+def test_mcp_rate_limit_unchanged(client, clock):
     _, token = _setup(client, "kma-rate")
+    clock.set(clock.now().replace(second=5))
     for _ in range(2):
         assert _call_list_my_classes(client, token).status_code == 200
 
@@ -164,6 +165,31 @@ def test_mcp_rate_limit_unchanged(client):
 
     assert limited.status_code == 429 and limited.json()["error"]["code"] == -32000
     assert not AuditEvent.objects.filter(action__startswith="mcp.").exists()
+
+
+@override_settings(CLASSROOM_MCP_CALLS_PER_MINUTE=2)
+def test_mcp_rate_limit_holds_when_the_calls_straddle_a_minute_edge(client, clock):
+    """분 경계 바로 앞(:59)에 멈춘 시각이어도 상한은 같다 — 시각에 기대지 않는다(#1605)."""
+
+    _, token = _setup(client, "kma-rate-edge")
+    clock.set(clock.now().replace(second=59))
+    for _ in range(2):
+        assert _call_list_my_classes(client, token).status_code == 200
+
+    assert _call_list_my_classes(client, token).status_code == 429
+
+
+@override_settings(CLASSROOM_MCP_CALLS_PER_MINUTE=2)
+def test_mcp_rate_limit_reproduction_crossing_the_edge_is_the_old_flake(client, clock):
+    """재현 — 호출 사이에 분이 넘어가면 버킷이 새로 열려 셋째가 200 이다(예전 거짓 실패의 모양)."""
+
+    _, token = _setup(client, "kma-rate-cross")
+    clock.set(clock.now().replace(second=59))
+    for _ in range(2):
+        assert _call_list_my_classes(client, token).status_code == 200
+    clock.advance(seconds=1)
+
+    assert _call_list_my_classes(client, token).status_code == 200
 
 
 @pytest.mark.django_db(transaction=True)
