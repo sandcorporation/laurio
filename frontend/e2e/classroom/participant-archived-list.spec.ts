@@ -20,15 +20,16 @@ async function setup(browser: Browser, baseURL: string | undefined, seed: string
   const base = `/api/backend/classroom/classes/${classId}`;
   async function openProblem(title: string, due: Date): Promise<number> {
     const created = await api.post(`${base}/problems`, {
-      data: { title, submission_formats: ["repository"], due_at: due.toISOString() },
+      data: {
+        title,
+        submission_formats: ["repository"],
+        due_at: due.toISOString(),
+        checklist_items: [{ label: "통과 조건", required: true }],
+        open: true,
+      },
     });
     expect(created.ok()).toBeTruthy();
-    const id = (await created.json()).id as number;
-    expect(
-      (await api.post(`${base}/problems/${id}/checklist-items`, { data: { label: "통과 조건", required: true } })).ok(),
-    ).toBeTruthy();
-    expect((await api.post(`${base}/problems/${id}/open`)).ok()).toBeTruthy();
-    return id;
+    return (await created.json()).id as number;
   }
   const joinCode = (await (await api.get(base)).json()).join_code as string;
   return { api, classId, base, openProblem, joinCode };
