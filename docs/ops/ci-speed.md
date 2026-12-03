@@ -67,6 +67,22 @@ pytest·e2e classroom 은 쪼개지 않으면 각각 ~9분·~7분이다(조각�
 
 **e2e operator ~110~120**: 스택 기동 17 + 40건 30초 + 8건 12초.
 
+### pytest 시험 본문 줄이기 — 다섯째 (2026-12-03, #1575)
+
+기준은 덤프가 있는 PR 실행(5151건): junit 시험 합 **433초**(본문 CPU 283 · setup 55 · teardown 11 — `setup_seconds`·`teardown_seconds` 가 junit 에 남는다), 조각 여섯의 `passed in` 합 455초.
+0.1~0.5초 시험 1439건이 합 273초(63%)이고 1초 넘는 17건은 합 25초뿐이다 — 몫은 느린 시험이 아니라 **건당 세계 만들기**다. 시험당 DB 문 ~140개(문 하나 0.3ms)이고 SAVEPOINT·RELEASE 가 17%,
+`core_clockoverride`·차단 토큰·사용자·정책 조회가 요청마다 되풀이돼 13%다. 요청 하나는 고정 3~4쿼리(차단 토큰·사용자·시계)이고 많은 쪽은 `POST /contests/{id}/submissions` 33(제출 응답이 관계 캐시를 비웠다 → 29),
+`internal/tick` 66(스캔 전체라 그대로), `PUT /classes/{id}/openai-key` 23.
+
+한 것: 요구사항 붙는 개최를 HTTP 4번으로 짓던 여섯 파일·시험 예순 파일의 로컬 `_login`·출금 준비를 공장으로, 같은 세계를 시험마다 짓던 열두 파일(`contest_entries`·`certificate_issue` 와 그것을 쓰는 셋·`access_contract`·
+`hidden_items`·`bonus`·`contest_problems`·마감 제출 `closed`(`transient_vendor_failure`·`source_hold`·`selfloop`·`agent_repo_paths`·`scoring_experiment`)·`source_readings`·`appeals`)을 모듈 세계로(`shared_world.built_once`,
+알아 둘 셋은 [테스트](testing.md)). 앱 코드는 제출·수정 응답 하나.
+
+효과는 러너 속도(실행마다 ±10%)에 묻힌다 — 같은 실행 안의 대조로 본다: 바꾼 파일 85개 138 → 99초, 안 바꾼 282개 294 → 264초(러너가 10% 빨랐다) → **바꾼 몫 −20%(~25초)**.
+실행 전체로는 junit 합 433 → 363초(본문 CPU 283 → 237)이나 그 가운데 러너 몫이 절반쯤이다. **4분(240초)에는 못 닿았다**: 남은 몫은 건당 DB 왕복(문 하나 0.3ms × 시험당 ~140)·요청 하나의 CPU(~5ms)와
+`test_deployment_config`(71건 17초 — 설정마다 새 프로세스 자식, 건당 CPU 0.25초)·`classroom_grader`(스레드 동시성, 29건 7~10초)처럼 줄일 수 없는 것이다. 더 줄이려면 같은 방식을 파일마다(classroom 스코어링 네 파일 ~18초, `scoring_*`
+준비가 시험 안 환경 스위치·시계에 얽혀 있다) 이어 가거나 DB 왕복 자체(요청당 쿼리·`Clock.now()` 조회)를 앱에서 줄여야 한다.
+
 ### 이 PR 이 줄인 것
 
 - **e2e 스택 기동 46 → 17초**: ① backend 가 뜨며 도는 `migrate`(180여 개, ~19초)를 없앴다 — 마이그레이션이 적용된 DB 이미지(`e2e-db-<마이그레이션 파일 해시>`, `docker commit`)를
