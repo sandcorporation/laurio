@@ -29,6 +29,8 @@ case "$cmd" in
       C+=(-f docker/compose.ci-backend-shared.yaml -f docker/compose.ci-prebuilt.yaml -f docker/compose.ci-db.yaml)
       started=$SECONDS
       "${C[@]}" build backend
+      # shellcheck disable=SC2046
+      bash scripts/ci/pull.sh $("${C[@]}" config --images db redis)
       "${C[@]}" up -d --wait db redis
       "${C[@]}" run --rm --no-deps backend python manage.py migrate --noinput
       "${C[@]}" stop -t 60 db

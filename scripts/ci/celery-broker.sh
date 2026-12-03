@@ -30,6 +30,10 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 if [ -n "${CODEMIT_IMAGE_TAG:-}" ]; then ghcr_login; fi
 
+# 바깥 이미지는 compose 에 맡기지 않고 먼저 받는다 — 받기에 시간 한도를 두려는 것이다(#1615)
+# shellcheck disable=SC2046
+bash scripts/ci/pull.sh $("${C[@]}" config --images db redis minio minio-init) || exit 1
+
 # 이 시험에 필요한 것만 — celery-worker 와 그 의존(db·redis·minio·backend)이다. Next 앱 셋·events·grader 는 굽지도 띄우지도 않는다(#1020).
 "${C[@]}" up -d ${build_flag[@]+"${build_flag[@]}"} celery-worker || { echo "스택을 띄우지 못했다"; exit 1; }
 

@@ -66,7 +66,7 @@ jobs:
           key: ${{ steps.key.outputs.key }}
           lookup-only: true
       - if: steps.have.outputs.cache-hit != 'true'
-        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+        run: bash scripts/ci/docker-ready.sh
       - if: steps.have.outputs.cache-hit != 'true'
         name: 앞 세대 복원
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -133,7 +133,7 @@ jobs:
           key: pgtpl-${{ hashFiles('backend/**/migrations/*.py', 'backend/**/models.py', 'backend/**/models/*.py', 'backend/**/apps.py', 'backend/tests/db_template.py', 'backend/uv.lock') }}
           lookup-only: true
       - if: steps.have.outputs.cache-hit != 'true'
-        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+        run: bash scripts/ci/docker-ready.sh
       - if: steps.have.outputs.cache-hit != 'true'
         run: mkdir -p /tmp/bk/ci /tmp/bk/pgtpl
       - if: steps.have.outputs.cache-hit != 'true'

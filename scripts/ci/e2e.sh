@@ -134,7 +134,7 @@ if [ "${CODEMIT_E2E_PLAYWRIGHT_IMAGE:-}" = 1 ]; then
   # 스택을 띄운 뒤로 미룬다(아래). 굽는 길은 굽기와 겹쳐 처음부터 받는다.
   pw_pull_now() {
     pw_started=$SECONDS
-    { docker pull -q "$pw_image" && echo "받기 $((SECONDS - pw_started))초"; } >test-results/playwright-pull.log 2>&1 &
+    { CODEMIT_PULL_LIMIT=120 bash scripts/ci/pull.sh "$pw_image" && echo "받기 $((SECONDS - pw_started))초"; } >test-results/playwright-pull.log 2>&1 &
     pw_pull=$!
   }
   [ "${CODEMIT_E2E_PREBUILT:-}" = 1 ] || pw_pull_now
@@ -149,6 +149,9 @@ if [ ${#build_flag[@]} -gt 0 ]; then
   bake_pid=$!
 fi
 
+# 바깥 이미지는 compose 에 맡기지 않고 먼저 함께 받는다 — 받기에 시간 한도를 두려는 것이다(#1615). 미리 구운 db 이미지는 이미 있어 건너뛴다.
+# shellcheck disable=SC2046
+bash scripts/ci/pull.sh $("${C[@]}" config --images db redis minio minio-init) || exit 1
 "${C[@]}" up -d minio >/dev/null
 CODEMIT_MINIO_PORT=$(read_port minio 9000)
 export CODEMIT_MINIO_PORT

@@ -558,5 +558,107 @@ class BaseImagePinTest(unittest.TestCase):
         self.assertIn('directory: "/docker"', text)
 
 
+# PR 검사·매시 e2e·main 의 캐시 채우기 — run 마다 도는 시험·시험 준비의 워크플로(#1615)
+TEST_WORKFLOWS = ("pr-check.yml", "e2e-app.yml", "e2e.yml", "release-cache.yml")
+DOCKER_READY = "bash scripts/ci/docker-ready.sh"
+# 이 줄이 있는 잡은 바깥 이미지를 받거나 굽는다
+NEEDS_DOCKER = re.compile(
+    r"docker buildx build|docker build |scripts/ci/(?:ci-image|e2e-images|sub-checks|celery-broker|agent-grader-check|deploy-guard|e2e)\.sh"
+)
+
+
+def jobs_of(workflow: str) -> dict[str, str]:
+    code = read(WORKFLOWS / workflow).split("\njobs:\n", 1)[1]
+    return dict(re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", code))
+
+
+class OutsideImagesTest(unittest.TestCase):
+    """시험 잡이 run 마다 Docker Hub 에 기대지 않는다(#1615) — auth.docker.io 의 TLS 멈춤 하나가 대기열 검사를 통째로 취소시켰다."""
+
+    def test_no_buildkit_container_builder(self) -> None:
+        # setup-buildx-action 의 기본 드라이버(docker-container)는 run 마다 moby/buildkit 을 Docker Hub 에서 받는다
+        for workflow in TEST_WORKFLOWS:
+            with self.subTest(workflow=workflow):
+                code = read(WORKFLOWS / workflow)
+                self.assertNotIn("docker/setup-buildx-action", code)
+                self.assertNotRegex(code, r"buildx create|docker-container")
+
+    def test_dockerfiles_use_builtin_frontend(self) -> None:
+        # `# syntax=docker/dockerfile:1` 은 굽기마다 frontend 이미지를 Docker Hub 에서 받는다
+        bad = [p.name for p in (ROOT / "docker").glob("*.Dockerfile") if re.search(r"(?m)^#\s*syntax\s*=", p.read_text(encoding="utf-8"))]
+        self.assertEqual(bad, [])
+
+    def test_docker_jobs_prepare_mirror_first(self) -> None:
+        seen = 0
+        for workflow in TEST_WORKFLOWS:
+            for job, block in jobs_of(workflow).items():
+                used = NEEDS_DOCKER.search(block)
+                if not used:
+                    continue
+                seen += 1
+                with self.subTest(workflow=workflow, job=job):
+                    self.assertIn(DOCKER_READY, block)
+                    self.assertLess(block.index(DOCKER_READY), used.start())
+        self.assertGreaterEqual(seen, 10)
+
+    def test_outside_pulls_are_bounded(self) -> None:
+        # 바깥에서 받는 곳은 scripts/ci/pull.sh(시간 한도 + 한 번 더)를 지난다
+        for script in ("sub-checks.sh", "ci-image.sh", "celery-broker.sh", "e2e.sh", "e2e-images.sh", "deploy-guard.sh"):
+            with self.subTest(script=script):
+                self.assertIn("scripts/ci/pull.sh", read(ROOT / "scripts" / "ci" / script))
+        self.assertIn("scripts/ci/pull.sh", read(WORKFLOWS / "e2e-app.yml"))
+
+    def test_pinned_runner_job_does_not_require_layer_store(self) -> None:
+        # ubuntu-24.04-arm 의 docker 는 containerd 저장소가 아니다 — 층 캐시를 안 쓰는 그 잡은 저장소를 요구하지 않는다
+        block = jobs_of("pr-check.yml")["agent-grader"]
+        self.assertIn(f"{DOCKER_READY} --no-layer-cache", block)
+
+    def run_ready(self, store: str, *args: str) -> int:
+        with tempfile.TemporaryDirectory() as tmp:
+            fakes = {
+                "sudo": 'if [ "$1" = tee ]; then cat >/dev/null; fi',  # 실제 daemon.json·systemctl 에 닿지 않는다
+                "docker": f"""case "$*" in *Mirrors*) echo '["https://mirror.gcr.io/"]' ;; *) echo '{store}' ;; esac""",
+            }
+            for name, body in fakes.items():
+                path = Path(tmp) / name
+                path.write_text(f"#!/bin/sh\n{body}\n")
+                path.chmod(0o755)
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "GITHUB_ACTIONS": "true", "GITHUB_ENV": f"{tmp}/env"}
+            return subprocess.run(["bash", str(ROOT / "scripts/ci/docker-ready.sh"), *args], env=env, capture_output=True, timeout=20).returncode
+
+    def test_ready_requires_containerd_store_only_for_layer_cache(self) -> None:
+        classic = '[["Backing Filesystem","extfs"]]'
+        self.assertEqual(self.run_ready(classic), 1)
+        self.assertEqual(self.run_ready(classic, "--no-layer-cache"), 0)
+        self.assertEqual(self.run_ready('[["driver-type","io.containerd.snapshotter.v1"]]'), 0)
+
+    def run_pull(self, fake: str, *images: str) -> tuple[int, list[str]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls"
+            docker = Path(tmp) / "docker"
+            docker.write_text(f'#!/bin/sh\necho "$*" >>"{log}"\n{fake}\n')
+            docker.chmod(0o755)
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "CODEMIT_PULL_LIMIT": "1", "FAKE_DIR": tmp}
+            got = subprocess.run(["bash", str(ROOT / "scripts/ci/pull.sh"), *images], env=env, capture_output=True, timeout=20)
+            return got.returncode, log.read_text().splitlines()
+
+    def test_pull_skips_present_image(self) -> None:
+        code, calls = self.run_pull("exit 0", "redis:7")
+        self.assertEqual((code, calls), (0, ["image inspect redis:7"]))
+
+    def test_pull_cuts_a_hang_and_tries_once_more(self) -> None:
+        # 첫 받기는 멈추고 둘째는 된다
+        fake = 'case "$1" in image) exit 1 ;; esac\n[ -e "$FAKE_DIR/tried" ] && exit 0\n: >"$FAKE_DIR/tried"; exec sleep 10'
+        code, calls = self.run_pull(fake, "redis:7")
+        self.assertEqual(code, 0)
+        self.assertEqual(calls.count("pull -q redis:7"), 2)
+
+    def test_pull_fails_after_two_tries(self) -> None:
+        code, calls = self.run_pull("exit 1", "redis:7", "postgres:17")
+        self.assertEqual(code, 1)
+        for image in ("redis:7", "postgres:17"):
+            self.assertEqual(calls.count(f"pull -q {image}"), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
