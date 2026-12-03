@@ -1,7 +1,7 @@
 """키트 암호화 칸 — 옛 마이그레이션이 부르는 백필 (스펙 #1553 T12, 배포 B2a 이후).
 
 신원 칸(`Verification` 실명·생년월일·CI·DI, `PhoneContact` 전화번호)은 키트 칸(`*_sealed`, 키트 `EncryptedField`, AES-256-GCM)에서만
-읽고 쓴다. 옛 Fernet 칸(`*_encrypted`)은 B2a 가 모델에서 지웠고(DB 칸은 B2b 가 DROP), 이 모듈에서 옛 칸을 아는 것은 `backfill_sealed` 하나다 —
+읽고 쓴다. 옛 Fernet 칸(`*_encrypted`)은 B2a 가 모델에서 지웠고(DB 칸도 B2b 가 DROP 했다), 이 모듈에서 옛 칸을 아는 것은 `backfill_sealed` 하나다 —
 `verification 0003`·`accounts 0007` 이 **마이그레이션 시점의 모델**로 부른다(새 DB·개발 DB 를 처음부터 올릴 때). 옛 칸과 견주는 점검 도구
 (`check_sealed`)와 `backfill_kit_sealed` 명령은 옛 칸이 모델에 없어 B2a 에서 걷었다. 새 코드는 이 모듈로 옛 칸을 읽지 않는다.
 

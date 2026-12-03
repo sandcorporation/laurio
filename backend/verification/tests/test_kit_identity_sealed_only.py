@@ -1,8 +1,7 @@
-"""신원 칸은 키트 새 칸만 남는다 — 배포 B2a (스펙 #1553 T12, #1569).
+"""신원 칸은 키트 새 칸만 남는다 — 배포 B2a·B2b (스펙 #1553 T12, #1569).
 
 `PhoneContact.phone_number`·`Verification.{real_name,birth_date,ci,di}` 는 새 칸(`*_sealed`, 키트 `EncryptedField`)에서만 읽고 쓴다.
-옛 Fernet 칸(`*_encrypted`)은 B2a 가 코드·모델 상태에서 지웠고, DB 에는 기본값을 단 채로 남아 있다(이전 이미지로 되돌려도 INSERT 가
-깨지지 않게 — DB 에서 지우는 것은 B2b). 파기는 새 칸만 남은 상태에서도 신원을 지운다.
+옛 Fernet 칸(`*_encrypted`)은 B2a 가 코드·모델 상태에서 지웠고 B2b 가 DB 에서도 DROP 했다. 파기는 새 칸만 남은 상태에서도 신원을 지운다.
 """
 
 from datetime import UTC, date, datetime
@@ -12,7 +11,6 @@ from django.contrib.auth import get_user_model
 from django.db import connection
 
 from accounts.models import PhoneContact
-from core.crypto import encrypt
 from verification.models import RetainedIdentity, Verification
 from verification.purge import purge_identity
 
@@ -63,12 +61,6 @@ def _stored(row, column: str) -> str:
         return cursor.fetchone()[0]
 
 
-def _put_old_value(row, column: str, plain: str) -> None:
-    """B2b 가 DROP 하기 전까지 운영 DB 의 옛 칸에 남아 있는 값을 흉내 낸다 — ORM 은 이 칸을 모른다."""
-    with connection.cursor() as cursor:
-        cursor.execute(f'UPDATE {row._meta.db_table} SET "{column}" = %s WHERE id = %s', [encrypt(plain), row.pk])
-
-
 # --- 모델에서 지워졌다, DB 에는 기본값을 단 채 남았다 ---------------------------------------
 
 
@@ -79,18 +71,14 @@ def test_the_old_columns_are_not_model_fields(model, old):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(("model", "old"), [(c[0], c[1]) for c in _COLUMNS], ids=[c[1] for c in _COLUMNS])
-def test_the_old_columns_stay_in_the_database_with_a_default_so_an_insert_without_them_works(model, old):
-    """B2b 전까지 DB 칸이 남는다 — NOT NULL 인 채 기본값이 없으면 새 코드의 INSERT 가 깨지고 이전 이미지로도 못 돌아간다."""
+def test_the_old_columns_are_gone_from_the_database(model, old):
+    """B2b — 마이그레이션 뒤 옛 Fernet 칸이 DB 에 없다(옛 암호문도 함께 사라진다)."""
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT is_nullable, column_default FROM information_schema.columns WHERE table_name = %s AND column_name = %s",
+            "SELECT 1 FROM information_schema.columns WHERE table_name = %s AND column_name = %s",
             [model._meta.db_table, old],
         )
-        row = cursor.fetchone()
-
-    assert row is not None, f"{old} 가 DB 에서 먼저 지워졌다 — 그것은 B2b 다"
-    is_nullable, column_default = row
-    assert is_nullable == "YES" or column_default is not None
+        assert cursor.fetchone() is None
 
 
 # --- 쓰기: 새 칸에만 ------------------------------------------------------------------
@@ -101,7 +89,6 @@ def test_the_old_columns_stay_in_the_database_with_a_default_so_an_insert_withou
 def test_writes_land_only_in_the_sealed_column(model, old, sealed, attribute, value, plain):
     row = _rows()[model]
 
-    assert not _stored(row, old), f"{old} 에 쓰면 안 된다"
     stored = _stored(row, sealed)
     assert stored.startswith("enc1:") and plain not in stored
     assert getattr(_reload(row), attribute) == value
@@ -126,28 +113,6 @@ def test_rewriting_a_row_replaces_the_sealed_value(model, old, sealed, attribute
 
 
 @pytest.mark.django_db
-@_BY_COLUMN
-def test_reads_come_from_the_sealed_column_and_ignore_a_value_left_in_the_old_one(
-    model, old, sealed, attribute, value, plain
-):
-    row = _rows()[model]
-    _put_old_value(row, old, "다른-옛-값" if attribute != "birth_date" else "1970-01-01")
-
-    assert getattr(_reload(row), attribute) == value
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("attribute", ["real_name", "ci", "di"])
-def test_an_old_column_alone_is_not_read(attribute):
-    row = _rows()[Verification]
-    for column in ("real_name_encrypted", "ci_encrypted", "di_encrypted"):
-        _put_old_value(row, column, "옛-값")
-    _set(row, real_name_sealed="", ci_sealed="", di_sealed="")
-
-    assert getattr(_reload(row), attribute) == ""
-
-
-@pytest.mark.django_db
 def test_find_by_ci_still_uses_the_hash():
     row = _rows()[Verification]
 
@@ -155,14 +120,13 @@ def test_find_by_ci_still_uses_the_hash():
 
 
 @pytest.mark.django_db
-def test_saving_other_fields_leaves_the_sealed_columns_and_a_leftover_old_value_alone():
+def test_saving_other_fields_leaves_the_sealed_columns_alone():
     row = _rows()[Verification]
-    _put_old_value(row, "ci_encrypted", _CI)
     reloaded = _reload(row)
     reloaded.reason = "x"
     reloaded.save()
 
-    assert _stored(row, "ci_encrypted") != ""  # ORM 은 옛 칸을 모르므로 건드리지 않는다 — 지우는 것은 B2b 의 DROP
+    assert _stored(row, "ci_sealed").startswith("enc1:")
     assert _reload(row).ci == _CI
 
 

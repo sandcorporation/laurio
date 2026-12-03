@@ -1,6 +1,6 @@
 """키트 암호화 칸 — 봉인·파기·백필 마이그레이션·키 분실 (스펙 #1553 T12, 배포 B2a 이후).
 
-키트 칸(`*_sealed`, `EncryptedField`)이 정본이고 옛 Fernet 칸(`*_encrypted`)은 모델에서 지워졌다(DB 칸은 B2b 까지 남는다). 이 시험은
+키트 칸(`*_sealed`, `EncryptedField`)이 정본이고 옛 Fernet 칸(`*_encrypted`)은 모델에서 지워졌다(DB 칸도 B2b 가 DROP 했다). 이 시험은
 (1) 키트 칸이 봉인돼 채워지는가, (2) 칸을 더한 마이그레이션이 옛 칸 값을 건드리지 않고 되돌려지는가, (3) 신원을 지우면 칸이 지워지는가,
 (4)·(5)·(6) 옛 마이그레이션이 부르는 백필(`core.kit_privacy.backfill_sealed`)이 키 없이 건너뛰고·일괄·멱등이고·파기를 되살리지 않는가,
 (7) 키를 잃으면 읽지 못하는가를 지킨다. 백필은 옛 칸이 모델에 없으므로 **마이그레이션 시점의 모델**(`verification 0003`·`accounts 0007`)로 돈다.
@@ -55,11 +55,34 @@ def _verified(user) -> Verification:
     return verification
 
 
+_OLD_COLUMNS = [
+    ("verification_verification", "real_name_encrypted"),
+    ("verification_verification", "birth_date_encrypted"),
+    ("verification_verification", "ci_encrypted"),
+    ("verification_verification", "di_encrypted"),
+    ("accounts_phonecontact", "phone_number_encrypted"),
+]
+
+
 @pytest.fixture(scope="module")
-def legacy_apps():
-    """옛 칸이 아직 있던 시점의 모델 상태 — 백필 마이그레이션(`verification 0003`·`accounts 0007`)이 보던 그대로다. DB 는 건드리지 않는다."""
+def _legacy_state():
     loader = MigrationLoader(None)
     return loader.project_state([("verification", "0003_backfill_kit_sealed"), ("accounts", "0007_backfill_kit_sealed")]).apps
+
+
+@pytest.fixture
+def legacy_apps(_legacy_state, db):
+    """옛 칸이 아직 있던 시점의 모델 상태 — 백필 마이그레이션(`verification 0003`·`accounts 0007`)이 보던 그대로다.
+
+    B2b 가 DB 에서 칸을 지웠으므로 시험 안에서만 칸을 되살린다(B2a 뒤 모양: NOT NULL·기본값 '')."""
+    with connection.cursor() as cursor:
+        for table, column in _OLD_COLUMNS:
+            cursor.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} varchar(500) NOT NULL DEFAULT ''")
+    yield _legacy_state
+    if not connection.in_atomic_block:  # transaction=True 시험은 되감기가 없어 직접 지운다(일반 시험은 롤백이 DDL 도 되감는다)
+        with connection.cursor() as cursor:
+            for table, column in _OLD_COLUMNS:
+                cursor.execute(f"ALTER TABLE {table} DROP COLUMN IF EXISTS {column}")
 
 
 def _raw(table: str, column: str, pk: int) -> str:
@@ -207,17 +230,19 @@ def test_the_sealed_column_migrations_roll_back_and_forward_without_touching_the
 
 
 @pytest.mark.django_db
-def test_the_remove_migrations_keep_the_database_columns_and_a_row_inserted_without_them_gets_the_default():
-    """B2a 마이그레이션(verification 0004·accounts 0008)은 상태에서만 칸을 지운다 — DB 칸은 기본값이 달린 채 남는다."""
+def test_a_row_inserted_after_the_drop_migrations_has_no_old_columns():
+    """B2b(verification 0005·accounts 0009) 뒤 새 코드의 INSERT 는 옛 칸 없이 들어가고 DB 에도 그 칸이 없다."""
     user = _user()
-    _verified(user)  # 새 코드의 INSERT 는 옛 칸을 싣지 않는다
+    _verified(user)
     PhoneContact.objects.create(user=user, phone_number=_PHONE)
 
     with connection.cursor() as cursor:
-        cursor.execute("SELECT real_name_encrypted, ci_encrypted FROM verification_verification")
-        assert cursor.fetchall() == [("", "")]
-        cursor.execute("SELECT phone_number_encrypted FROM accounts_phonecontact")
-        assert cursor.fetchall() == [("",)]
+        cursor.execute(
+            "SELECT count(*) FROM information_schema.columns "
+            "WHERE (table_name, column_name) IN ((%s, %s), (%s, %s), (%s, %s), (%s, %s), (%s, %s))",
+            [value for pair in _OLD_COLUMNS for value in pair],
+        )
+        assert cursor.fetchone()[0] == 0
 
 
 # --- (3) 파기 ----------------------------------------------------------------------

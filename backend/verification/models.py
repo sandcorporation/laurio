@@ -48,7 +48,7 @@ class Verification(models.Model):
     reason = models.CharField(max_length=200, blank=True)
 
     # 실명·생년월일·CI·DI 는 키트 암호화 칸(`*_sealed`, AES-256-GCM)이 정본이다(스펙 #1553 T12). 옛 Fernet 칸(`*_encrypted`)은 B2a 가 모델에서
-    # 지웠다 — DB 에는 기본값을 단 채 남아 있고(`0004`) B2b 가 DROP 한다. `ci_hash` 는 동일인 조회용 HMAC 이라 그대로다.
+    # 지웠다 — DB 칸도 B2b(`0005`)가 DROP 했다. `ci_hash` 는 동일인 조회용 HMAC 이라 그대로다.
     # CI·DI 는 성인일 때만 채운다 — 미성년자는 플랫폼 신원(CI/DI)을 남길 이유가 없다.
     ci_hash = models.CharField(max_length=64, blank=True, db_index=True)
     real_name_sealed = EncryptedField(blank=True, default="", db_default="")
