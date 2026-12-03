@@ -74,16 +74,16 @@ _IMPORT_SETTINGS = "import django; django.setup(); from django.conf import setti
 
 
 def test_a_leftover_identity_read_switch_in_the_environment_does_not_break_boot_and_is_not_read():
-    for value in ["legacy", "kit", "both"]:
-        result = boot_process.run(
-            ["-c", _IMPORT_SETTINGS],
-            {
-                **_production_env(),
-                "KIT_ENCRYPTION_KEYS": _FAKE_ENCRYPTION_KEYS,
-                "KIT_BLIND_INDEX_KEY": _FAKE_INDEX_KEY,
-                "CODEMIT_KIT_IDENTITY_READ": value,
-            },
-        )
+    """값이 무엇이든 읽지 않는다 — 걷기 전에 부팅을 거부하던 잘못된 값(`both`)으로 한 번만 띄운다(부팅마다 CPU 가 든다)."""
+    result = boot_process.run(
+        ["-c", _IMPORT_SETTINGS],
+        {
+            **_production_env(),
+            "KIT_ENCRYPTION_KEYS": _FAKE_ENCRYPTION_KEYS,
+            "KIT_BLIND_INDEX_KEY": _FAKE_INDEX_KEY,
+            "CODEMIT_KIT_IDENTITY_READ": "both",
+        },
+    )
 
-        assert result.returncode == 0, (value, result.stderr)
-        assert result.stdout.strip() == "False"
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "False"
