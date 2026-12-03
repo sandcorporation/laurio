@@ -14,8 +14,8 @@ from django.db import models
 
 from sandcorp_kit.core.encfields import EncryptedField
 
-from core.crypto import ci_hash, decrypt, encrypt
-from core.kit_privacy import sealed_value
+from core.crypto import ci_hash, encrypt
+from core.kit_privacy import read_payout_identity, sealed_value
 
 # 전자상거래법 시행령의 "대금결제 및 재화등의 공급에 관한 기록" 보존 기간(5년)을
 # 따른다 — RetainedIdentity가 실명을 남기는 이유가 결제·지급이 실제로 있었던
@@ -221,7 +221,7 @@ class RetainedIdentity(models.Model):
 
     real_name_encrypted = models.CharField(max_length=500)
     birth_date_encrypted = models.CharField(max_length=500)
-    # 키트 암호화 새 칸(스펙 #1553 T12c, 1단계) — 위 두 칸과 같은 값을 더 쓴다. 읽기는 아직 옛 칸이다(`core.kit_privacy`).
+    # 키트 암호화 새 칸(스펙 #1553 T12c) — 위 두 칸과 같은 값을 더 쓴다. 읽기는 스위치 `KIT_PAYOUT_IDENTITY_READ` 가 고른다(`core.kit_privacy`).
     # 이 행의 파기는 행 삭제(보존 만료 스캔)뿐이라 두 칸이 함께 사라진다.
     real_name_sealed = EncryptedField(blank=True, default="", db_default="")
     birth_date_sealed = EncryptedField(blank=True, default="", db_default="")
@@ -246,7 +246,7 @@ class RetainedIdentity(models.Model):
     # --- 암호화된 필드 접근자 (Verification과 같은 모양) -----------------------
     @property
     def real_name(self) -> str:
-        return decrypt(self.real_name_encrypted)
+        return read_payout_identity(self, "real_name")
 
     @real_name.setter
     def real_name(self, value: str) -> None:
@@ -255,7 +255,7 @@ class RetainedIdentity(models.Model):
 
     @property
     def birth_date(self) -> date:
-        return date.fromisoformat(decrypt(self.birth_date_encrypted))
+        return date.fromisoformat(read_payout_identity(self, "birth_date"))
 
     @birth_date.setter
     def birth_date(self, value: date) -> None:

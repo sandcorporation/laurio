@@ -31,7 +31,7 @@ from django.db.models import Q
 from sandcorp_kit.core.encfields import EncryptedField
 
 from core.classification import Classification
-from core.kit_privacy import sealed_value
+from core.kit_privacy import read_payout_identity, sealed_value
 
 
 class PayoutQuerySet(models.QuerySet):
@@ -427,7 +427,7 @@ class Seller(models.Model):
     # 않고 PENDING에 머문다(register()가 스스로 판단한다) — Fake 어댑터는 이
     # 값을 쓰지 않는다(기존 시나리오 동작을 바꾸지 않는다).
     phone_number_encrypted = models.CharField(max_length=500, blank=True)
-    # 키트 암호화 새 칸(스펙 #1553 T12c, 1단계) — 옛 칸과 같은 값을 더 쓴다. 읽기는 아직 옛 칸이다(`core.kit_privacy`).
+    # 키트 암호화 새 칸(스펙 #1553 T12c) — 옛 칸과 같은 값을 더 쓴다. 읽기는 스위치 `KIT_PAYOUT_IDENTITY_READ` 가 고른다(`core.kit_privacy`).
     # 옛 칸을 비우는 곳(`erase_contact`)은 이 칸도 같이 비운다.
     phone_number_sealed = EncryptedField(blank=True, default="", db_default="")
     # 지급용 이메일(#168) — 로그인 계정의 이메일과 별개의 값이다. 소셜 로그인이
@@ -459,11 +459,7 @@ class Seller(models.Model):
     # --- 암호화된 필드 접근자 (verification.models.Verification과 같은 패턴) ----
     @property
     def phone_number(self) -> str:
-        from core.crypto import decrypt
-
-        if not self.phone_number_encrypted:
-            return ""
-        return decrypt(self.phone_number_encrypted)
+        return read_payout_identity(self, "phone_number")
 
     @phone_number.setter
     def phone_number(self, value: str) -> None:

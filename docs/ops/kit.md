@@ -162,8 +162,8 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
 
 ### T12c — 지급 전화번호·보관 신원(`Seller`·`RetainedIdentity`), 같은 순서를 다시 밟는다(#1619)
 
-위 신원 칸(T12b)에서 빠진 세 칸을 같은 길로 옮긴다. **1단계(이 배포)는 새 칸을 더하고 두 칸에 쓴다 — 읽기는 옛 Fernet 칸 그대로다.** 읽기 전환(2단계)·옛 칸 삭제(3단계)는
-다음 배포들이다(한 배포에서 읽기를 바꾸고 칸을 지우지 않는다 — [마이그레이션](migrations.md)).
+위 신원 칸(T12b)에서 빠진 세 칸을 같은 길로 옮긴다. **1단계(나갔다)는 새 칸을 더하고 두 칸에 쓴다. 2단계(이 배포)는 읽기 전환 스위치 `CODEMIT_KIT_PAYOUT_IDENTITY_READ`(`legacy` 기본 \| `kit`)를 더한다 — 기본은 옛 Fernet 칸을 읽는 그대로다.** 옛 칸 삭제(3단계)는
+다음 배포다(한 배포에서 읽기를 바꾸고 칸을 지우지 않는다 — [마이그레이션](migrations.md)).
 
 | 모델 | 옛 칸(정본, Fernet) | 새 칸(키트) | 마이그레이션 |
 | --- | --- | --- | --- |
@@ -188,9 +188,28 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
    겹쳐 바꾸는 동안 옛 컨테이너(직전 판)는 새 칸을 모르고 옛 칸에만 쓴다 — 그 사이에 쓴 행은 새 칸이 비므로 3 에서 다시 채운다.
 2. **`manage.py backfill_kit_sealed`** — 새 칸이 빈 행만 채운다(멱등, 끊겨도 다시 돌리면 이어진다). 풀 수 없는 옛 값이 있으면 건너뛰고 세어 종료 1.
 3. **`manage.py backfill_kit_sealed --check`** — 읽기 전용. 칸마다 `새 칸 빔`·`옛 칸만 빔`·`값 다름`·`옛 칸 못 풂`을 세고 하나라도 있으면 종료 1(로그 `core.kit_privacy_check`). **모두 0** 이어야 읽기 전환(2단계)으로 간다.
-4. 2단계(읽기 전환 스위치·그림자 불일치, 기본 `legacy`) → 3단계(옛 칸 삭제, 위 두 번) — 각각 다른 배포, 각 PR 은 따로 연다.
+4. **2단계 병합·배포.** 스위치는 기본 `legacy` 라 동작이 그대로다(마이그레이션 없음). `.env.prod` 에 아무것도 넣지 않아도 된다.
+5. **스위치를 `kit` 으로.** `.env.prod` 에 `CODEMIT_KIT_PAYOUT_IDENTITY_READ=kit` 을 넣고 컨테이너를 다시 만든다. 키 묶음이 없으면 부팅이 거부된다(조용히 `legacy` 로 내려가지 않는다).
+6. **불일치 0 확인.** 지표 `codemit_kit_payout_identity_read_mismatch_total`(칸·종류별)이 늘지 않고 `codemit_kit_payout_identity_read_compared_total` 은 늘고 있어야 한다. 로그 `core.kit_payout_identity_mismatch`
+   (모델·칸·pk·종류만, 값은 남기지 않는다)가 비어 있어야 한다. 읽히는 행만 세므로 마지막으로 `backfill_kit_sealed --check` 가 모두 0 인 것도 다시 본다. 어긋남이 있으면 3단계로 가지 않는다.
+7. **3단계(옛 칸 삭제, 위 두 번) — 다른 배포, 따로 연다.**
 
-되돌리기: 1단계는 읽기가 옛 칸이라 이전 이미지로 돌리면 된다(스키마는 그대로, 새 칸은 쓰이지 않을 뿐). 새 칸을 비워도 동작이 같다(시험).
+2단계 스위치 — 읽기만 고른다, 쓰기는 두 모드 모두 두 칸이다:
+
+| 값 | `Seller.phone_number`·`RetainedIdentity.real_name`·`birth_date` 를 | 어긋남 |
+| --- | --- | --- |
+| `legacy`(기본) | 옛 Fernet 칸에서 읽는다 | 견주지 않는다 |
+| `kit` | 새 칸에서 읽는다 | 옛 칸과 견주어 센다 — 종류 `differs`·`sealed_missing`(새 칸만 빔)·`old_missing`(옛 칸만 빔)·`old_undecryptable` |
+
+- **한쪽만 비면 옛 칸을 따른다.** 새 칸만 비었으면 옛 값을 돌려주고(`sealed_missing`), 옛 칸만 비었으면 새 칸에 값이 남아 있어도 빈 문자열이다(`old_missing` — 옛 칸만 아는 코드가 지운 신원을 되살리지 않는다).
+- 지표는 `codemit_kit_payout_identity_read_{compared,mismatch}_total`, 로그 이름은 `core.kit_payout_identity_mismatch` — T12b 의 `codemit_kit_identity_read_*` 와 겹치지 않는다.
+- **파기는 스위치와 무관하게 두 칸이다**: `Seller.erase_contact()` 는 옛 칸이 이미 비어 있어도 새 칸을 비우고, 보관 만료 스캔은 행을 지운다(시험: 두 값 모두).
+- `kit` 인데 키 묶음이 없으면 `config/settings.py` 가 부팅을 거부한다(모르는 값도 거부). 값이 `legacy`·`kit` 둘뿐이다.
+
+되돌리기: 1단계는 읽기가 옛 칸이라 이전 이미지로 돌리면 된다(스키마는 그대로, 새 칸은 쓰이지 않을 뿐). 새 칸을 비워도 동작이 같다(시험). **2단계는 `.env.prod` 의 `CODEMIT_KIT_PAYOUT_IDENTITY_READ` 줄을 지우고
+컨테이너를 다시 만들면 된다** — 쓰기가 두 모드 모두 두 칸이라 `kit` 에서 쓴 값도 옛 칸에 있다(시험: 「되돌림」). 키는 빼지 않는다.
+
+시험(T12c 2단계): `payouts/tests/test_kit_payout_identity_read.py`(스위치 기본값·`kit` 읽기·불일치 지표·로그에 값 없음·한쪽만 빔·되돌림·두 값 모두의 파기·보관 만료·`--check`) · `tests/test_kit_privacy_settings.py`(`kit` 부팅·키 없이 `kit` 거부·모르는 값 거부).
 
 시험(T12b): `verification/tests/test_kit_identity_sealed_only.py`(모델에서 지워짐·DB 기본값·키트 칸에서만 읽고 쓰기·파기) · `verification/tests/test_kit_sealed_columns.py`(봉인·마이그레이션·마이그레이션 시점 모델의 백필·키 분실) · `tests/test_kit_privacy_settings.py`(키 없는 운영 부팅 거부·남은 스위치 값 무시).
 
