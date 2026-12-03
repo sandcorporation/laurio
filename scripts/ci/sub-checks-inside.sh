@@ -48,9 +48,10 @@ deploy_check() {
 #   pytest [I/N]   백엔드 pytest — I/N 이면 시험 파일을 기록된 시간으로 고르게 N 개로 나눈 I번째(1부터) 조각(pytest_shards.py, 쪼개기 예외 — docs/ops/ci-speed.md).
 #                   조각마다 프로세스 하나(xdist 없음). CODEMIT_PYTEST_FILES 가 있으면 그 파일들만 나눈다(PR 선택 실행, #1088 — pytest_plan.py)
 #   web             단위 시험(packages·세 앱)과 세 앱 타입 검사
+#   pgtpl           시험 DB 템플릿만 만든다(pgtpl_build.py, #1609) — release-cache.yml 이 덤프를 채울 때. all 에는 없다(pytest 가 만든다)
 group="${1:-all}"
 shard="${2:-}"
-case "$group" in all|static|pytest|web) ;; *) echo "알 수 없는 묶음: $group (static|pytest [I/N]|web)" >&2; exit 2 ;; esac
+case "$group" in all|static|pytest|web|pgtpl) ;; *) echo "알 수 없는 묶음: $group (static|pytest [I/N]|web|pgtpl)" >&2; exit 2 ;; esac
 want() { [ "$group" = all ] || [ "$group" = "$1" ]; }
 
 pytest_run() {
@@ -79,6 +80,9 @@ migration_compat() {
   cd backend && uv run python ../scripts/ci/migration_compat.py --base-list /tmp/base-migrations.txt
 }
 
+if [ "$group" = pgtpl ]; then
+  step "시험 DB 템플릿 만들기" bash -c 'cd backend && uv run python ../scripts/ci/pgtpl_build.py'
+fi
 if want static; then
   step "Django 검사" bash -c 'cd backend && uv run python manage.py check --fail-level WARNING'
   step "배포 구성 검사(check --deploy)" deploy_check

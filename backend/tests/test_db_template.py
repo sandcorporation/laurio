@@ -7,6 +7,9 @@
 나온다는 것(#1575)을 본다.
 """
 
+import importlib.util
+from pathlib import Path
+
 import pytest
 from django.db import connections
 
@@ -104,3 +107,23 @@ def test_this_session_uses_the_fingerprint_of_the_installed_apps(request):
     workerinput = getattr(request.config, "workerinput", None)
     assert session_token(request.config) == (workerinput["codemit_test_db_token"] if workerinput else schema_fingerprint())
     assert len(schema_fingerprint()) == 32
+
+
+def test_pgtpl_entry_point_builds_the_template_the_pytest_session_clones(request, monkeypatch):
+    """main 의 덤프 캐시를 채우는 진입점(`scripts/ci/pgtpl_build.py`, #1609)은 시험을 거치지 않고 템플릿을 만든다 —
+    그 표가 pytest 세션의 표와 같아야 PR 검사가 되살린 덤프를 다시 마이그레이션하지 않는다."""
+
+    path = Path(__file__).resolve().parents[2] / "scripts" / "ci" / "pgtpl_build.py"
+    spec = importlib.util.spec_from_file_location("pgtpl_build", path)
+    assert spec and spec.loader
+    entry = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(entry)
+    built = []
+    monkeypatch.setattr(
+        "tests.db_template.prebuild_template",
+        lambda conns, *, token, verbosity: built.append((conns, token)),
+    )
+
+    entry.build()
+
+    assert built == [(connections, session_token(request.config))]

@@ -324,7 +324,7 @@ DATABASE … TEMPLATE` 로 복제한다 — **워커당 첫 시험의 setup 은 
 `actions/cache`(키 = 마이그레이션·모델·앱 설정·`db_template.py`·`uv.lock` 해시)로 `pgtpl-…` 폴더를 복원하면 `scripts/ci/pgtpl.sh restore` 가
 `pg_restore` 로 템플릿 DB 를 되살리고(약 1초, 덤프 0.5MB), 시험 뒤 `save` 가 덤프를 남긴다(복원한 덤프가 있으면 다시 쓰지 않는다).
 맞는지는 덤프가 아니라 DB COMMENT 의 표가 가른다 — 낡은 덤프는 `ensure_template` 이 지우고 다시 migrate 하니 느려질 뿐 틀리지 않는다.
-캐시는 main 에서 채운다(`release-cache.yml` 의 `pgtpl` 잡, #1575 — PR·병합 대기열 ref 에서 저장한 캐시는 다른 PR 이 못 읽는다). 새 마이그레이션이 든 PR 은 같은 ref 의 다음 실행(재 push)이 받는다. `-n` 으로 띄운 실행은 DB 를 안 쓰는 시험만 골라도 템플릿 값을 치른다(처음 한 번 약 9초, 재사용이면
+캐시는 main 에서 채운다(`release-cache.yml` 의 `pgtpl` 잡, #1575 — PR·병합 대기열 ref 에서 저장한 캐시는 다른 PR 이 못 읽는다). 새 마이그레이션이 든 PR 은 같은 ref 의 다음 실행(재 push)이 받는다. 그 잡은 시험을 돌리지 않고 `scripts/ci/pgtpl_build.py` 로 템플릿을 직접 만든다(#1609). `-n` 으로 띄운 실행은 DB 를 안 쓰는 시험만 골라도 템플릿 값을 치른다(처음 한 번 약 9초, 재사용이면
 복제 몫) — 컨트롤러는 어느 시험이 DB 를 쓰는지 모른다.
 
 **`transaction=True` 시험의 뒷정리는 쓴 표만 비운다**(#1575, `tests/fast_flush.py`). pytest-django 의 정리는 Django `flush` — 표 145개를 TRUNCATE(0.15초)하고

@@ -74,9 +74,9 @@ case "${1:-all}" in
     ;;
 esac
 
-# 시험 DB 템플릿 덤프(#1575) — 워크플로가 복원한 폴더가 있으면 pytest 묶음 앞뒤로 되살리고 남긴다(pgtpl.sh)
+# 시험 DB 템플릿 덤프(#1575) — 워크플로가 복원한 폴더가 있으면 pytest·pgtpl 묶음 앞뒤로 되살리고 남긴다(pgtpl.sh)
 pgtpl="${CODEMIT_PGTPL_CACHE:-}"
-case "${1:-all}" in all|pytest) ;; *) pgtpl="" ;; esac
+case "${1:-all}" in all|pytest|pgtpl) ;; *) pgtpl="" ;; esac
 [ -z "$pgtpl" ] || bash scripts/ci/pgtpl.sh restore "$pg" "$pgtpl"
 
 status=0
