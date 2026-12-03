@@ -164,3 +164,49 @@ test("한 명단 응답에 떠남과 초대 수락이 같이 오면 두 사실�
   await expect(note).toContainText("박조교님이 클래스를 떠났습니다", { timeout: 10_000 });
   await expect(note).toContainText("최조교 님이 초대를 수락했습니다");
 });
+
+test("떠남 신호가 명단 갱신보다 늦게 와도 떠남 안내가 남는다 (#1630)", async ({ page, browser }) => {
+  // 서버 신호(`instructors-changed`)의 전달을 붙잡아 둔다 — 소유자 탭의 다른 재조회가 신호보다 먼저 새 명단을 읽는 순서를 만든다.
+  await page.addInitScript(() => {
+    const held: Array<() => void> = [];
+    let holding = false;
+    Object.assign(window, {
+      __holdSignals: () => (holding = true),
+      __releaseSignals: () => {
+        holding = false;
+        held.splice(0).forEach((deliver) => deliver());
+      },
+    });
+    const original = EventSource.prototype.addEventListener;
+    EventSource.prototype.addEventListener = function (this: EventSource, type: string, listener: unknown, options?: unknown) {
+      if (type !== "instructors-changed" || typeof listener !== "function") {
+        return original.call(this, type, listener as EventListener, options as boolean);
+      }
+      const wrapped = (event: Event) => {
+        if (holding) held.push(() => (listener as EventListener).call(this, event));
+        else (listener as EventListener).call(this, event);
+      };
+      return original.call(this, type, wrapped, options as boolean);
+    } as typeof EventSource.prototype.addEventListener;
+  });
+  const seed = `depart-late-${test.info().workerIndex}-${Date.now()}`;
+  const { classId, invite } = await ownerClass(page, seed);
+  const helper = await otherSession(browser, `${seed}-helper`);
+  expect(
+    (await helper.api.post(`/api/backend/classroom/co-instructor-invites/${await invite()}/accept`, { data: { display_name: "박조교" } })).ok(),
+  ).toBeTruthy();
+  await openWithStream(page, `/classes/${classId}?tab=instructors`);
+  await expect(page.getByTestId("class-instructors-count")).toHaveText("2명");
+
+  await page.evaluate(() => (window as unknown as { __holdSignals: () => void }).__holdSignals());
+  expect((await helper.api.post(`/api/backend/classroom/classes/${classId}/instructors/me/leave`)).ok()).toBeTruthy();
+  await helper.context.close();
+  // 소유자가 신호를 받기 전에 자기 명령(초대 링크 만들기)으로 명단을 다시 읽는다 — 새 명단은 이미 떠난 뒤다.
+  await page.getByTestId("co-instructor-invite-create").click();
+  await expect(page.getByTestId("class-instructors-count")).toHaveText("1명", { timeout: 10_000 });
+  // 내 명령의 안내(한 번에 한 안내만 남는다)가 먼저 끝나야 뒤늦은 신호의 안내가 그 위에 남는지 볼 수 있다.
+  await expect(page.getByTestId("co-instructor-created-note")).toHaveText("초대 링크를 만들었습니다");
+
+  await page.evaluate(() => (window as unknown as { __releaseSignals: () => void }).__releaseSignals());
+  await expect(page.getByTestId("co-instructor-departed-note")).toHaveText("박조교님이 클래스를 떠났습니다", { timeout: 10_000 });
+});

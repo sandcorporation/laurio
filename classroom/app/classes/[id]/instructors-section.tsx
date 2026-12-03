@@ -26,7 +26,7 @@ import { useBackendQuery } from "@codemit/bff-client";
 import { Badge, Card, ErrorNote, buttonClass } from "@/app/components/ui";
 import { INSTRUCTORS_CHANGED, isClassSignal } from "@/lib/events/types";
 import { useEventStream } from "@/lib/events/stream-context";
-import { departureNotes, parseDeparture, rosterChangeNote, vanishedInstructors, type Departure } from "@/lib/co-instructors/departure-note";
+import { departureNote, departureNotes, parseDeparture, rosterChangeNote, vanishedInstructors, type Departure } from "@/lib/co-instructors/departure-note";
 import { bffClient } from "@/lib/bff/client";
 import type { PendingOwnershipTransfer } from "@/lib/classes/api";
 import { pendingTransferEndNote, pendingTransferRowText } from "@/lib/co-instructors/transfer-end-note";
@@ -513,15 +513,23 @@ export function InstructorsSection({
   // 빠진 공동 강사는 명단에 줄이 없어 까닭(떠남·내보냄)을 신호 본문만이 안다 — 신호가 오는 대로 적어 두고 줄이 사라질 때 쓴다(#1517 1).
   const knownInstructorNames = useRef<Map<number, string>>(new Map());
   const departures = useRef<Map<number, Departure>>(new Map());
+  // 신호보다 명단이 먼저 도착해 줄이 사라졌는데 까닭을 아직 모르는 사람 — 신호가 늦게 오면 그때 읽어 준다(#1630).
+  // 소유권이 넘어가 줄이 바뀐 사람은 신호가 오지 않으므로 이 목록에 남아도 아무것도 읽히지 않는다.
+  const unexplained = useRef<Set<number>>(new Set());
   const { subscribe } = useEventStream();
   useEffect(
     () =>
       subscribe((event) => {
         if (!isClassSignal(event, INSTRUCTORS_CHANGED, classId)) return;
         const departure = parseDeparture(event.payload);
-        if (departure !== null) departures.current.set(departure.coInstructorId, departure);
+        if (departure === null) return;
+        if (unexplained.current.delete(departure.coInstructorId)) {
+          announce("departed", departureNote(departure.displayName, departure.left));
+          return;
+        }
+        departures.current.set(departure.coInstructorId, departure);
       }),
-    [subscribe, classId],
+    [subscribe, classId, announce],
   );
   useEffect(() => {
     if (rosterState.status !== "ready") return;
@@ -541,7 +549,9 @@ export function InstructorsSection({
     let departedText = "";
     if (vanished.length > 0) {
       departedText = departureNotes(vanished, departures.current);
-      vanished.forEach(({ id }) => departures.current.delete(id));
+      vanished.forEach(({ id }) => {
+        if (!departures.current.delete(id)) unexplained.current.add(id);
+      });
       const active = document.activeElement;
       if (active === null || active === document.body) createButtonRef.current?.focus();
     }
