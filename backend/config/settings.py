@@ -209,6 +209,8 @@ MIDDLEWARE = [
     # 요청 안의 SQL 문에 statement_timeout·lock_timeout 을 건다(#745, core/db_timeouts.py) —
     # gthread 는 걸린 요청을 죽이지 않는다. 세션 미들웨어의 쿼리도 덮도록 앞쪽에 둔다.
     "core.db_timeouts.RequestDbTimeoutMiddleware",
+    # 한 요청 안에서 `Clock.now()` 가 `ClockOverride` 행을 한 번만 읽게 한다(#1575, core/clock.py).
+    "core.clock.ClockRequestScopeMiddleware",
     # 가장 바깥쪽에 둔다 — CommonMiddleware의 APPEND_SLASH 301, CsrfViewMiddleware의
     # 403 등 체인 중간에서 반환되는 응답도 이 미들웨어를 반드시 한 번 더 거쳐 나가므로
     # CSP 헤더가 모든 응답에 실제로 붙는다(ADR-0012 — 세 보완책 중 하나라도 빠지면

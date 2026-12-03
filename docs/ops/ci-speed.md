@@ -83,6 +83,23 @@ pytest·e2e classroom 은 쪼개지 않으면 각각 ~9분·~7분이다(조각�
 `test_deployment_config`(71건 17초 — 설정마다 새 프로세스 자식, 건당 CPU 0.25초)·`classroom_grader`(스레드 동시성, 29건 7~10초)처럼 줄일 수 없는 것이다. 더 줄이려면 같은 방식을 파일마다(classroom 스코어링 네 파일 ~18초, `scoring_*`
 준비가 시험 안 환경 스위치·시계에 얽혀 있다) 이어 가거나 DB 왕복 자체(요청당 쿼리·`Clock.now()` 조회)를 앱에서 줄여야 한다.
 
+### pytest 건당 비용 — 여섯째 (2026-12-03, #1575)
+
+요청당 DB 문을 앱에서 줄였다. 무작위 표본 셋(시험 1166건, 로컬 400건 상한 안)의 문 수: 시험당 **71.4 → 69.6**(−2.6%), 요청당 13.7 → 13.2. 시험 문의 71% 가 요청 안이고 그 가운데
+SAVEPOINT·RELEASE 13%(쓰기 핸들러의 `atomic`)·인증(차단 토큰 + 사용자) 12%는 운영 동작이라 그대로다.
+
+| 바꾼 앱 코드 | 쿼리 전 → 후 |
+| --- | --- |
+| `Clock.now()` 가 요청 안에서 `ClockOverride` 행을 한 번만 읽는다(`core/clock.py`, 미들웨어) | 시계 조회: `PUT classes/{id}/openai-key` 4.0 → 1, scan `classroom-submission-scoring` 4.6 → 1, `GET classes/{id}` 1.8 → 1, `POST /classes` 2.0 → 1, `POST contests/{id}/submissions` 1.8 → 1 (요청 안 시계 조회 3853 → 약 1940) |
+| 문제 응답이 체크리스트를 한 번만 읽는다(`classroom/api.py::_serialize_problem` + `available_transitions(checklist_items=)`) | `POST …/problems/{id}/hide` 18 → 16 (체크리스트 3 → 1). 강사 문제 목록은 문제마다 `.exists()` 하나가 빠진다 |
+| 공모전 제출의 정책 조회가 요청 스코프 값을 쓴다(`contests/submission_api.py`) | `POST contests/{id}/submissions` 정책 2 → 1 |
+
+시험 쪽: `test_classroom_grader` 의 고정 대기 둘(벤더 호출 0.3초 · 채점 0.3초)을 사건 기다리기로, 잠긴 줄 포기 시간 300 → 50ms(잠금 대기 둘이 시험 시간의 전부였다) — 시험 0.41 → 0.15·0.46 → 0.15초.
+`test_deployment_config`(71건)는 건당 0.11~0.29초(CI 러너 0.25)가 전부 새 프로세스 안의 `django.setup()`(앱 모듈 import·pydantic 스키마)다 — 설정이 들어간 뒤라 forkserver 에 더 미리 읽힐 수 없고, 가드 하나씩을 보는 시험이라 합칠 수 없다. 그대로 뒀다.
+
+**남은 몫(5153건, junit 합 363초 — #1610 마지막 실행)**: 본문 CPU 237초 · 본문의 DB·소켓 대기 74초 · 준비(setup) 44초 · 정리 8초. 시험 파일 몫은 `classroom` 159초(1761건) · `tests/integration` 71초 · `tests` 60초 · `payouts` 33초.
+시험당 문 ~70개가 문당 ~0.2ms 대기 + 문당 ORM·직렬화 CPU(~0.3ms)라 문 하나가 ~0.5ms — 이 70개를 앱에서 더 줄이려면 인증(문 2)·`atomic`(문 2)·쓰기 응답의 직렬화를 건드려야 하고 모두 운영 동작이다.
+
 ### 이 PR 이 줄인 것
 
 - **e2e 스택 기동 46 → 17초**: ① backend 가 뜨며 도는 `migrate`(180여 개, ~19초)를 없앴다 — 마이그레이션이 적용된 DB 이미지(`e2e-db-<마이그레이션 파일 해시>`, `docker commit`)를

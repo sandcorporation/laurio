@@ -60,7 +60,6 @@ from accounts.sanitize import sanitize_free_text
 from core.clock import Clock
 from core.keyset import decode_cursor, keyset_page
 from policies.scope import current_policy
-from policies.services import get_current_policy
 from core.quality_review import quality_view
 from storage.adapters import get_storage_adapter
 from storage.filenames import build_download_filename
@@ -533,7 +532,7 @@ def _clean_assets_in(
         # (classroom_entries.check_entry).
         validate_required_media(contest, cleaned)
 
-    policy = get_current_policy()
+    policy = current_policy()  # 요청 스코프의 한 번 읽은 행 — 같은 요청의 응답 직렬화가 다시 읽지 않는다(#1575)
     for kind, limit_field in _KIND_LIMIT_FIELDS.items():
         limit = getattr(policy, limit_field)
         if counts.get(kind, 0) > limit:

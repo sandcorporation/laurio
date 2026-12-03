@@ -309,10 +309,12 @@ def test_two_graders_picking_the_same_attempt_call_the_vendor_once(django_db_blo
     settings.CLASSROOM_GRADER_INLINE = False
     vendor_calls: list[int] = []
     original_score = FakeClassroomScoringAdapter.score
+    loser_done = threading.Event()
 
     def _slow_score(self, scoring_input):
         vendor_calls.append(scoring_input.submission_id)
-        time.sleep(0.3)
+        # 진 쪽이 임대에서 밀려난 것을 본 뒤에야 벤더 호출을 끝낸다 — 고정 대기 대신 그 사건을 기다린다.
+        loser_done.wait(5)
         return original_score(self, scoring_input)
 
     monkeypatch.setattr(FakeClassroomScoringAdapter, "score", _slow_score)
@@ -328,6 +330,8 @@ def test_two_graders_picking_the_same_attempt_call_the_vendor_once(django_db_blo
             barrier.wait()
             result = classroom_grader.grade_inline(submission_id)
             claims.append(result is not None)
+            if result is None:
+                loser_done.set()
         finally:
             connections.close_all()
 
@@ -498,7 +502,8 @@ def test_stopping_lets_the_running_attempts_finish_and_picks_no_new_ones(
 
     async def _slow(self, scoring_input):
         state["started"].set()
-        await asyncio.sleep(0.3)
+        # 종료 신호와 새 제출이 끝난 뒤에 이 채점이 끝난다 — 고정 대기 대신 그 사건을 기다린다.
+        await asyncio.wait_for(state["submitted"].wait(), timeout=5)
         return self.score(scoring_input)
 
     monkeypatch.setattr(FakeClassroomScoringAdapter, "score_async", _slow)
@@ -508,6 +513,7 @@ def test_stopping_lets_the_running_attempts_finish_and_picks_no_new_ones(
 
     async def main() -> None:
         state["started"] = asyncio.Event()
+        state["submitted"] = asyncio.Event()
         stop = asyncio.Event()
         grader = classroom_grader.Grader(global_limit=1, per_connection_limit=1, poll_seconds=0.02)
         running = asyncio.create_task(grader.run_forever(stop))
@@ -515,6 +521,7 @@ def test_stopping_lets_the_running_attempts_finish_and_picks_no_new_ones(
         # 종료 신호 — 이 시각 뒤에 큐에 들어온 시도는 줍지 않는다.
         stop.set()
         await asyncio.get_running_loop().run_in_executor(None, _submit_more)
+        state["submitted"].set()
         await asyncio.wait_for(running, timeout=5)
 
     def _submit_more() -> None:
@@ -747,7 +754,7 @@ def test_writing_the_result_gives_up_quickly_on_a_locked_row_and_writes_once_it_
     django_db_blocker, settings
 ):
     settings.CLASSROOM_GRADER_INLINE = False
-    settings.CLASSROOM_GRADER_LOCK_TIMEOUT_MS = 300
+    settings.CLASSROOM_GRADER_LOCK_TIMEOUT_MS = 50  # 잠긴 줄을 포기하는 시간 — 같은 경로를 짧게 탄다(잠금 대기 둘이 이 시험 시간의 전부였다)
     client = Client()
     ctx = _class_with_open_problem(client)
     submission_id = _submit_queued(client, ctx)
