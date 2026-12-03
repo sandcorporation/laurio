@@ -20,12 +20,16 @@
 import { createBffClient, createLoginRedirect } from "@codemit/bff-client";
 import type { ApiResult, FieldLabels } from "@codemit/bff-client";
 
+import { takeEarlyFetch } from "@/lib/early-fetch/take";
+
 // 한 화면의 요청 여럿이 함께 401 을 받아도 이동은 한 번이다(#501, 패키지의 `login-redirect`).
 const goToLogin = createLoginRedirect();
 
 export const bffClient = createBffClient({
   revive: () => fetch("/api/auth/session", { cache: "no-store" }),
   onUnauthorized: goToLogin,
+  // 첫 방문에서 문서가 오는 즉시 미리 보낸 GET 의 응답을 가져다 쓴다(#1588, lib/early-fetch/rules.ts).
+  takeEarly: takeEarlyFetch,
 });
 
 /** `PATCH`·`PUT`·`DELETE` — `bffClient`는 `get`/`post` 편의만 준다(#122). 그
