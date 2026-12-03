@@ -99,7 +99,7 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
 `guard` 92~112초, `e2e`·`celery` 의 스택 굽기 e2e 약 6분·celery 약 6분)와 **backend pytest 435초**에 몰려 있다. 앞의 것만 캐시로 줄인다 —
 시험 시간은 그대로다.
 
-- **이미지 층**: buildx `type=local` 캐시를 `actions/cache` 에 얹는다(`docker/setup-buildx-action` 의 컨테이너 빌더, 그래서 `--load`).
+- **이미지 층**: buildx `type=local` 캐시를 `actions/cache` 에 얹는다. 빌더는 docker 의 기본 `docker` 드라이버다(실행기의 containerd 이미지 저장소가 `type=local` 을 읽고 쓴다, #1615 — 아래 「바깥 이미지」).
   폴더는 이미지별 — `ci`(`checks`)·`backend`(`e2e`)·`frontend`·`operator`·`classroom`(`guard`) — 이고, 키는
   `ci`·`backend` 가 `bk-<이름>-<Dockerfile·lockfile 해시>`, **세 앱이 `bk-<앱>-<앱 빌드 문맥 해시>`** 다(#1137, `scripts/ci/bk-keys.sh` —
   배포 ctx 태그와 같은 `image_context.py hash <앱> amd64`: 앱 폴더·packages·잠금 파일·Dockerfile 중 `.dockerignore` 가 남기는 것).
@@ -143,6 +143,11 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
   같은 경로로 마운트한다. **이미지 판 ≠ lockfile 의 `@playwright/test` 면 시험 전에 실패한다**(`scripts/ci/playwright_image.py`, 시험
   `scripts/test_playwright_image.py` 가 plan 잡에서 돈다). `@playwright/test` 를 올리는 PR 은 이 파일의 태그·다이제스트도 같이 고친다
   (다이제스트 얻는 법은 스크립트 머리말). 로컬 `scripts/test.sh e2e` 는 그대로 호스트 Playwright 다.
+- **바깥 이미지는 run 마다 Docker Hub 에 기대지 않는다(#1615).** `setup-buildx-action` 의 컨테이너 빌더는 잡마다 `moby/buildkit` 을 Docker Hub 에서 받았고, 그 토큰 요청(`auth.docker.io`)의 TLS 멈춤 하나가 대기열 검사를 취소시켰다.
+  PR 검사·매시 e2e·release-cache 에는 컨테이너 빌더가 없고, Dockerfile 에는 `# syntax=` 줄(굽기마다 frontend 이미지를 받는다)을 두지 않는다. docker 를 쓰는 잡은 받기·굽기 전에 `scripts/ci/docker-ready.sh` 를 부른다 —
+  Docker Hub 이미지(postgres·redis·minio·mc·node·curl)는 거울 `mirror.gcr.io` 에서 먼저 받고(안 되면 docker 가 Docker Hub 로 간다), 층 캐시에 필요한 containerd 이미지 저장소가 아니면 멈춘다.
+  남는 받기는 `scripts/ci/pull.sh`(한 번에 60초 + 한 번 더, Playwright 이미지는 120초)를 지난다. 굽기가 받는 base 이미지는 BuildKit 에 한도가 없어 굽는 단계의 `timeout-minutes` 가 막는다. 배선은 `scripts/test_release_flow.py`(`OutsideImagesTest`)가 본다.
+  배포 이미지 굽기(`image.yml`·`images.sh`)는 레지스트리 캐시 때문에 컨테이너 빌더를 그대로 쓴다.
 - **10GB**: 층 캐시는 세 앱 3세대(앱 하나 약 290MB)·ci·backend 2세대(약 440·150MB) — 합쳐 약 3.8GB 를 넘지 않는다. 새 세대를
   저장한 cache 잡이 그 밖의 앞 세대를 지운다(#1137).
   **캐시 저장은 release 실행 안에 두지 않는다(#1151)** — 이름별 `concurrency`(`release-cache-<이름>`)는 한 그룹에 실행 하나·대기 하나만 둬 병합이 잇따르면 대기 중인 잡을 취소한다. 같은 실행 안이면 그 취소가 release 실행 결론을 cancelled 로 만들어, 이미지·승격·배포가 성공했는데 실행 결론을 읽는 판정(`wait-deploy.py` 등)이 거짓 실패를 냈다. 그래서 두 잡은 별도 워크플로로 떼어 냈고, 취소돼도 `release-cache` 실행만 cancelled 다(`scripts/test_release_flow.py`).
