@@ -64,7 +64,8 @@ pub/sub 위에 산다 — Celery 브로커(DB 0)·Operator 세션(DB 1)과 같�
 
 **강의실 채점은 `grader` 서비스가 한다**(#584, ADR-0059) — dev compose 의 기본 기동에 있고(`docker
 compose up -d` 에 들어간다), CI 의 e2e 스택도 띄운다. 제출·스캔은 「큐에 넣은 시각」만 찍고
-`python manage.py grader` 가 0.5초마다 큐를 읽어 흉내 어댑터로 채점하므로 제출 뒤 곧바로(e2e 시험
+`python manage.py grader` 가 0.5초마다(CI 의 e2e 스택은 `compose.ci.yaml` 이 0.1초로 줄인다 — 한 시험이 시도를 연달아
+채점해 기다리는 간격이 3초 한도를 넘나들었다, #1593; 운영 기본값은 그대로) 큐를 읽어 흉내 어댑터로 채점하므로 제출 뒤 곧바로(e2e 시험
 하나 3초 안에) 끝난다. 로그는 `docker compose logs grader`(시도마다 `grader: submission=… status=…`
 한 줄). grader 의 DB 연결은 정확히 1개(DB 스레드 하나)고, 소스 읽기 스레드·잠금 대기 상한·응답 상한·연결 타임아웃은 `CLASSROOM_GRADER_SOURCE_THREADS`(8)·`CLASSROOM_GRADER_LOCK_TIMEOUT_MS`(2000)·`SAFE_OUTBOUND_RESPONSE_MAX_BYTES`(2MB)·`SAFE_OUTBOUND_CONNECT_TIMEOUT_SECONDS`(10) 설정값이다. 마이그레이션보다 먼저 뜨면 큐를 읽다 실패해 간격을 늘려 다시 읽는다. **pytest 만**
 `CLASSROOM_GRADER_INLINE` 이다 — 상주 프로세스가 없으니 큐에 넣는 자리에서 한 시도를 동기로 채점한다

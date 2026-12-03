@@ -114,9 +114,13 @@ services:
     ports: !override
       - "8001"
 
-  # 강의실 채점 grader(#584) — 코드가 이미지에 구워져 있다.
+  # 강의실 채점 grader(#584) — 코드가 이미지에 구워져 있다. 큐를 0.1초마다 읽는다 — e2e 한 시험이 시도를
+  # 둘 이상 연달아 채점해 기다리는데 기본 0.5초면 간격 하나가 시험 3초 한도의 큰 몫이다(#1593). e2e 스택에서만
+  # 줄인다 — 운영 기본값(`CLASSROOM_GRADER_POLL_SECONDS`)은 그대로다.
   grader:
     volumes: !reset []
+    environment:
+      CLASSROOM_GRADER_POLL_SECONDS: "0.1"
 
   frontend:
     build:

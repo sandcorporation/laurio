@@ -119,27 +119,25 @@ def _publish_contest(
     client, *, category, deliverable_type, sponsor_uid="sponsor-1", sponsor_ci="sponsor-ci-1",
     deadline_at=None, requirements=None, prize=900_000,
 ) -> tuple[dict, dict]:
-    """요구사항이 없으면 준비를 공장이 짓는다(`tests/world_factory.py`). 요구사항이 붙는 개최는 뷰의 검증이 얽혀 HTTP 로 남긴다."""
+    """준비를 공장이 짓는다(`tests/world_factory.py`) — 요구사항이 붙어도 같다(뷰가 남기는 행과 같은지는 `test_world_factory.py` 가 견준다).
+    요구사항이 있으면 시험이 요구사항 번호를 읽을 수 있게 공개 상세(GET)를 한 번 받는다."""
 
-    if requirements:
-        return _publish_contest_over_http(
-            client,
-            category=category,
-            deliverable_type=deliverable_type,
-            sponsor_uid=sponsor_uid,
-            sponsor_ci=sponsor_ci,
-            deadline_at=deadline_at,
-            requirements=requirements,
-            prize=prize,
-        )
-    return world_factory.published_contest(
+    sponsor, contest = world_factory.published_contest(
         category,
         deliverable_type,
         sponsor_uid=sponsor_uid,
         sponsor_ci=sponsor_ci,
-        deadline_at=deadline_at or (clock.now() + timedelta(days=7)),
+        # 요구사항이 붙는 개최는 예전(HTTP) 기본 마감이 한 시간 뒤였다 — 그대로 둔다.
+        deadline_at=deadline_at or (clock.now() + (timedelta(hours=1) if requirements else timedelta(days=7))),
         prize=prize,
+        requirements=requirements,
     )
+    if requirements:
+        detail = client.get(f"{CONTESTS_URL}/{contest['id']}")
+        assert detail.status_code == 200, detail.content
+        contest = detail.json()
+        assert contest["status"] == "published"
+    return sponsor, contest
 
 
 def _publish_contest_over_http(
