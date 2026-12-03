@@ -1,0 +1,164 @@
+# e2e 한 앱(프로젝트) — public·operator·classroom 중 하나의 시험을 한 잡으로 돈다(#1572). 부르는 곳: PR 검사(pr-check.yml, 바뀐 앱만, 이미지는 레지스트리에서 받는다)와
+# 매시 main 전체 e2e(e2e.yml, 이미지를 직접 굽는다). 시험을 쪼개 나누지 않는다 — 앱마다 잡 하나다. 앱이 다르면 서로 다른 시험이다.
+#
+# 잡 하나는 3분 이하여야 하고 그 한도는 시험을 줄여 맞춘다(docs/ops/ci-speed.md). 쪼개기 검사(split-lint)가 이 파일에도 돈다.
+# **예외 하나**: 강의실만 PR 검사에서 조각으로 돈다(`shards` — 한 잡이 ~410초라, #1584 가 줄이면 걷는다). 조각마다 Playwright 일꾼은 하나다.
+#
+# 보안(공개 저장소): secrets 없음, 호스팅 실행기, 액션 SHA 고정, 권한 contents: read(+이미지를 받는 길은 packages: read).
+name: e2e 앱
+
+on:
+  workflow_call:
+    inputs:
+      project:
+        description: "public · operator · classroom"
+        type: string
+        required: true
+      paths:
+        description: "돌 시험 파일(frontend 기준, 빈칸으로) — 비면 그 프로젝트 전부"
+        type: string
+        default: ""
+      prebuilt:
+        description: "true 면 레지스트리에서 미리 구운 이미지를 받는다(PR 검사), false 면 직접 굽는다(매시 전체)"
+        type: boolean
+        default: false
+      shards:
+        description: "조각 목록(JSON 배열 [{shard, paths}…], e2e_plan.py 의 CLASSROOM_SHARDS) — 강의실만(쪼개기 예외). 기본은 쪼개지 않는 한 항목"
+        type: string
+        default: '[{"shard":"1","paths":""}]'
+
+permissions:
+  contents: read
+
+env:
+  CODEMIT_CI_RUN_ID: gha-${{ github.run_id }}-${{ github.run_attempt }}
+  BUILDX_BAKE_ENTITLEMENTS_FS: "0"
+  CODEMIT_BK_CACHE: /tmp/bk
+
+jobs:
+  e2e:
+    name: e2e ${{ inputs.project }}${{ strategy.job-total > 1 && format(' {0}/{1}', matrix.shard, strategy.job-total) || '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        # allow-split: 항목 123 대표 허락 — #1575/#1584 줄이면 걷음
+        include: ${{ fromJSON(inputs.shards) }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      # Playwright 이미지(1.4GB)는 잡 첫머리에서 배경으로 받기 시작한다(#1572) — 스택이 17초면 떠서 스택 뒤에 받으면 받기(19~23초)가 시험 시작을 늦췄다.
+      # e2e.sh 의 받기는 이미 받는 중이면 그 받기에 붙고 받았으면 곧바로 끝난다. 이미지가 없으면 e2e.sh 가 다시 받는다.
+      - if: inputs.prebuilt
+        name: Playwright 이미지 미리 받기(배경)
+        run: |
+          img=$(python3 scripts/ci/playwright_image.py)
+          nohup docker pull -q "$img" >/tmp/playwright-pull.log 2>&1 &
+      # 이미지는 레지스트리에서 받는다(#1572) — 이 프로젝트가 쓰는 앱만(e2e.sh 의 앱 고르기와 같다): public→backend·frontend, operator→backend·operator,
+      # classroom→backend·frontend·classroom. 못 받으면(포크 PR 의 새 이미지) e2e.sh 가 직접 굽는다.
+      - id: imgs
+        name: 이미지 받기(e2e-images.sh)
+        if: inputs.prebuilt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT: ${{ inputs.project }}
+        run: |
+          # db — 마이그레이션이 적용된 DB(없어도 된다: 못 받으면 backend 가 직접 migrate, e2e-images.sh get)
+          case "$PROJECT" in public) apps="backend frontend db" ;; operator) apps="backend operator db" ;; *) apps="backend frontend classroom db" ;; esac
+          # shellcheck disable=SC2086
+          if bash scripts/ci/e2e-images.sh get $apps; then echo "prebuilt=1" >>"$GITHUB_OUTPUT"; else echo "::warning::미리 구운 이미지를 못 받았다 — 직접 굽는다"; fi
+      # 직접 굽는 길(매시 전체 e2e) — 이미지 층 캐시는 복원만 한다(저장은 release-cache.yml)
+      - if: ${{ !inputs.prebuilt }}
+        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+      - if: ${{ !inputs.prebuilt }}
+        run: mkdir -p /tmp/bk && cd /tmp/bk && mkdir -p backend frontend operator classroom ci
+      - id: bk-keys
+        if: ${{ !inputs.prebuilt }}
+        name: 이미지 층 캐시 키(앱 빌드 문맥 해시, #1137)
+        run: bash scripts/ci/bk-keys.sh >>"$GITHUB_OUTPUT"
+      - id: bk-backend
+        if: ${{ !inputs.prebuilt }}
+        name: 이미지 층 캐시 복원(backend)
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: /tmp/bk/backend
+          key: bk-backend-${{ hashFiles('docker/backend.Dockerfile','backend/uv.lock','vendor/SHA256SUMS') }}
+          restore-keys: bk-backend-
+      - id: bk-frontend
+        if: ${{ !inputs.prebuilt }}
+        name: 이미지 층 캐시 복원(frontend)
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: /tmp/bk/frontend
+          key: ${{ steps.bk-keys.outputs.frontend }}
+          restore-keys: bk-frontend-
+      - id: bk-operator
+        if: ${{ !inputs.prebuilt }}
+        name: 이미지 층 캐시 복원(operator)
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: /tmp/bk/operator
+          key: ${{ steps.bk-keys.outputs.operator }}
+          restore-keys: bk-operator-
+      - id: bk-classroom
+        if: ${{ !inputs.prebuilt }}
+        name: 이미지 층 캐시 복원(classroom)
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: /tmp/bk/classroom
+          key: ${{ steps.bk-keys.outputs.classroom }}
+          restore-keys: bk-classroom-
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - id: pnpm-store
+        name: pnpm 저장소 경로
+        run: |
+          corepack enable
+          echo "path=$(pnpm store path --silent)" >>"$GITHUB_OUTPUT"
+      - id: bk-pnpm
+        name: pnpm 저장소 복원
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+      # 브라우저·시스템 라이브러리는 설치하지 않는다(#1109) — Playwright 는 e2e.sh 가 공식 이미지에서 돌린다. 여기서는 node_modules 만.
+      - name: pnpm 의존
+        run: pnpm install --frozen-lockfile
+      - name: e2e(e2e.sh)
+        env:
+          # Playwright 를 scripts/ci/playwright-image(판·다이제스트 고정, 판 ≠ lockfile 이면 실패)에서 — apt·브라우저 CDN 없음(#1109)
+          CODEMIT_E2E_PLAYWRIGHT_IMAGE: 1
+          # 굽지 않고 받아 온 이미지를 띄운다(#1572, 위 이미지 받기) — 못 받았거나 직접 굽는 길이면 비어 e2e.sh 가 직접 굽는다
+          CODEMIT_E2E_PREBUILT: ${{ steps.imgs.outputs.prebuilt }}
+          CODEMIT_E2E_TARGETS: ${{ inputs.project }}
+          # 조각이면 그 조각의 시험 파일(matrix.paths), 아니면 계획이 고른 파일(inputs.paths — 비면 프로젝트 전부)
+          CODEMIT_E2E_PATHS: ${{ matrix.paths || inputs.paths }}
+        run: bash scripts/ci/e2e.sh
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-test-results-${{ inputs.project }}-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 7
+      # 시험 시간 리포트(#1112) — 느린 시험 상위를 가려 줄일 몫을 정하는 데 쓴다(조각으로 나누는 데 쓰지 않는다). 붉어도 올린다.
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-timings-${{ inputs.project }}-${{ matrix.shard }}
+          path: test-results/timings/
+          retention-days: 3
+          if-no-files-found: ignore
+      # 스택 로그(migrate·기동 시각) — 몫을 가리는 데 쓴다(docs/ops/ci-speed.md). 붉으면 위 산출물에 같이 있다
+      - if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-stack-${{ inputs.project }}-${{ matrix.shard }}
+          path: test-results/stack/
+          retention-days: 3
+          if-no-files-found: ignore

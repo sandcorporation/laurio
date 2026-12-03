@@ -2,10 +2,11 @@
 # 검사 내용은 이 파일에 쓰지 않고 scripts/ci/ 의 스크립트들을 그대로 부른다.
 #
 #   plan    문서(.md·docs/)만 바뀌었나(`changed.sh`) — 그러면 ADR 상태 검사만
-#   checks  `sub-checks.sh` — Django check·check --deploy·마이그레이션 호환(#1091)·pytest·생성물·문서 검사·단위 시험·타입 검사
-#           pytest(#1088)는 PR 이면 바뀐 앱과 그 앱에 기대는 앱의 시험만, 병합 대기열은 전부를 조각 나란히로(`pytest_plan.py`)
+#   static·pytest·web  `sub-checks.sh <묶음>` — Django check·check --deploy·마이그레이션 호환(#1091)·생성물·문서 검사(static) · pytest · 단위 시험·타입 검사(web)
+#           묶음마다 잡 하나다 — 단 pytest 만 조각이다(쪼개기 예외 둘 중 하나, docs/ops/ci-speed.md). pytest(#1088)는 PR 이면 바뀐 앱과 그 앱에 기대는 앱의 시험만,
+#           병합 대기열은 전부를(`pytest_plan.py`). 어느 쪽이든 시험 시간 기록으로 고른 수의 조각에 나눠 돈다
 #   guard   (PR 에서는 건너뜀, 병합 대기열에서만 — #1015·#1090) 세 앱 prod 이미지(amd64)를 여기서 굽고 `deploy-guard.sh` — 설정 없이는 죽고, 완전한 설정으로는 뜬다
-#   e2e     (#1089) PR 에서만 — 바뀐 앱의 시험을 조각 나란히로(`e2e_plan.py`), 「결과」 필수. 병합 대기열은 돌지 않는다(#1111) —
+#   e2e     (#1089) PR 에서만 — 바뀐 앱의 시험을 앱마다 잡으로(`e2e_plan.py`, 강의실만 조각 — 쪼개기 예외 둘 중 하나), 「결과」 필수. 병합 대기열은 돌지 않는다(#1111) —
 #           e2e 전부는 매시 main 의 `e2e.yml` 이 돈다
 #   celery  `celery-broker.sh` — 실제 Redis 브로커로 beat → worker
 #   agent-grader  `agent-grader-check.sh` — 에이전트 채점 실행기 이미지를 arm64 실행기에서 굽고, 운영과 같은 격리 설정으로
@@ -26,8 +27,10 @@
 # ref 에서 저장한 캐시는 다른 PR 이 못 읽는다. 저장은 release-cache.yml 의 cache 잡이 main 에서 한다(키가 없을 때만 굽는다).
 # 별도 권한(`actions: write`)이 필요 없다 — GHA 캐시 백엔드(type=gha) 대신 actions/cache 를 쓰는 까닭이다.
 #
-# 여기서 굽는 이미지는 amd64 시험용이고 레지스트리에 올리지 않는다(ctx·e2e 태그 없음). 배포할 arm64 이미지는
-# image.yml 이 main 에서 굽고 부팅 가드를 다시 돈다.
+# 여기서 굽는 이미지는 amd64 시험용이다. 배포할 arm64 이미지는 image.yml 이 main 에서 굽고 부팅 가드를 다시 돈다.
+# 시험용 이미지(CI 의존 이미지·e2e 이미지, #1572)는 굽는 잡 둘(ci-deps·e2e-images)이 ghcr 패키지 하나(pr-images)에 내용 해시 태그로 올리고
+# 조각이 받는다 — 태그가 있으면 굽는 잡이 돌지 않는다(plan 이 확인). 쓰기는 그 두 잡의 올리기 단계뿐(github.token, 새 secret 없음),
+# 포크 PR 은 읽기만 한다(없는 이미지는 조각이 직접 굽는다). 아티팩트로 넘기지 않는다(받기가 6~93초 흔들렸다).
 #
 # 보안(공개 저장소): `pull_request` 만(`pull_request_target` 금지), 호스팅 실행기만, secrets 를 쓰지 않는다(값은
 # scripts/ci/*.env 의 CI 전용 가짜 값), 권한은 contents: read, 액션은 SHA 로 고정한다. 잡 권한을 넓히는 곳은 둘뿐(#1139):
@@ -62,32 +65,40 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # 이미지가 레지스트리에 있나 보려면 읽기(#1572) — 쓰기는 굽는 잡 둘(ci-deps·e2e-images)에만 있다
+    permissions:
+      contents: read
+      packages: read
     outputs:
       tests: ${{ steps.plan.outputs.tests }}
-      # 바뀐 경로가 고르는 묶음(#1082, changed.sh) — back: pytest·celery·agent-grader, front: web, matrix: checks 잡의 조각
+      # 바뀐 경로가 고르는 묶음(#1082, changed.sh) — back: pytest·celery·agent-grader, front: web
       back: ${{ steps.plan.outputs.back }}
       front: ${{ steps.plan.outputs.front }}
-      matrix: ${{ steps.plan.outputs.matrix }}
-      # pytest 선택 실행(#1088, pytest_plan.py) — pytest_files 는 PR 이 고른 시험 파일(전부면 빈 값), pytest_all 은 전부를 도는가
+      # pytest 선택 실행(#1088, pytest_plan.py) — pytest 는 돌 시험이 있나, pytest_matrix 는 조각(시험 시간 기록으로 고른 수 — 쪼개기 예외 둘 중 하나), pytest_files 는 PR 이 고른 시험 파일(전부면 빈 값)
+      pytest: ${{ steps.plan.outputs.pytest }}
+      pytest_matrix: ${{ steps.plan.outputs.pytest_matrix }}
       pytest_files: ${{ steps.plan.outputs.pytest_files }}
-      pytest_all: ${{ steps.plan.outputs.pytest_all }}
       # PR 에서 뺄 잡을 고르는 한 곳(#1015) — PR 이 아닐 때만 '1', 곧 병합 대기열에서 돈다(#1090: 배포 전 amd64 부팅 가드는 대기열 몫).
       guard: ${{ github.event_name != 'pull_request' && '1' || '' }}
-      # e2e(#1089) — PR 에서만 바뀐 앱의 시험을 조각 나란히로(e2e_plan.py). 대기열은 돌지 않는다(#1111).
+      # e2e(#1089) — PR 에서만 바뀐 앱의 시험을, 앱(프로젝트)마다 잡으로(e2e_plan.py). 강의실만 조각(e2e_classroom_shards — 쪼개기 예외 둘 중 하나)이고 나머지는 한 잡이다. 대기열은 돌지 않는다(#1111).
       e2e: ${{ steps.plan.outputs.e2e }}
-      e2e_matrix: ${{ steps.plan.outputs.e2e_matrix }}
+      e2e_public: ${{ steps.plan.outputs.e2e_public }}
+      e2e_public_paths: ${{ steps.plan.outputs.e2e_public_paths }}
+      e2e_operator: ${{ steps.plan.outputs.e2e_operator }}
+      e2e_operator_paths: ${{ steps.plan.outputs.e2e_operator_paths }}
+      e2e_classroom: ${{ steps.plan.outputs.e2e_classroom }}
+      e2e_classroom_paths: ${{ steps.plan.outputs.e2e_classroom_paths }}
+      e2e_classroom_shards: ${{ steps.plan.outputs.e2e_classroom_shards }}
+      # e2e 잡이 쓸 이미지(#1572) — e2e-images 잡이 서비스마다 한 번 굽는다. 쓰는 앱만(e2e.sh 의 앱 고르기와 같다)
+      e2e_images: ${{ steps.plan.outputs.e2e_images }}
+      # 레지스트리에 이미 있는 이미지는 굽지 않는다(#1572, 태그가 내용 해시) — ci_deps_have 는 CI 의존 이미지가 있나('1'), e2e_build 는 없어서 구울 앱
+      ci_deps_have: ${{ steps.images.outputs.ci_deps_have }}
+      e2e_build: ${{ steps.images.outputs.e2e_build }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
           persist-credentials: false
-      # e2e 조각 시간 기록(#1112) — 매시 e2e.yml 의 durations 잡이 저장한 가장 새 것. 없으면 e2e_plan.py 가 씨앗 기록을 쓴다.
-      - name: e2e 시간 기록 복원
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: .e2e-durations/record.json
-          key: e2e-durations-latest
-          restore-keys: e2e-durations-
       - id: plan
         name: 무엇을 돌릴지
         env:
@@ -100,42 +111,114 @@ jobs:
           echo "돌릴 것: $plan (기준 ${base:0:12})"
           tests=$(sed -n 's/^TESTS=//p' <<<"$plan"); back=$(sed -n 's/^BACK=//p' <<<"$plan"); front=$(sed -n 's/^FRONT=//p' <<<"$plan")
           # static 은 시험이 있으면 늘 돈다(schema.gen.ts 최신성 포함). pytest 는 백엔드, web 은 프런트가 바뀌었을 때만.
-          # pytest 조각(#1088): PR 은 바뀐 앱의 시험만, 대기열은 전부 — 조각 수는 시간 기록으로 pytest_plan.py 가 정한다
-          include='[{"name":"static","args":"static"}]'
-          pytest_files=''; pytest_all=0
+          # pytest(#1088): PR 은 바뀐 앱의 시험만, 대기열은 전부 — 조각 수는 시험 시간 기록으로 pytest_plan.py 가 정한다(쪼개기 예외, docs/ops/ci-speed.md)
+          pytest=0; pytest_files=''; pytest_matrix='{"include":[]}'
           if [ "$back" = 1 ]; then
             if [ "${{ github.event_name }}" = pull_request ]; then
               pytest_plan=$(python3 scripts/ci/pytest_plan.py --base "$base")
             else
               pytest_plan=$(python3 scripts/ci/pytest_plan.py --all)
             fi
-            pytest_files=$(sed -n 's/^FILES=//p' <<<"$pytest_plan"); pytest_all=$(sed -n 's/^ALL=//p' <<<"$pytest_plan")
-            echo "pytest: $(sed -n 's/^MATRIX=//p' <<<"$pytest_plan") 전부=$pytest_all 파일 $(wc -w <<<"$pytest_files")개(0 이면 전부)"
-            include=$(jq -c --argjson p "$(sed -n 's/^MATRIX=//p' <<<"$pytest_plan")" '. + $p.include' <<<"$include")
+            pytest=$(sed -n 's/^PYTEST=//p' <<<"$pytest_plan"); pytest_files=$(sed -n 's/^FILES=//p' <<<"$pytest_plan")
+            pytest_matrix=$(sed -n 's/^MATRIX=//p' <<<"$pytest_plan")
+            echo "pytest: $pytest 조각 $pytest_matrix 전부=$(sed -n 's/^ALL=//p' <<<"$pytest_plan") 파일 $(wc -w <<<"$pytest_files")개(0 이면 전부)"
           fi
-          if [ "$front" = 1 ]; then include=$(jq -c '. + [{"name":"web","args":"web"}]' <<<"$include"); fi
-          matrix="{\"include\":$include}"
-          e2e=0; e2e_matrix='{"include":[]}'
+          e2e=0; e2e_public=0; e2e_operator=0; e2e_classroom=0; e2e_public_paths=''; e2e_operator_paths=''; e2e_classroom_paths=''; e2e_classroom_shards='[{"shard":"1","paths":""}]'
           if [ "$tests" = 1 ]; then
             case "${{ github.event_name }}" in
-              pull_request) e2e_plan=$(python3 scripts/ci/e2e_plan.py --base "$base" --durations .e2e-durations/record.json) ;;
+              pull_request) e2e_plan=$(python3 scripts/ci/e2e_plan.py --base "$base") ;;
               # 병합 대기열은 e2e 를 돌지 않는다(#1111, 대표 결정 2026-11-20) — PR 에서 바뀐 앱의 것을 돌았고, 전부는 매시 e2e.yml
               *) e2e_plan="" ;;
             esac
             if [ -n "$e2e_plan" ]; then
-              e2e=$(sed -n 's/^E2E=//p' <<<"$e2e_plan"); e2e_matrix=$(sed -n 's/^MATRIX=//p' <<<"$e2e_plan")
+              e2e=$(sed -n 's/^E2E=//p' <<<"$e2e_plan")
+              e2e_public=$(sed -n 's/^PUBLIC=//p' <<<"$e2e_plan"); e2e_public_paths=$(sed -n 's/^PUBLIC_PATHS=//p' <<<"$e2e_plan")
+              e2e_operator=$(sed -n 's/^OPERATOR=//p' <<<"$e2e_plan"); e2e_operator_paths=$(sed -n 's/^OPERATOR_PATHS=//p' <<<"$e2e_plan")
+              e2e_classroom=$(sed -n 's/^CLASSROOM=//p' <<<"$e2e_plan"); e2e_classroom_paths=$(sed -n 's/^CLASSROOM_PATHS=//p' <<<"$e2e_plan"); e2e_classroom_shards=$(sed -n 's/^CLASSROOM_SHARDS=//p' <<<"$e2e_plan")
             fi
+          fi
+          # e2e.sh 가 프로젝트마다 띄우는 앱: public→frontend, operator→operator, classroom→frontend+classroom. backend 는 늘.
+          e2e_images='[]'
+          if [ "$e2e" = 1 ]; then
+            # db — 마이그레이션이 적용된 DB(#1572, e2e-images.sh build db). 백엔드의 마이그레이션 파일이 같으면 레지스트리에서 받는다
+            e2e_images='["backend","db"'
+            if [ "$e2e_public" = 1 ] || [ "$e2e_classroom" = 1 ]; then e2e_images="$e2e_images"',"frontend"'; fi
+            if [ "$e2e_operator" = 1 ]; then e2e_images="$e2e_images"',"operator"'; fi
+            if [ "$e2e_classroom" = 1 ]; then e2e_images="$e2e_images"',"classroom"'; fi
+            e2e_images="$e2e_images]"
           fi
           {
             echo "e2e=$e2e"
-            echo "e2e_matrix=$e2e_matrix"
+            echo "e2e_images=$e2e_images"
+            echo "e2e_public=$e2e_public"
+            echo "e2e_public_paths=$e2e_public_paths"
+            echo "e2e_operator=$e2e_operator"
+            echo "e2e_operator_paths=$e2e_operator_paths"
+            echo "e2e_classroom=$e2e_classroom"
+            echo "e2e_classroom_paths=$e2e_classroom_paths"
+            echo "e2e_classroom_shards=$e2e_classroom_shards"
             echo "tests=$tests"
             echo "back=$back"
             echo "front=$front"
-            echo "matrix=$matrix"
+            echo "pytest=$pytest"
             echo "pytest_files=$pytest_files"
-            echo "pytest_all=$pytest_all"
+            echo "pytest_matrix=$pytest_matrix"
           } >>"$GITHUB_OUTPUT"
+      # 이미지 태그는 내용 해시다(scripts/ci/pr-images.sh) — 레지스트리에 이미 있으면 굽는 잡이 돌지 않고 조각이 곧바로 받는다.
+      # plan 이 끝나야 다음 잡이 시작하니 이 단계는 짧아야 한다(없는 태그 확인 1~2초 × 이미지 수).
+      - id: images
+        name: 이미지가 레지스트리에 있나
+        if: steps.plan.outputs.tests == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          E2E: ${{ steps.plan.outputs.e2e }}
+          E2E_IMAGES: ${{ steps.plan.outputs.e2e_images }}
+        run: |
+          bash scripts/ci/pr-images.sh login
+          # 확인은 한꺼번에 — 태그마다 한 줄씩 하면 레지스트리가 느린 날 plan 이 30초를 넘겼다(#1572)
+          tmp=$(mktemp -d)
+          ci_tag=$(bash scripts/ci/pr-images.sh ci-tag)
+          { bash scripts/ci/pr-images.sh have "$ci_tag" && echo 1 >"$tmp/ci"; } &
+          if [ "$E2E" = 1 ]; then
+            for app in $(jq -r '.[]' <<<"$E2E_IMAGES"); do
+              t=$(bash scripts/ci/pr-images.sh e2e-tag "$app")
+              echo "e2e $app $t" >>"$tmp/list"
+              { bash scripts/ci/pr-images.sh have "$t" && echo 1 >"$tmp/e2e-$app"; } &
+            done
+          fi
+          wait
+          have=''; [ -e "$tmp/ci" ] && have=1
+          if [ -n "$have" ]; then echo "CI 의존 이미지 $ci_tag 있다"; else echo "CI 의존 이미지 $ci_tag 없다"; fi
+          build='[]'
+          if [ -e "$tmp/list" ]; then
+            while read -r _ app t; do
+              if [ -e "$tmp/e2e-$app" ]; then echo "e2e $app $t 있다"; else echo "e2e $app $t 없다"; build=$(jq -c --arg a "$app" '. + [$a]' <<<"$build"); fi
+            done <"$tmp/list"
+          fi
+          { echo "ci_deps_have=$have"; echo "e2e_build=$build"; } >>"$GITHUB_OUTPUT"
+
+  # 저장소 검사 — 예전엔 plan 의 끝에 있었다. 잡의 출력은 잡이 끝나야 다음 잡에 가니, 25초짜리 시험 스크립트들이 모든 조각의 시작을 늦췄다(#1572).
+  repo-checks:
+    name: 저장소 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # 시험 쪼개기 금지(split-lint) — 워크플로·시험 설정의 matrix 샤드·동적 matrix(fromJSON)·pytest xdist/-n/--numprocesses·--shard 를 막는다.
+      # PR 검사 잡 하나는 3분 이하이고 그 한도는 시험을 줄여 맞춘다(docs/ops/ci-speed.md). 예외 주석(allow-split)은 쓰지 않는다.
+      # 검사기는 공개 저장소의 ops-shared/split-lint.py — 받는 커밋을 고정한다(판 8f7ae65: 일꾼 수 검사 포함. 올리려면 이 SHA 와 docs/ops/ci-speed.md 를 함께 고친다).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: farrar142/dev-kit
+          ref: 8f7ae65927cfc56235a8a662a32fbc0b2768e236
+          path: .dev-kit
+          sparse-checkout: ops-shared
+          persist-credentials: false
+      - name: 시험 쪼개기 금지(split-lint)
+        run: python3 .dev-kit/ops-shared/split-lint.py .
       - name: ADR 상태
         run: python3 scripts/check_adr_status.py
       - name: 공개해도 되는 HEAD 인가(내부 호스트·OCI 실값·워크플로 보안)
@@ -160,22 +243,22 @@ jobs:
           bash scripts/ci/promote_test.sh
           bash scripts/ci/wait-merged_test.sh
           bash scripts/ci/e2e_stale_test.sh
-          bash scripts/ci/e2e_seed_stale_test.sh
           bash scripts/ci/cpu_reference_watch_test.sh
           bash scripts/ci/e2e_gate_test.sh
 
-  checks:
-    name: checks ${{ matrix.name }}
+  # CI 이미지의 의존 단계(`deps`)를 레지스트리에 올린다(#1572) — 태그가 의존 파일의 내용 해시라 의존이 안 바뀐 PR 에서는 이 잡이 아예 돌지 않는다
+  # (plan 이 레지스트리에 있나 보고 건너뛴다). 의존이 바뀐 PR 만 한 번 굽고 올리며, 조각은 그동안 기다린다. 포크 PR 은 쓰기 토큰이 없어
+  # 이 잡이 돌지 않는다 — 조각이 처음부터 직접 굽는다(느리지만 읽기 전용으로도 초록이다).
+  ci-deps:
+    name: CI 의존 이미지
     needs: plan
-    if: needs.plan.outputs.tests == '1'
+    if: needs.plan.outputs.tests == '1' && needs.plan.outputs.ci_deps_have != '1' && github.event.pull_request.head.repo.fork != true
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      # 같은 matrix 안은 GitHub 가 바로 멈춘다. 잡 사이는 `빨리 멈춤`(#1139)
-      fail-fast: true
-      matrix:
-        # sub-checks.sh 의 묶음(#932) — pytest 는 시험 파일을 조각으로 나눈다. 어느 묶음·어느 시험을 돌지는 plan 이 바뀐 경로로 고른다(#1082·#1088)
-        include: ${{ fromJSON(needs.plan.outputs.matrix).include }}
+    timeout-minutes: 15
+    # 레지스트리에 쓰는 권한은 이 잡과 e2e-images 둘뿐이다. 굽는 단계에는 토큰을 주지 않고(PR 의 Dockerfile·잠금 파일이 도는 동안), 올리는 단계에만 준다.
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -189,36 +272,139 @@ jobs:
           path: /tmp/bk/ci
           key: bk-ci-${{ hashFiles('docker/ci.Dockerfile','backend/uv.lock','vendor/SHA256SUMS','pnpm-lock.yaml') }}
           restore-keys: bk-ci-
-      # 시험 DB 템플릿 덤프(#1575) — pytest 조각만. 조각마다 postgres 가 새 tmpfs 컨테이너라 마이그레이션을 매번 9~17초 돈다.
+      - name: 의존 이미지 굽기(ci-image.sh)
+        run: bash scripts/ci/ci-image.sh build
+      - name: 레지스트리에 올리기(ci-image.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/ci-image.sh push
+
+  # 검사 묶음 셋(#932) — 묶음마다 잡 하나다(static·pytest·web). 시험 묶음을 잡 여러 개로 나누지 않는다: 잡 하나는 3분 이하여야 하고 그 한도는
+  # 시험·준비를 줄여 맞춘다(docs/ops/ci-speed.md). 어느 묶음·어느 시험을 돌지는 plan 이 바뀐 경로로 고른다(#1082·#1088).
+  static:
+    name: static
+    needs: [plan, ci-deps]
+    # ci-deps 는 의존이 레지스트리에 이미 있으면 건너뛴다 — 건너뛴 것과 성공만 통과다
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tests == '1' && contains(fromJSON('["success","skipped"]'), needs.ci-deps.result) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      # 의존 이미지를 레지스트리에서 받는다(#1572) — 굽는 잡을 기다리지 않는다. 못 받으면(포크 PR 의 새 의존) sub-checks.sh 가 처음부터 굽는다
+      - id: deps
+        name: CI 의존 이미지 받기(ci-image.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if bash scripts/ci/ci-image.sh get; then echo "deps=codemit-ci-deps:shared" >>"$GITHUB_OUTPUT"; else echo "::warning::CI 의존 이미지를 못 받았다 — 처음부터 굽는다"; fi
+      - name: 검사 묶음(sub-checks.sh static)
+        env:
+          # 마이그레이션 호환 검사(#1091)의 base — PR 은 병합 대상, 대기열은 그 머지 커밋의 base, main 뒤따른 검사(#1325)는 push 전 main
+          CODEMIT_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          CODEMIT_CI_DEPS: ${{ steps.deps.outputs.deps }}
+        run: bash scripts/ci/sub-checks.sh static
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: static-test-results
+          path: test-results/
+          retention-days: 7
+
+  pytest:
+    name: ${{ matrix.name }}
+    needs: [plan, ci-deps]
+    # ci-deps 는 의존이 레지스트리에 이미 있으면 건너뛴다 — 건너뛴 것과 성공만 통과다
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tests == '1' && needs.plan.outputs.back == '1' && needs.plan.outputs.pytest == '1' && contains(fromJSON('["success","skipped"]'), needs.ci-deps.result) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # 쪼개기 예외 둘 중 하나(docs/ops/ci-speed.md) — pytest 한 잡이 3분을 넘어(~9분) 조각으로 맞춘다. 조각마다 일꾼 하나(xdist 없음).
+    # 조각 수는 시험 시간 기록(pytest-durations.json)으로 pytest_plan.py 가 정한다(전부면 6). #1575 가 줄여 한 잡이 4분 안에 두 run 연속 들면 걷는다.
+    strategy:
+      fail-fast: true
+      matrix:
+        # allow-split: 항목 123 대표 허락 — #1575/#1584 줄이면 걷음
+        include: ${{ fromJSON(needs.plan.outputs.pytest_matrix).include }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      # 의존 이미지를 레지스트리에서 받는다(#1572) — 굽는 잡을 기다리지 않는다. 못 받으면(포크 PR 의 새 의존) sub-checks.sh 가 처음부터 굽는다
+      - id: deps
+        name: CI 의존 이미지 받기(ci-image.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if bash scripts/ci/ci-image.sh get; then echo "deps=codemit-ci-deps:shared" >>"$GITHUB_OUTPUT"; else echo "::warning::CI 의존 이미지를 못 받았다 — 처음부터 굽는다"; fi
+      # 시험 DB 템플릿 덤프(#1575) — 조각마다 postgres 가 새 tmpfs 컨테이너라 마이그레이션을 매번 9~17초 돈다.
       # 키는 스키마를 정하는 파일(마이그레이션·모델·앱 설정·db_template.py·uv.lock)의 해시 — 맞는지는 pytest 쪽 표(COMMENT)가 다시 따진다
       # (scripts/ci/pgtpl.sh). 여기서는 복원·저장을 같이 한다(actions/cache) — main 의 같은 키는 release-cache.yml 의 pgtpl 잡이 채워 다른 PR 도
       # 받고, 새 마이그레이션이 든 PR 은 같은 ref 의 다음 실행(재 push)이 받는다.
-      - if: startsWith(matrix.name, 'pytest-')
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: /tmp/bk/pgtpl
           key: pgtpl-${{ hashFiles('backend/**/migrations/*.py', 'backend/**/models.py', 'backend/**/models/*.py', 'backend/**/apps.py', 'backend/tests/db_template.py', 'backend/uv.lock') }}
-      - name: 검사 묶음(sub-checks.sh)
+      - name: 검사 묶음(sub-checks.sh ${{ matrix.args }})
         env:
-          CODEMIT_PGTPL_CACHE: ${{ startsWith(matrix.name, 'pytest-') && '/tmp/bk/pgtpl' || '' }}
+          CODEMIT_PGTPL_CACHE: /tmp/bk/pgtpl
           # 마이그레이션 호환 검사(#1091)의 base — PR 은 병합 대상, 대기열은 그 머지 커밋의 base, main 뒤따른 검사(#1325)는 push 전 main
           CODEMIT_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          # PR 의 선택 실행이 고른 시험 파일(#1088) — 빈 값이면 전부(pytest_shards.py pick)
+          # PR 의 선택 실행이 고른 시험 파일(#1088) — 빈 값이면 전부
           CODEMIT_PYTEST_FILES: ${{ needs.plan.outputs.pytest_files }}
+          CODEMIT_CI_DEPS: ${{ steps.deps.outputs.deps }}
         run: bash scripts/ci/sub-checks.sh ${{ matrix.args }}
-      # pytest 조각의 시간 기록(#1083) — 초록이어도 올린다. scripts/ci/pytest-durations-update.sh 가 받아 기록을 다시 쓴다.
-      # 전부를 돈 실행만(#1088) — 일부만 돈 PR 의 junit 으로 기록을 쓰면 안 돈 파일이 0초가 된다
-      - if: success() && startsWith(matrix.name, 'pytest-') && needs.plan.outputs.pytest_all == '1'
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pytest-test-results-${{ matrix.name }}
+          path: test-results/
+          retention-days: 7
+      # 시험별 시간(junit) — 몫을 가리는 데 쓴다(docs/ops/ci-speed.md). 초록이어도 올린다
+      - if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pytest-junit-${{ matrix.name }}
           path: test-results/backend-junit-*.xml
-          retention-days: 14
-          if-no-files-found: error
+          retention-days: 3
+
+  web:
+    name: web
+    needs: [plan, ci-deps]
+    # ci-deps 는 의존이 레지스트리에 이미 있으면 건너뛴다 — 건너뛴 것과 성공만 통과다
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tests == '1' && needs.plan.outputs.front == '1' && contains(fromJSON('["success","skipped"]'), needs.ci-deps.result) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      # 의존 이미지를 레지스트리에서 받는다(#1572) — 굽는 잡을 기다리지 않는다. 못 받으면(포크 PR 의 새 의존) sub-checks.sh 가 처음부터 굽는다
+      - id: deps
+        name: CI 의존 이미지 받기(ci-image.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if bash scripts/ci/ci-image.sh get; then echo "deps=codemit-ci-deps:shared" >>"$GITHUB_OUTPUT"; else echo "::warning::CI 의존 이미지를 못 받았다 — 처음부터 굽는다"; fi
+      - name: 검사 묶음(sub-checks.sh web)
+        env:
+          # 마이그레이션 호환 검사(#1091)의 base — PR 은 병합 대상, 대기열은 그 머지 커밋의 base, main 뒤따른 검사(#1325)는 push 전 main
+          CODEMIT_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          CODEMIT_CI_DEPS: ${{ steps.deps.outputs.deps }}
+        run: bash scripts/ci/sub-checks.sh web
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: checks-test-results-${{ matrix.name }}
+          name: web-test-results
           path: test-results/
           retention-days: 7
 
@@ -319,87 +505,100 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: agent-grader 이미지·두 CLI(agent-grader-check.sh)
         run: bash scripts/ci/agent-grader-check.sh
-  e2e:
-    name: e2e ${{ matrix.name }}
+  # e2e 이미지를 서비스마다 한 번 굽는다(#1572) — 앱 잡마다 같은 Next 빌드를 되풀이하지 않는다. 태그가 그 앱의 빌드 문맥 해시라
+  # 안 바뀐 앱은 plan 이 레지스트리에 이미 있다고 보고 만들지 않는다(e2e_build 에는 없는 앱만). 포크 PR 은 쓰기 토큰이 없어
+  # 이 잡이 돌지 않는다 — e2e 잡이 직접 굽는다(e2e.sh 의 굽는 길). 서비스 넷과 마이그레이션이 적용된 DB(db)는 서로 다른 이미지다 — 시험을 나누는 matrix 가 아니다.
+  e2e-images:
+    name: e2e 이미지 ${{ matrix.app }}
     needs: plan
-    if: needs.plan.outputs.e2e == '1'
+    if: needs.plan.outputs.e2e == '1' && needs.plan.outputs.e2e_build != '[]' && github.event.pull_request.head.repo.fork != true
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
+    # 레지스트리에 쓰는 권한은 이 잡과 ci-deps 둘뿐이다. 굽는 단계에는 토큰을 주지 않고, 올리는 단계에만 준다.
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: true
       matrix:
-        # e2e_plan.py 가 기록된 시험 시간으로 나눈 조각(#1112) — 조각마다 실행기가 하나라 스택을 따로 굽고 나란히 돈다(일꾼은 그대로 1개)
-        include: ${{ fromJSON(needs.plan.outputs.e2e_matrix).include }}
+        app: [backend, frontend, operator, classroom, db]
+    env:
+      # 이 서비스를 구워야 하나 — plan 이 레지스트리에 없다고 본 앱만(아니면 이 잡은 아무것도 하지 않고 끝난다)
+      NEEDED: ${{ contains(fromJSON(needs.plan.outputs.e2e_build), matrix.app) }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - if: env.NEEDED == 'true'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
-      - run: mkdir -p /tmp/bk && cd /tmp/bk && mkdir -p backend frontend operator classroom ci
+      - if: env.NEEDED == 'true'
+        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+      - if: env.NEEDED == 'true'
+        run: mkdir -p /tmp/bk && cd /tmp/bk && mkdir -p backend frontend operator classroom ci
       - id: bk-keys
+        if: env.NEEDED == 'true'
         name: 이미지 층 캐시 키(앱 빌드 문맥 해시, #1137)
         run: bash scripts/ci/bk-keys.sh >>"$GITHUB_OUTPUT"
       - id: bk-backend
+        if: env.NEEDED == 'true' && (matrix.app == 'backend' || matrix.app == 'db')
         name: 이미지 층 캐시 복원(backend)
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: /tmp/bk/backend
           key: bk-backend-${{ hashFiles('docker/backend.Dockerfile','backend/uv.lock','vendor/SHA256SUMS') }}
           restore-keys: bk-backend-
-      - id: bk-frontend
-        name: 이미지 층 캐시 복원(frontend)
+      - id: bk-app
+        if: env.NEEDED == 'true' && matrix.app != 'backend' && matrix.app != 'db'
+        name: 이미지 층 캐시 복원(${{ matrix.app }})
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
-          path: /tmp/bk/frontend
-          key: ${{ steps.bk-keys.outputs.frontend }}
-          restore-keys: bk-frontend-
-      - id: bk-operator
-        name: 이미지 층 캐시 복원(operator)
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: /tmp/bk/operator
-          key: ${{ steps.bk-keys.outputs.operator }}
-          restore-keys: bk-operator-
-      - id: bk-classroom
-        name: 이미지 층 캐시 복원(classroom)
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: /tmp/bk/classroom
-          key: ${{ steps.bk-keys.outputs.classroom }}
-          restore-keys: bk-classroom-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-      - id: pnpm-store
-        name: pnpm 저장소 경로
-        run: |
-          corepack enable
-          echo "path=$(pnpm store path --silent)" >>"$GITHUB_OUTPUT"
-      - id: bk-pnpm
-        name: pnpm 저장소 복원
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-      # 브라우저·시스템 라이브러리는 설치하지 않는다(#1109) — Playwright 는 e2e.sh 가 공식 이미지에서 돌린다. 여기서는 node_modules 만.
-      - name: pnpm 의존
-        run: pnpm install --frozen-lockfile
-      - name: e2e(e2e.sh)
+          path: /tmp/bk/${{ matrix.app }}
+          key: ${{ steps.bk-keys.outputs[matrix.app] }}
+          restore-keys: bk-${{ matrix.app }}-
+      - if: env.NEEDED == 'true'
+        name: 굽기(e2e-images.sh)
+        run: bash scripts/ci/e2e-images.sh build ${{ matrix.app }}
+      - if: env.NEEDED == 'true'
+        name: 레지스트리에 올리기(e2e-images.sh)
         env:
-          # Playwright 를 scripts/ci/playwright-image(판·다이제스트 고정, 판 ≠ lockfile 이면 실패)에서 — apt·브라우저 CDN 없음(#1109)
-          CODEMIT_E2E_PLAYWRIGHT_IMAGE: 1
-          # 호스팅 실행기는 코어가 적어(비공개 2·공개 4) 앱 셋·백엔드와 일꾼 둘이 다투면 3초 한도를 넘는다
-          CODEMIT_E2E_WORKERS: 1
-          CODEMIT_E2E_TARGETS: ${{ matrix.project }}
-          CODEMIT_E2E_PATHS: ${{ matrix.paths }}
-        run: bash scripts/ci/e2e.sh
-      - if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: e2e-test-results-${{ matrix.name }}
-          path: test-results/
-          retention-days: 7
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/e2e-images.sh push ${{ matrix.app }}
+
+  # e2e — 앱(프로젝트)마다 잡 하나(e2e-app.yml). 같은 앱의 시험을 잡 여러 개로 나누지 않는다. 이미지는 e2e-images 가 레지스트리에 올린 것을 받는다.
+  e2e-public:
+    needs: [plan, e2e-images]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.e2e_public == '1' && contains(fromJSON('["success","skipped"]'), needs.e2e-images.result) }}
+    uses: ./.github/workflows/e2e-app.yml
+    permissions:
+      contents: read
+      packages: read
+    with:
+      project: public
+      paths: ${{ needs.plan.outputs.e2e_public_paths }}
+      prebuilt: true
+  e2e-operator:
+    needs: [plan, e2e-images]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.e2e_operator == '1' && contains(fromJSON('["success","skipped"]'), needs.e2e-images.result) }}
+    uses: ./.github/workflows/e2e-app.yml
+    permissions:
+      contents: read
+      packages: read
+    with:
+      project: operator
+      paths: ${{ needs.plan.outputs.e2e_operator_paths }}
+      prebuilt: true
+  e2e-classroom:
+    needs: [plan, e2e-images]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.e2e_classroom == '1' && contains(fromJSON('["success","skipped"]'), needs.e2e-images.result) }}
+    uses: ./.github/workflows/e2e-app.yml
+    permissions:
+      contents: read
+      packages: read
+    with:
+      project: classroom
+      paths: ${{ needs.plan.outputs.e2e_classroom_paths }}
+      prebuilt: true
+      # 쪼개기 예외 둘 중 하나(docs/ops/ci-speed.md) — 강의실 한 잡이 ~410초라 조각으로 맞춘다. 조각은 e2e_plan.py 가 시험 시간 기록(e2e-classroom-durations.json)으로 나눈다(전부면 4).
+      shards: ${{ needs.plan.outputs.e2e_classroom_shards }}
 
   # 잡 하나가 실패하면 실행을 취소한다(#1139) — 가장 긴 잡(e2e 조각 5~6분)을 기다리지 않고 「결과」가 곧바로 실패로 난다.
   # 「결과」의 needs 가 아니다: 판정에 끼지 않는다. 대기열의 merge_group 실행은 저마다 run id 가 따로라 남의 실행을 멈추지 않는다.
@@ -407,7 +606,9 @@ jobs:
   # 실행기를 몇 분 늦게 받는다(시험 PR 에서 5분 — 그동안 실패를 못 본다).
   fail-fast:
     name: 빨리 멈춤
-    runs-on: ubuntu-latest
+    # 실행 내내 API 를 10초마다 보며 기다리기만 한다 — 표준 실행기 슬롯(공개 저장소 동시 20)을 하나 쥐고 있으면 한 실행의 동시 잡이
+    # 한도를 넘어 조각이 큐에서 기다렸다(최대 87~136초, #1572). 1코어 컨테이너 실행기 ubuntu-slim 은 슬롯 풀이 따로다.
+    runs-on: ubuntu-slim
     # plan(5분) 뒤 가장 긴 잡의 한도(60분)를 넘겨 본다 — 이 잡이 먼저 끝나면 빨라지지 않을 뿐이다
     timeout-minutes: 75
     permissions:
@@ -422,11 +623,12 @@ jobs:
       - name: 실패를 보면 실행 취소
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/fail_fast.py watch --skip 결과 --skip "빨리 멈춤"
+        # ubuntu-slim 잡은 15분이 플랫폼 한도라(넘으면 실행 전체가 cancelled 로 보인다) 14분에 스스로 끝낸다 — 시험을 나누지 않는 지금 가장 긴 잡이 그에 가깝다
+        run: timeout 840 python3 scripts/ci/fail_fast.py watch --skip 결과 --skip "빨리 멈춤" || [ $? = 124 ]
 
   result:
     name: 결과
-    needs: [plan, checks, guard, celery, agent-grader, e2e]
+    needs: [plan, repo-checks, static, pytest, web, guard, celery, agent-grader, e2e-public, e2e-operator, e2e-classroom]
     # 실행이 취소돼도(빨리 멈춤·새 push) 돈다 — 필수 검사가 「기다리는 중」으로 남지 않는다. 단계도 always() 다:
     # 취소된 실행에서 기본 조건(success())인 단계가 건너뛰어지면 잡이 초록으로 끝날 수 있다(거짓 초록).
     if: always()
@@ -457,35 +659,50 @@ jobs:
           { echo "### $(head -n1 <<<"$lines")"; tail -n +2 <<<"$lines" | sed 's/^/- /'; } >>"$GITHUB_STEP_SUMMARY"
       # skipped 를 통과로 세지 않는다(#1015) — 조건을 잘못 걸어 필수 잡이 통째로 건너뛰어져도 초록이 되던 구멍.
       # 돌아야 할 잡은 이벤트·plan 이 정한다: plan 이 시험 없음(문서만)이면 나머지는 skipped 여야 하고,
-      # 아니면 checks·celery·agent-grader 는 success, guard 는 PR 이 아닐 때(plan 출력 guard=1) success 이고 PR 에서만 skipped.
+      # 아니면 static 은 success, pytest·web·celery·agent-grader·e2e 앱 잡은 plan 이 고른 것만 success(나머지 skipped),
+      # guard 는 PR 이 아닐 때(plan 출력 guard=1) success 이고 PR 에서만 skipped.
       - name: 돌아야 할 잡이 success 인가
         if: always()
         env:
           PLAN: ${{ needs.plan.result }}
           TESTS: ${{ needs.plan.outputs.tests }}
           BACK: ${{ needs.plan.outputs.back }}
+          FRONT: ${{ needs.plan.outputs.front }}
+          PYTEST_ON: ${{ needs.plan.outputs.pytest }}
           GUARD_ON: ${{ needs.plan.outputs.guard }}
-          CHECKS: ${{ needs.checks.result }}
+          REPO_CHECKS: ${{ needs.repo-checks.result }}
+          STATIC: ${{ needs.static.result }}
+          PYTEST: ${{ needs.pytest.result }}
+          WEB: ${{ needs.web.result }}
           GUARD: ${{ needs.guard.result }}
           CELERY: ${{ needs.celery.result }}
           AGENT_GRADER: ${{ needs.agent-grader.result }}
-          E2E_ON: ${{ needs.plan.outputs.e2e }}
-          E2E: ${{ needs.e2e.result }}
+          E2E_PUBLIC_ON: ${{ needs.plan.outputs.e2e_public }}
+          E2E_OPERATOR_ON: ${{ needs.plan.outputs.e2e_operator }}
+          E2E_CLASSROOM_ON: ${{ needs.plan.outputs.e2e_classroom }}
+          E2E_PUBLIC: ${{ needs.e2e-public.result }}
+          E2E_OPERATOR: ${{ needs.e2e-operator.result }}
+          E2E_CLASSROOM: ${{ needs.e2e-classroom.result }}
         run: |
-          echo "plan=$PLAN tests=$TESTS back=$BACK guard_on=$GUARD_ON checks=$CHECKS guard=$GUARD celery=$CELERY agent_grader=$AGENT_GRADER"
+          echo "plan=$PLAN tests=$TESTS back=$BACK front=$FRONT static=$STATIC pytest=$PYTEST web=$WEB guard=$GUARD celery=$CELERY agent_grader=$AGENT_GRADER e2e=$E2E_PUBLIC/$E2E_OPERATOR/$E2E_CLASSROOM"
           [ "$PLAN" = success ] || { echo "plan 이 success 가 아니다"; exit 1; }
+          [ "$REPO_CHECKS" = success ] || { echo "저장소 검사가 success 가 아니다($REPO_CHECKS)"; exit 1; }
+          on() { [ "$1" = 1 ] && echo success || echo skipped; }
           if [ "$TESTS" = 1 ]; then
-            # checks 는 static 이 늘 있어 success. celery·agent-grader 는 백엔드·공통 경로가 바뀌었을 때만 돈다(#1082)
-            want_checks=success
-            if [ "$BACK" = 1 ]; then want_celery=success; want_agent_grader=success; else want_celery=skipped; want_agent_grader=skipped; fi
-            if [ "$GUARD_ON" = 1 ]; then want_guard=success; else want_guard=skipped; fi
+            # static 은 시험이 있으면 늘 돈다. pytest 는 백엔드가 바뀌고 돌 시험이 있을 때, web 은 앞단이 바뀌었을 때, celery·agent-grader 는 백엔드·공통 경로가 바뀌었을 때만(#1082)
+            want_static=success
+            if [ "$BACK" = 1 ] && [ "$PYTEST_ON" = 1 ]; then want_pytest=success; else want_pytest=skipped; fi
+            want_web=$(on "$FRONT")
+            want_celery=$(on "$BACK"); want_agent_grader=$(on "$BACK")
+            want_guard=$(on "$GUARD_ON")
+            want_e2e_public=$(on "$E2E_PUBLIC_ON"); want_e2e_operator=$(on "$E2E_OPERATOR_ON"); want_e2e_classroom=$(on "$E2E_CLASSROOM_ON")
           else
-            want_checks=skipped; want_celery=skipped; want_guard=skipped; want_agent_grader=skipped
+            want_static=skipped; want_pytest=skipped; want_web=skipped; want_celery=skipped; want_guard=skipped; want_agent_grader=skipped
+            want_e2e_public=skipped; want_e2e_operator=skipped; want_e2e_classroom=skipped
           fi
-          # e2e: plan 이 조각을 냈으면 success, 아니면 skipped(바뀐 앱에 시험이 없다)
-          if [ "$E2E_ON" = 1 ]; then want_e2e=success; else want_e2e=skipped; fi
           bad=0
-          for pair in "checks:$CHECKS:$want_checks" "guard:$GUARD:$want_guard" "celery:$CELERY:$want_celery" "agent-grader:$AGENT_GRADER:$want_agent_grader" "e2e:$E2E:$want_e2e"; do
+          for pair in "static:$STATIC:$want_static" "pytest:$PYTEST:$want_pytest" "web:$WEB:$want_web" "guard:$GUARD:$want_guard" "celery:$CELERY:$want_celery" "agent-grader:$AGENT_GRADER:$want_agent_grader" \
+              "e2e-public:$E2E_PUBLIC:$want_e2e_public" "e2e-operator:$E2E_OPERATOR:$want_e2e_operator" "e2e-classroom:$E2E_CLASSROOM:$want_e2e_classroom"; do
             IFS=: read -r name got want <<<"$pair"
             [ "$got" = "$want" ] || { echo "$name: $got (기대 $want)"; bad=1; }
           done

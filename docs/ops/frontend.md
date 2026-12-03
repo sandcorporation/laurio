@@ -239,8 +239,7 @@ cd <worktree>
 - **서버 쪽 비용** — dev·CI 는 빠른 비밀번호 해셔를 쓴다(운영자 시드 1.06 → 0.08초,
   로그인 0.55 → 0.23초; 배포는 PBKDF2 그대로, `config/settings.py`). dev·CI 의 Postgres 는
   `synchronous_commit=off`(시드 하나가 커밋 대기로 1.5초를 썼다). CI 의 e2e 백엔드는
-  `runserver` 가 아니라 gunicorn 넷이다(`compose.ci.yaml`). CI 의 e2e 잡 셋은 한 호스트에서
-  노드를 통째로 쓰므로 일꾼은 코어의 1/3 이다(`scripts/ci/e2e.sh` 의 `PLAYWRIGHT_WORKERS`).
+  `runserver` 가 아니라 gunicorn 넷이다(`compose.ci.yaml`). Playwright 일꾼은 하나다(`playwright.config.ts` 의 `workers: 1`, `e2e.sh`·`test.sh` 도 1 로 고정 — 늘리는 길이 없다, #1572).
 
 **e2e 시드는 입구에서 줄을 선다**(2026-09-18, CI #242). Playwright 는 시드를 스펙 파일마다
 `beforeAll` 에서 부르고 `fullyParallel` 로 워커 여럿을 쓰는데, 시드들은 「기존 e2e 데이터를
@@ -410,7 +409,7 @@ window 커스텀 이벤트 방식)로, 운영체제 설정이 바뀌면 `matchMe
 다시 돈다. 첫 패스가 붉어도 둘째 패스까지 간다. `package.json` 의 `test:public`·`test:operator`·
 `test:classroom`, CI 의 `scripts/ci/e2e.sh`, 로컬의 `scripts/test.sh e2e` 셋이 모두 이 스크립트를
 부른다 — 패스를 바꾸려면 여기만 고친다. 셋이 다른 것은 출력 폴더(환경변수 `E2E_OUTPUT_DIR`·
-`E2E_EXCLUSIVE_OUTPUT_DIR`)와 일꾼 수(`PLAYWRIGHT_WORKERS`)뿐이다.
+`E2E_EXCLUSIVE_OUTPUT_DIR`)뿐이다(일꾼은 모두 하나).
 
 **`--pass-with-no-tests` 는 강의실의 둘째 패스에만 붙는다.** 강의실에는 아직 `@exclusive` 스펙이
 없어 둘째 명령이 「No tests found」로 **exit 1** 한다(CI 가 실제로 그렇게 빨갛게 났다). 공개 앱·운영자
@@ -436,11 +435,7 @@ window 커스텀 이벤트 방식)로, 운영체제 설정이 바뀌면 `matchMe
 
 **메모리가 워커 수의 실제 상한이다.** 예전 머신(WSL, Docker VM 8GB)에서는 2워커에서도
 `next dev` 컨테이너가 OOM 으로 죽어 절반이 `ERR_CONNECTION_REFUSED` 로 실패했고,
-VM 을 24GB 로 올린 뒤에야 4워커가 성립했다 — 그때 실측이 공개 스위트 직렬 7.4분 →
-4워커 4.4분(병렬 2.8분 + 배타 1.6분)이다. 지금 머신은 네이티브 리눅스 Docker(코어 12,
-호스트 RAM 약 26GB)라 조절할 VM 크기가 없고, 컨테이너가 호스트 메모리를 그대로
-나눠 쓴다. 기본값 `"50%"` 는 여기서 **6워커**라 검증된 4워커보다 높다 —
-`PLAYWRIGHT_WORKERS` 로 바꾸고, 올리기 전에 `docker stats` 로 여유를 먼저 본다.
+(옛 기록) Playwright 일꾼을 여럿 두던 때의 실측 — 공개 스위트 직렬 7.4분 → 4워커 4.4분. 지금은 시험을 일꾼으로 갈라 돌리지 않는다(일꾼 하나, #1572).
 
 **우리 화면으로 돌아가는 리다이렉트는 상대 경로로 낸다.** 컨테이너 안의 Next 는
 자기가 어떤 공개 주소로 불렸는지 모른다 — `new URL(request.url).origin` 이 리버스

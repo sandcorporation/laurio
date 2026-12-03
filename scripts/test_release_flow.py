@@ -146,7 +146,7 @@ class ReleaseFlowTest(unittest.TestCase):
         node = job_block(release, "cache-node")
         for key in ("pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}",):
             with self.subTest(cache=key):
-                self.assertIn(f"key: {key}", pr)
+                self.assertIn(f"key: {key}", read(WORKFLOWS / "e2e-app.yml"))  # pnpm 저장소는 e2e 앱 잡(e2e-app.yml)이 복원한다
                 self.assertIn(f"key: {key}", node)
 
     def test_app_layer_cache_keys_come_from_one_script(self) -> None:
@@ -154,7 +154,7 @@ class ReleaseFlowTest(unittest.TestCase):
         cache = job_block(read(WORKFLOWS / "release-cache.yml"), "cache")
         self.assertIn('bash scripts/ci/bk-keys.sh "$NAME"', cache)
         self.assertRegex(re.search(r"(?ms)KEY: >-\n(.*?)\n        run:", cache).group(1), r"\|\| ''\s*\}\}$")
-        for workflow in ("pr-check.yml", "e2e.yml"):
+        for workflow in ("pr-check.yml", "e2e-app.yml"):
             code = read(WORKFLOWS / workflow)
             restores = app_restores(code)
             self.assertTrue(restores, workflow)
@@ -238,23 +238,22 @@ class ReleaseFlowTest(unittest.TestCase):
         plan = job_block(pr, "plan")
         self.assertIn("pull_request) e2e_plan=$(python3 scripts/ci/e2e_plan.py --base", plan)
         self.assertNotIn("merge_group) e2e_plan", plan)
-        self.assertIn('"e2e:$E2E:$want_e2e"', job_block(pr, "result"))
+        for app in ("public", "operator", "classroom"):
+            self.assertIn(f'"e2e-{app}:$E2E_{app.upper()}:$want_e2e_{app}"', job_block(pr, "result"))
+            # 시험을 쪼개 나누지 않는다 — 앱마다 잡 하나(e2e-app.yml)
+            self.assertIn("uses: ./.github/workflows/e2e-app.yml", job_block(pr, f"e2e-{app}"))
+            self.assertIn("uses: ./.github/workflows/e2e-app.yml", job_block(read(WORKFLOWS / "e2e.yml"), f"e2e-{app}"))
         hourly = read(WORKFLOWS / "e2e.yml")
         on = re.search(r"(?ms)^on:\n(.*?)(?=^\S)", hourly)
         assert on
         self.assertRegex(on.group(1), r"(?m)^  schedule:")
         self.assertRegex(on.group(1), r"(?m)^  workflow_dispatch:")
-        self.assertIn("e2e_plan.py --all", job_block(hourly, "gate"))
-        self.assertIn("CODEMIT_E2E_PLAYWRIGHT_IMAGE: 1", job_block(hourly, "e2e"))
+        self.assertIn("CODEMIT_E2E_PLAYWRIGHT_IMAGE: 1", read(WORKFLOWS / "e2e-app.yml"))
         # 조율자 점검(stall-check.sh)이 이 제목으로 찾는다 — 바꾸지 않는다
         self.assertIn('title="e2e 실패 — main 의 화면이 깨졌을 수 있다"', job_block(hourly, "notify"))
-        # 이미지 층·pnpm 캐시 저장은 release 에서만 — 매시 e2e 가 저장하는 것은 조각 시간 기록(#1112) 하나다
-        saves = re.findall(r"uses: actions/cache/save@\S+[^\n]*\n\s+with:\n((?:\s{10}\S[^\n]*\n)+)", hourly)
-        self.assertEqual(len(saves), hourly.count("actions/cache/save"))
-        for block in saves:
-            self.assertRegex(block, r"key: e2e-durations-\$\{\{ github.run_id \}\}", "매시 e2e 가 저장하는 캐시는 시간 기록뿐")
-        self.assertIn("e2e_plan.py --all --durations .e2e-durations/record.json", job_block(hourly, "gate"))
-        self.assertIn("e2e_plan.py --base \"$base\" --durations .e2e-durations/record.json", plan)
+        # 이미지 층·pnpm 캐시 저장은 release 에서만 — 매시 e2e 는 아무것도 저장하지 않는다(시간 기록은 조각을 없애며 걷었다)
+        self.assertNotIn("actions/cache/save", hourly)
+        self.assertNotIn("actions/cache/save", read(WORKFLOWS / "e2e-app.yml"))
 
     def test_main_merge_calls_the_full_e2e_instead_of_trusting_the_schedule(self) -> None:
         # #1154: GitHub 예약이 29시간에 4번만 왔다 — main 병합 사건(release)이 e2e 를 부르고, 예약은 보조다.
@@ -313,13 +312,13 @@ class ReleaseFlowTest(unittest.TestCase):
         self.assertIn("name: 결과", result)
         needs = re.search(r"needs: \[([^\]]*)\]", result)
         assert needs
-        self.assertEqual([n.strip() for n in needs.group(1).split(",")], ["plan", "checks", "guard", "celery", "agent-grader", "e2e"])
+        self.assertEqual([n.strip() for n in needs.group(1).split(",")], ["plan", "repo-checks", "static", "pytest", "web", "guard", "celery", "agent-grader", "e2e-public", "e2e-operator", "e2e-classroom"])
         self.assertRegex(result, r"(?m)^    if: always\(\)$")
         steps = result.split("    steps:\n", 1)[1]
         self.assertEqual(len(re.findall(r"(?m)^      - ", steps)), len(re.findall(r"(?m)^        if: always\(\)$|^      - if: always\(\)$", steps)))
         self.assertNotIn("write", result)
         self.assertIn("fail_fast.py summary", result)
-        for name in ("plan", "checks", "guard", "celery", "agent-grader", "e2e"):
+        for name in ("plan", "repo-checks", "static", "pytest", "web", "guard", "celery", "agent-grader", "e2e-public", "e2e-operator", "e2e-classroom"):
             with self.subTest(job=name):
                 self.assertNotIn("write", job_block(code, name))
         script = (ROOT / "scripts" / "ci" / "fail_fast.py").read_text(encoding="utf-8")
@@ -404,11 +403,19 @@ def unpinned_external_froms(dockerfile_texts: dict[str, str], deferred: set[str]
         if name in deferred:
             continue
         stages: set[str] = set()
+        args: dict[str, str] = {}
         for lineno, line in enumerate(text.splitlines(), 1):
+            arg = re.match(r"^ARG\s+(\w+)=(\S+)\s*$", line)
+            if arg:
+                args[arg.group(1)] = arg.group(2)
             m = re.match(r"^FROM\s+(?:--\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?", line, re.I)
             if not m:
                 continue
             image, stage = m.groups()
+            # `FROM ${CI_DEPS}` — ARG 의 기본값이 앞 단계 이름이면 외부 이미지가 아니다(ci.Dockerfile, #1572)
+            ref = re.fullmatch(r"\$\{(\w+)\}", image)
+            if ref and args.get(ref.group(1)) in stages:
+                image = args[ref.group(1)]
             if image not in stages and not DIGEST.search(image + " "):
                 bad.append(f"{name}:{lineno}: {image}")
             if stage:

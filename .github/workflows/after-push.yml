@@ -81,6 +81,8 @@ jobs:
     permissions:
       contents: read
       actions: write
+      # pr-check.yml 의 ci-deps·e2e-images 잡이 쓰는 권한 — 부르는 쪽이 줘야 한다(#1572). 이미지 태그는 내용 해시라 대기열 실행과 같은 것을 나눈다
+      packages: write
 
   notify:
     needs: [kind, check]
