@@ -44,11 +44,19 @@ CI 로 본인확인이 들어오면 거부한다 — 성인으로 확인받아 �
 
 실명·생년월일·CI·DI 와 전화번호는 공용 키트의 필드 암호화(AES-256-GCM — 칸마다 인증 데이터가 달라 암호문을 다른 칸으로 옮기면 열리지
 않는다)로 암호화해 저장하고, CI 는 비교용 HMAC 해시(`ci_hash`)를 따로 둔다(`Verification.*_sealed`·`PhoneContact.phone_number_sealed`,
-키 묶음 `KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`). **키 묶음이 없으면 운영은 부팅하지 않는다.** 판매자 연락처·보관 신원(`RetainedIdentity`)·
-운영 설정·강사가 등록한 인공지능 서비스 키·주민등록번호는 아직 Fernet(`backend/core/crypto.py`)이다 — 주민등록번호는 같은 방식으로
+키 묶음 `KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`). **키 묶음이 없으면 운영은 부팅하지 않는다.** 판매자 연락처(`Seller` 전화번호)·보관 신원(`RetainedIdentity`)은
+Fernet(`backend/core/crypto.py`)이 **정본**이고 키트 암호화 칸에도 같은 값을 더 쓰는 중이다(아래 「이중 저장」).
+운영 설정·강사가 등록한 인공지능 서비스 키·주민등록번호는 아직 Fernet 뿐이다 — 주민등록번호는 같은 방식으로
 암호화하되 **Verification 과 다른 테이블**에 둔다(용도: 신원 확인 vs 세무 신고).
 
-**옛 칸 없음(스펙 #1553 T12, B2b).** 키트 칸이 정본이 되기 전의 Fernet 신원 칸(`*_encrypted`)은 코드·모델에서도 DB 에서도 지웠다 — 옛 암호문이 남은 곳이 없다.
+**이중 저장(진행 중, 스펙 #1553 T12c, 1단계 — #1619).** 지급용 전화번호(`Seller.phone_number_encrypted`)와 보관 신원의 실명·생년월일
+(`RetainedIdentity.{real_name,birth_date}_encrypted`)은 아직 Fernet 칸이 정본이고 읽기도 거기서 한다. 같은 값을 공용 키트의 암호화 칸
+(`phone_number_sealed`·`real_name_sealed`·`birth_date_sealed`, AES-256-GCM)에도 **더** 저장한다 — 읽기를 옮기고 Fernet 칸을 지우는 것은 이후 배포들이다.
+그 동안 같은 개인정보의 암호문이 두 칸에 있으므로 **파기는 두 칸을 함께 비운다**: 탈퇴가 `Seller.erase_contact()` 로 전화번호의 두 칸을 비우고,
+보관 신원은 값을 지우는 경로가 없이 5년 보존 만료 스캔이 **행을 지운다**(두 칸이 함께 사라진다). 신원을 지웠는데 암호문이 새 칸에 남으면 개인정보
+보호법 21조 위반이라 시험으로 못 박았다. 보관 항목·기간은 늘지 않았고 처리방침(8항)의 「암호화하여 저장」 서술도 그대로 맞다.
+
+**옛 칸 없음(스펙 #1553 T12, B2b).** 키트 칸이 정본이 되기 전의 Fernet 신원 칸(`Verification`·`PhoneContact` 의 `*_encrypted`)은 코드·모델에서도 DB 에서도 지웠다 — 옛 암호문이 남은 곳이 없다.
 처리방침(`frontend/app/privacy/page.tsx` 8항)은 「신원 정보와 강사가 등록한 인공지능 서비스 키는 암호화하여 저장합니다」라고만 하고 방식을 말하지
 않으므로 이 전환으로 거짓이 되는 문장이 없다 — 방식을 말하게 되면 그 문장이 이 항을 따른다. 운영 절차는 [키트](../ops/kit.md) 「개인정보 암호화」.
 

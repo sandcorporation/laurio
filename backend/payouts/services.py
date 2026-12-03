@@ -500,7 +500,7 @@ def submit_seller_contact(
         # 지킨다(코드리뷰 지적 — 방어를 스키마 한 곳에만 두지 않는다).
         if phone_number:
             seller.phone_number = phone_number
-            update_fields.append("phone_number_encrypted")
+            update_fields.extend(["phone_number_encrypted", "phone_number_sealed"])
         if email:
             seller.email = email
             update_fields.append("email")

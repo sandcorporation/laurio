@@ -131,7 +131,7 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
 - **읽기·쓰기는 새 칸 하나다.** 모델의 속성(`phone_number`·`real_name`·`birth_date`·`ci`·`di`)이 새 칸을 읽고, setter(`phone_number`·`real_name`·`birth_date`·`set_ci`·`di`)가 새 칸에 쓴다. 값은 정규화·검증을 거친 문자열이다(생년월일은 ISO 문자열). 옛 칸은 모델에 없어 ORM 이 읽지도 쓰지도 건드리지도 못한다.
 - **옛 칸은 DB 에도 없다.** B2b 가 다섯 칸을 DROP 했다 — 옛 암호문이 남은 곳이 없다(시험: `verification/tests/test_kit_identity_sealed_only.py` 의 「DB 에서 사라졌다」). 새 코드의 INSERT 는 처음부터 옛 칸을 싣지 않는다.
 - **파기는 새 칸을 비운다.** `Verification.erase_identity_columns()`(`purge_identity` 가 부른다 — 탈퇴·휴면)·`erase_ci_di()`(미성년 판정)가 키트 칸과 `ci_hash` 를 비운다. `PhoneContact` 는 행 삭제다. 옛 칸이 사라졌으므로 파기에서 남는 암호문이 없다([개인정보](../legal/personal-data.md) 「저장」). 신원을 지웠는데 암호문이 남으면 개인정보 보호법 21조 위반이라 시험이 키트 칸에서 못 박는다(`verification/tests/test_kit_identity_sealed_only.py`·`verification/tests/test_kit_sealed_columns.py`). `purge_identity` 는 키트 파기 훅에 걸지 않는다(아래).
-- **`ci_hash`(HMAC) 키와 Fernet 키(`VERIFICATION_ENCRYPTION_KEY`)는 바꾸지 않았다.** `ci_hash` 는 동일인 조회(`find_by_ci`)를 그대로 한다. Fernet 키는 `Seller`(지급 전화번호)·`RetainedIdentity`(보관 실명·생년월일, #1619)·`RuntimeSetting`·주민등록번호가 쓰므로 B2 뒤에도 남는다. 키트 블라인드 인덱스(`BlindIndexField`)는 더하지 않았다.
+- **`ci_hash`(HMAC) 키와 Fernet 키(`VERIFICATION_ENCRYPTION_KEY`)는 바꾸지 않았다.** `ci_hash` 는 동일인 조회(`find_by_ci`)를 그대로 한다. Fernet 키는 `Seller`(지급 전화번호)·`RetainedIdentity`(보관 실명·생년월일, T12c #1619 가 옮기는 중)·`RuntimeSetting`·주민등록번호가 쓰므로 B2 뒤에도 남는다. 키트 블라인드 인덱스(`BlindIndexField`)는 더하지 않았다.
 
 ### 키 묶음 — 필수다
 
@@ -160,11 +160,39 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
 키트 `kit_privacy` 의 보관 정책·파기(`RetentionPolicy`·`PurgedSubject`·원장)는 `kit_privacy`·`kit_jobs` 설치와 정보주체 모델(테넌트 소속)을 전제한다. 이 앱의 파기는 **두 길이 하나의 함수**(`verification.purge.purge_identity` — 탈퇴·휴면)로 모이고, 거기서 `RetainedIdentity`(거래가 있었던 사람의 실명·생년월일 5년 분리 보관)로 옮기는 판단이 같은 트랜잭션에 있다.
 키트 훅에 걸면 법정 보관 분리를 키트의 `LegalHold`/`HeldRecord` 로 다시 짜야 한다. B1 에서도 걸지 않는다(대장 결정) — `purge_identity` 가 키트 칸을 비우는 것으로 충분하다.
 
-### 남은 일
+### T12c — 지급 전화번호·보관 신원(`Seller`·`RetainedIdentity`), 같은 순서를 다시 밟는다(#1619)
 
-지급 `Seller.phone_number_encrypted`·`RetainedIdentity` 두 칸은 이 단계의 범위 밖이다(#1619).
+위 신원 칸(T12b)에서 빠진 세 칸을 같은 길로 옮긴다. **1단계(이 배포)는 새 칸을 더하고 두 칸에 쓴다 — 읽기는 옛 Fernet 칸 그대로다.** 읽기 전환(2단계)·옛 칸 삭제(3단계)는
+다음 배포들이다(한 배포에서 읽기를 바꾸고 칸을 지우지 않는다 — [마이그레이션](migrations.md)).
 
-시험: `verification/tests/test_kit_identity_sealed_only.py`(모델에서 지워짐·DB 기본값·키트 칸에서만 읽고 쓰기·파기) · `verification/tests/test_kit_sealed_columns.py`(봉인·마이그레이션·마이그레이션 시점 모델의 백필·키 분실) · `tests/test_kit_privacy_settings.py`(키 없는 운영 부팅 거부·남은 스위치 값 무시).
+| 모델 | 옛 칸(정본, Fernet) | 새 칸(키트) | 마이그레이션 |
+| --- | --- | --- | --- |
+| `payouts.Seller` | `phone_number_encrypted` | `phone_number_sealed` | `payouts 0002`(칸) · `0003`(백필) |
+| `verification.RetainedIdentity` | `real_name_encrypted` · `birth_date_encrypted` | `real_name_sealed` · `birth_date_sealed` | `verification 0006`(칸) · `0007`(백필) |
+
+- **새 칸은 `db_default=''`** 라 직전 판 코드의 INSERT 가 새 칸을 빼먹어도 된다(호환 검사 통과, 되돌릴 때 스키마는 그대로).
+- **쓰기는 두 칸이다.** setter(`Seller.phone_number`·`RetainedIdentity.real_name`·`birth_date`)가 옛 칸과 같은 값을 새 칸에도 쓴다(`core.kit_privacy.sealed_value`). 키 묶음이 없는 운영은
+  새 칸을 비워 둔다(`KIT_PRIVACY_SEALING` 꺼짐 — B1 이후 운영은 키 없이 부팅하지 않으므로 사실상 개발·시험의 갈래다). `save(update_fields=…)` 로 쓰는 곳은 새 칸도 그 목록에 둔다
+  (`payouts.services.submit_seller_contact`·`Seller.erase_contact`).
+- **파기는 두 칸이다.** `Seller.erase_contact()`(탈퇴)가 두 칸을 비운다 — 옛 칸이 이미 비어 있어도 새 칸을 비운다. `RetainedIdentity` 는 값을 지우는 경로가 없다: 보존 만료(`retained-identity-purge`
+  스캔)가 **행을 지운다**(두 칸이 함께 사라진다). 거래가 있었던 사람의 `purge_identity` 는 보관 행을 setter 로 만들어 두 칸을 다 채운다. 시험:
+  `payouts/tests/test_kit_sealed_seller.py`·`verification/tests/test_kit_sealed_retained.py`.
+- **`purge_identity` 는 키트 파기 훅에 걸지 않는다**(아래), `VERIFICATION_ENCRYPTION_KEY`·`core/crypto.py`·`RuntimeSetting` 은 건드리지 않는다. 이 일을 끝내면 Fernet 키를 쓰는 것은
+  `RuntimeSetting`(과 주민등록번호)이다.
+- **옛 칸은 NOT NULL 이고 DB 기본값이 없다**(`Seller.phone_number_encrypted`·`RetainedIdentity.real_name_encrypted`·`birth_date_encrypted`). 읽기를 옮긴 뒤 옛 칸을 지울 때 T12b 의 B2a 처럼
+  **두 번에 나눈다**: 먼저 `SeparateDatabaseAndState`(DB 는 `db_default=''` 만 달고, 상태에서만 `RemoveField`)를 내고, 그 배포가 나간 뒤 `DROP COLUMN` 을 낸다 — 한 번에 `RemoveField` 하면 호환 검사가 거절한다.
+
+#### 운영 순서
+
+1. **1단계 병합·배포.** 마이그레이션은 칸 더하기(`ADD COLUMN … DEFAULT ''`, 표를 다시 쓰지 않는다)와 백필(`atomic = False`, 500행씩 짧은 트랜잭션)이다. 운영에는 키 묶음이 이미 있어 백필 마이그레이션이 배포 중에 칸을 채운다.
+   겹쳐 바꾸는 동안 옛 컨테이너(직전 판)는 새 칸을 모르고 옛 칸에만 쓴다 — 그 사이에 쓴 행은 새 칸이 비므로 3 에서 다시 채운다.
+2. **`manage.py backfill_kit_sealed`** — 새 칸이 빈 행만 채운다(멱등, 끊겨도 다시 돌리면 이어진다). 풀 수 없는 옛 값이 있으면 건너뛰고 세어 종료 1.
+3. **`manage.py backfill_kit_sealed --check`** — 읽기 전용. 칸마다 `새 칸 빔`·`옛 칸만 빔`·`값 다름`·`옛 칸 못 풂`을 세고 하나라도 있으면 종료 1(로그 `core.kit_privacy_check`). **모두 0** 이어야 읽기 전환(2단계)으로 간다.
+4. 2단계(읽기 전환 스위치·그림자 불일치, 기본 `legacy`) → 3단계(옛 칸 삭제, 위 두 번) — 각각 다른 배포, 각 PR 은 따로 연다.
+
+되돌리기: 1단계는 읽기가 옛 칸이라 이전 이미지로 돌리면 된다(스키마는 그대로, 새 칸은 쓰이지 않을 뿐). 새 칸을 비워도 동작이 같다(시험).
+
+시험(T12b): `verification/tests/test_kit_identity_sealed_only.py`(모델에서 지워짐·DB 기본값·키트 칸에서만 읽고 쓰기·파기) · `verification/tests/test_kit_sealed_columns.py`(봉인·마이그레이션·마이그레이션 시점 모델의 백필·키 분실) · `tests/test_kit_privacy_settings.py`(키 없는 운영 부팅 거부·남은 스위치 값 무시).
 
 ## 결제 어댑터·웹훅 대조 — 키트 `payments`(0.4.0) ↔ 앱 `TossPGAdapter`
 
