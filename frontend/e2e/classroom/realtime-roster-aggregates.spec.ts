@@ -22,17 +22,11 @@ async function setUpClass(page: Page, seed: string) {
     data: { name: `집계 ${seed}`, instructor_display_name: "김소유" },
   });
   expect(created.ok()).toBeTruthy();
-  const classId = (await created.json()).id as number;
-  const joinCode = (await (await api.get(`/api/backend/classroom/classes/${classId}`)).json()).join_code as string;
-  const problemId = (await (
-    await api.post(`/api/backend/classroom/classes/${classId}/problems`, {
-      data: { title: "열린 문제", submission_formats: ["repository"] },
-    })
-  ).json()).id as number;
-  await api.post(`/api/backend/classroom/classes/${classId}/problems/${problemId}/checklist-items`, {
-    data: { label: "통과 조건", required: true },
+  const { id: classId, join_code: joinCode } = (await created.json()) as { id: number; join_code: string };
+  const problem = await api.post(`/api/backend/classroom/classes/${classId}/problems`, {
+    data: { title: "열린 문제", submission_formats: ["repository"], checklist_items: [{ label: "통과 조건", required: true }], open: true },
   });
-  expect((await api.post(`/api/backend/classroom/classes/${classId}/problems/${problemId}/open`)).ok()).toBeTruthy();
+  expect(problem.ok()).toBeTruthy();
   return { api, classId, joinCode };
 }
 
@@ -117,12 +111,9 @@ test("참여자이기도 한 강사가 참여자 탭을 연 채로 문제가 열
   const memberId = await memberIdOf(page, classId, "김소유");
   const draftId = (await (
     await api.post(`/api/backend/classroom/classes/${classId}/problems`, {
-      data: { title: "초안 문제", submission_formats: ["repository"] },
+      data: { title: "초안 문제", submission_formats: ["repository"], checklist_items: [{ label: "통과 조건", required: true }] },
     })
   ).json()).id as number;
-  await api.post(`/api/backend/classroom/classes/${classId}/problems/${draftId}/checklist-items`, {
-    data: { label: "통과 조건", required: true },
-  });
 
   const { reads, problemsRead, tap } = await openParticipantsTab(page, classId);
   await expect(page.getByTestId(`participant-row-${memberId}-passed`)).toHaveText("0/1");

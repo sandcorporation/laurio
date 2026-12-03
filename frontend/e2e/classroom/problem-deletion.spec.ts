@@ -27,14 +27,10 @@ test("시도가 없는 문제는 제목을 다시 쳐야 지워지고, 지우면
   const classId = (await classResponse.json()).id as number;
 
   const problemResponse = await api.post(`/api/backend/classroom/classes/${classId}/problems`, {
-    data: { title: problemTitle, submission_formats: ["repository"] },
+    data: { title: problemTitle, submission_formats: ["repository"], checklist_items: [{ label: "통과 조건", required: true }] },
   });
   expect(problemResponse.ok()).toBeTruthy();
   const problemId = (await problemResponse.json()).id as number;
-  await api.post(
-    `/api/backend/classroom/classes/${classId}/problems/${problemId}/checklist-items`,
-    { data: { label: "통과 조건", required: true } },
-  );
 
   await page.goto(`/classes/${classId}/problems/${problemId}`);
   await page.getByTestId("delete-problem-open").click();

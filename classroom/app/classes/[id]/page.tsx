@@ -8,12 +8,12 @@
 // 화면에 설명 문장을 두지 않는다 — 라벨·값·배지·버튼만. 채점 연결의 문제(키 없음·거부됨·크레딧
 // 소진·서버 연결 불가)는 배너가 아니라 「채점」 카드의 상태 한 줄이 말한다.
 // 강사 탭의 내용은 #635 가 다시 짠다 — 그때까지는 예전 화면을 그 자리에 둔다.
+import dynamic from "next/dynamic";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 
 import { AccessNotice } from "@/app/components/AccessNotice";
 import { ErrorNote, PageShell } from "@/app/components/ui";
-import { ProblemImportSheet } from "@/app/components/ProblemImportSheet";
 import { parseDetailTab } from "@/lib/classes/detail-tab";
 import { scoringStatus } from "@/lib/classes/scoring-status";
 import { decideKeyNote, type KeyNoteSnapshot } from "@/lib/classes/takeover-key-note";
@@ -39,6 +39,12 @@ import { ParticipantsTab } from "./participants-tab";
 import { ProblemsTable } from "./problems-table";
 import { RecentAttemptsCard } from "./recent-attempts-card";
 import { ScoringCard } from "./scoring-card";
+
+// 문제 가져오기 시트는 「문제 추가」를 눌러야 열린다 — 마크다운 렌더러(unified·remark·rehype, 해제 약 330KB)를
+// 첫 화면에 끌어오지 않도록 열릴 때 받는다(#1588).
+const ProblemImportSheet = dynamic(
+  () => import("@/app/components/ProblemImportSheet").then((module) => module.ProblemImportSheet),
+);
 
 function joinLinkUrl(joinCode: string): string {
   if (typeof window === "undefined") return "";

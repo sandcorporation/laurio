@@ -25,7 +25,7 @@ import time
 from collections.abc import Mapping
 from datetime import timedelta
 
-from asgiref.sync import sync_to_async
+from asgiref.sync import async_to_sync, sync_to_async
 from django.conf import settings
 from django.db import connections, transaction
 from django.db.models import Count, Max
@@ -3608,6 +3608,10 @@ _SSE_KEEPALIVE_SECONDS = 15.0
 _SSE_MAX_LIFETIME_SECONDS = 30 * 60.0
 
 
+#: 구독이 열린 직후 한 번 나가는 SSE 주석 — 이벤트가 아니므로 `EventSource` 는 무시한다.
+_SSE_CONNECTED = b": connected\n\n"
+
+
 def _format_sse_event(event: Event) -> bytes:
     return f"event: {event.kind}\ndata: {json.dumps(event.payload)}\n\n".encode("utf-8")
 
@@ -3626,7 +3630,39 @@ def _release_db_connection_for_stream() -> None:
     connections.close_all()
 
 
-async def _stream_events_for(recipient_id: int):
+class _OpenSubscription:
+    """이미 열린 구독 하나의 주인 — **정확히 한 번** 닫는다(#1579).
+
+    구독을 응답을 돌려주기 *전에* 열기 때문에(`stream_events`) 닫는 책임이 둘로 갈린다: 흐르던 스트림은
+    제너레이터의 `finally` 가, 제너레이터가 시작도 못 하고 끝난 경우(클라이언트가 헤더 직후 끊음 —
+    `aclose` 는 시작 안 한 제너레이터의 `finally` 를 돌지 않는다)는 응답을 닫을 때 `close_from_sync` 가 놓는다.
+    어느 쪽이 먼저든 두 번째는 아무 일도 하지 않는다."""
+
+    def __init__(self, subscription) -> None:
+        self.subscription = subscription
+        self._closed = False
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        await self.subscription.__aexit__(None, None, None)
+
+    def close_from_sync(self) -> None:
+        # `response.close()` 는 ASGI 핸들러가 `sync_to_async` 로 부른다 — `async_to_sync` 는 거기서
+        # 원래 이벤트 루프로 돌아가므로 구독을 연 그 루프에서 닫힌다.
+        async_to_sync(self.close)()
+
+
+async def _open_subscription(recipient_id: int) -> _OpenSubscription:
+    """구독을 지금 연다 — 이 함수가 돌아오면 그 사용자에게 발행된 신호는 구독에 쌓인다."""
+
+    subscription = get_event_bus().subscribe(recipient_id)
+    await subscription.__aenter__()
+    return _OpenSubscription(subscription)
+
+
+async def _stream_events_for(owner: _OpenSubscription):
     """**반드시 async 제너레이터다.** 동기 제너레이터로 두면 Django의 ASGI
     핸들러가 "StreamingHttpResponse must consume synchronous iterators in
     order to serve them asynchronously" 경고와 함께 완전히 다른(뒤로
@@ -3640,33 +3676,43 @@ async def _stream_events_for(recipient_id: int):
     자리를 붙잡지 않으므로, 동시 시청자가 그 수를 넘어도 신호가 늦지 않는다
     (2026-09-18 이전에는 9번째 시청자부터 최대 15초씩 늦었다).
 
-    **DB 연결을 놓은 뒤에 구독한다(#454).** `bus.subscribe`·`poll`은 Redis만
+    **구독은 이미 열려 있다(#1579).** 이 제너레이터는 응답 헤더가 나간 *뒤*에야
+    돌기 시작하므로 여기서 구독하면 그 사이 신호를 놓친다 — `stream_events` 가
+    구독을 연 뒤에 응답을 돌려주고, 이 제너레이터는 그 구독으로 폴링만 한다.
+
+    **DB 연결은 폴링 전에 놓는다(#454).** `poll`은 Redis만
     쓰고 DB를 건드리지 않으므로, 인증에서 연 연결을 여기서 놓아도 스트림
     동작은 그대로다. 놓기가 실패해도(스레드 경계·테스트 트랜잭션 등) 삼키고
     계속한다 — 연결 하나를 못 놓는 것보다 신호가 끊기는 쪽이 나쁘다."""
+
+    # 구독이 열렸다는 첫 조각 — 이것이 나가야 앞단(Next 강의실 BFF)이 응답 헤더를 브라우저로 흘린다.
+    # Node 는 첫 본문 조각이 써질 때 헤더를 보내므로, 이게 없으면 헤더가 첫 keep-alive(15초)까지 늦어
+    # 브라우저·시험이 「열렸다」를 한참 뒤에 안다(#1579). 예전에는 구독 확인 메시지 때문에 첫 폴링이
+    # 곧바로 빈 채로 돌아와 keep-alive 가 우연히 이 일을 했다.
+    yield _SSE_CONNECTED
 
     try:
         await sync_to_async(_release_db_connection_for_stream, thread_sensitive=True)()
     except Exception:  # noqa: BLE001 — 놓기 실패가 신호 흐름을 막으면 안 된다
         logger.warning("스트림 시작 시 DB 연결을 놓지 못했다", exc_info=True)
 
-    bus = get_event_bus()
     deadline = time.monotonic() + _SSE_MAX_LIFETIME_SECONDS
     try:
-        async with bus.subscribe(recipient_id) as subscription:
-            while time.monotonic() < deadline:
-                events = await subscription.poll(timeout=_SSE_KEEPALIVE_SECONDS)
-                if not events:
-                    yield b": keep-alive\n\n"
-                    continue
-                for event in events:
-                    yield _format_sse_event(event)
+        while time.monotonic() < deadline:
+            events = await owner.subscription.poll(timeout=_SSE_KEEPALIVE_SECONDS)
+            if not events:
+                yield b": keep-alive\n\n"
+                continue
+            for event in events:
+                yield _format_sse_event(event)
     except EventBusDisconnected:
         # 배포가 redis 를 바꿔 끼우는 몇 초에 흐르던 스트림이 다 여기로 온다
         # (GlitchTip 오류 67). 스트림을 끝내면 브라우저가 다시 연결하고, 그
         # 사이 화면은 폴링으로 맞춰진다 — 오류로 보낼 일이 아니다. 구독 자체를
         # 못 여는 것(redis 가 계속 없다)은 여기 오지 않고 그대로 오류로 간다.
         logger.warning("실시간 신호 버스 연결이 끊겨 스트림을 끝낸다", exc_info=True)
+    finally:
+        await owner.close()
 
 
 @router.get("/events/stream", auth=jwt_auth)
@@ -3679,9 +3725,17 @@ async def stream_events(request: HttpRequest):
     `StreamingHttpResponse`를 그대로 돌려준다 — django-ninja는 결과가 이미
     `HttpResponseBase`면 응답 스키마 직렬화를 건너뛰고 그대로 내보낸다."""
 
-    response = StreamingHttpResponse(
-        _stream_events_for(request.auth_user.id), content_type="text/event-stream"
-    )
+    # **구독을 먼저 열고 응답을 돌려준다(#1579).** Django ASGI 는 응답 시작(상태·헤더)을 먼저 보내고
+    # 그다음 본문 제너레이터를 돈다 — 구독이 제너레이터 안에 있으면 클라이언트가 「열렸다」를 안
+    # 직후에 발행된 신호가 구독 없이 버려진다(pub/sub 은 구독 전 메시지를 보관하지 않는다).
+    owner = await _open_subscription(request.auth_user.id)
+    try:
+        response = StreamingHttpResponse(_stream_events_for(owner), content_type="text/event-stream")
+        # 제너레이터가 시작도 못 하고 끝나는 경우(바로 끊김)에도 구독이 새지 않게 응답 닫기에 건다.
+        response._resource_closers.append(owner.close_from_sync)
+    except BaseException:
+        await owner.close()
+        raise
     response["Cache-Control"] = "no-cache"
     # nginx 류 리버스 프록시가 이 응답을 버퍼링하지 않게 하는 표준 신호다 —
     # 저장소 밖의 TLS 종단 프록시가 실제로 이걸 지키는지는 사람의 바깥

@@ -25,14 +25,19 @@ async function seed(page: Page, name: string, participants: { name: string; suff
   const problemId = (
     await (
       await api.post(`/api/backend/classroom/classes/${classId}/problems`, {
-        data: { title: "1주차", submission_formats: ["repository"] },
+        data: {
+          title: "1주차",
+          submission_formats: ["repository"],
+          checklist_items: [
+            { label: marker, required: true },
+            { label: `${marker}-extra`, required: false },
+          ],
+          open: true,
+        },
       })
     ).json()
   ).id as number;
   const base = `/api/backend/classroom/classes/${classId}/problems/${problemId}`;
-  await api.post(`${base}/checklist-items`, { data: { label: marker, required: true } });
-  await api.post(`${base}/checklist-items`, { data: { label: `${marker}-extra`, required: false } });
-  await api.post(`${base}/open`);
   const joinCode = (await (await api.get(`/api/backend/classroom/classes/${classId}`)).json()).join_code as string;
 
   for (const person of participants) {
@@ -79,29 +84,14 @@ test.describe.serial("완성도", () => {
 
     await page.getByTestId("quality-run-button").click();
     await expect(page.getByTestId("quality-confirm-line")).toContainText("새로 채점할 2명");
-    // 단추를 누른 뒤 초점이 body 로 떨어지지 않는다(#1436 9번).
-    await expect(page.getByTestId("quality-confirm-run")).toBeFocused();
     await page.getByTestId("quality-confirm-run").click();
-    await expect(page.getByTestId("quality-run-button")).toBeFocused();
 
+    // 줄의 점수 글자·근거 펼침·확인 줄의 초점과 낭독은 컴포넌트 시험(classroom/test/submissions/quality-ranking.test.tsx)이 본다.
     const list = page.getByTestId("quality-list");
     await expect(list.locator(":scope > li")).toHaveCount(2);
     const first = list.locator(":scope > li").first();
     await expect(first).toContainText("1등");
     await expect(first).toContainText("가람");
-    // 기본 배점(필수 2·선택 1, #904) — 5·5 는 3.0 / 3점, 5·1 은 2.2 / 3점.
-    await expect(first).toContainText("3.0 / 3점");
-    await expect(list.locator(":scope > li").nth(1)).toContainText("2.2 / 3점");
-
-    await first.getByRole("button", { name: "근거" }).click();
-    await expect(first.locator('[data-testid$="-reasons"]')).toContainText("5/5");
-
-    // 다시 누르면 할 일이 없다.
-    await page.getByTestId("quality-run-button").click();
-    await expect(page.getByTestId("quality-confirm-line")).toHaveText("새로 채점할 사람이 없습니다");
-    // 낭독기: 줄은 role=status 로 읽히고, 「닫기」는 그 줄을 설명으로 가진다(#1448 ⑤).
-    await expect(page.getByRole("status").filter({ hasText: "새로 채점할 사람이 없습니다" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "닫기", exact: true })).toHaveAccessibleDescription("새로 채점할 사람이 없습니다");
   });
 
   test("완성도 공개: 켜면 참여자는 자기 등수만 본다", async ({ page }) => {

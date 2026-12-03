@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "ci"))
@@ -401,6 +402,14 @@ class ChangedServices(unittest.TestCase):
     def test_a_dockerfile_changes_only_its_service(self) -> None:
         head = self.commit("docker/search.Dockerfile", "changed")
         self.assertEqual(self.changed(self.base, head), ["search"])
+
+    def test_head_is_resolved_so_its_git_answers_are_remembered(self) -> None:
+        # deploy.sh plan 은 새 커밋을 `HEAD` 로 준다 — 이름 그대로 물으면 `_git` 이 기억하지 못한다(#1597).
+        self.commit("frontend/page.tsx", "changed")
+        with mock.patch.object(ic.subprocess, "run", wraps=subprocess.run) as run:
+            self.assertEqual(self.changed(self.base, "HEAD"), ["frontend"])
+        asked = [call.args[0] for call in run.call_args_list]
+        self.assertEqual([args for args in asked if any(a.startswith("HEAD:") for a in args)], [])
 
     def test_a_path_missing_at_the_old_commit_counts_as_changed(self) -> None:
         # 표가 옛 커밋에 없는 경로를 요구하면 모른다 — 모르면 바꿔 끼운다.

@@ -14,16 +14,12 @@ test("참여자 탭 — 한 표에서 가입일·통과 n/N 을 보고 내보내
   const created = await api.post("/api/backend/classroom/classes", {
     data: { name: `참여자 탭 ${Date.now()}`, instructor_display_name: "강사" },
   });
-  const classId = (await created.json()).id as number;
-  const joinCode = (await (await api.get(`/api/backend/classroom/classes/${classId}`)).json()).join_code as string;
+  const { id: classId, join_code: joinCode } = (await created.json()) as { id: number; join_code: string };
   const problemResponse = await api.post(`/api/backend/classroom/classes/${classId}/problems`, {
-    data: { title: "참여자 탭 문제", submission_formats: ["repository"] },
+    data: { title: "참여자 탭 문제", submission_formats: ["repository"], checklist_items: [{ label: "통과 조건", required: true }], open: true },
   });
+  expect(problemResponse.ok()).toBeTruthy();
   const problemId = (await problemResponse.json()).id as number;
-  await api.post(`/api/backend/classroom/classes/${classId}/problems/${problemId}/checklist-items`, {
-    data: { label: "통과 조건", required: true },
-  });
-  await api.post(`/api/backend/classroom/classes/${classId}/problems/${problemId}/open`);
   await page.context().clearCookies();
   await establishClassroomSession(page, `${seed}-participant`);
   const joined = await api.post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "나가는사람" } });
@@ -67,15 +63,14 @@ test("참여자 탭 — 스스로 나간 공동 강사는 「나감」이고 본
   await establishClassroomSession(page, seed);
   const api = classroomApi(page);
   const base = `/api/backend/classroom/classes`;
-  const classId = (await (
+  const { id: classId, join_code: joinCode } = (await (
     await api.post(base, { data: { name: `나간 조교 ${Date.now()}`, instructor_display_name: "강사" } })
-  ).json()).id as number;
-  const problemId = (await (
-    await api.post(`${base}/${classId}/problems`, { data: { title: "나감 문제", submission_formats: ["repository"] } })
-  ).json()).id as number;
-  await api.post(`${base}/${classId}/problems/${problemId}/checklist-items`, { data: { label: "통과 조건", required: true } });
-  expect((await api.post(`${base}/${classId}/problems/${problemId}/open`)).ok()).toBeTruthy();
-  const joinCode = (await (await api.get(`${base}/${classId}`)).json()).join_code as string;
+  ).json()) as { id: number; join_code: string };
+  const problemResponse = await api.post(`${base}/${classId}/problems`, {
+    data: { title: "나감 문제", submission_formats: ["repository"], checklist_items: [{ label: "통과 조건", required: true }], open: true },
+  });
+  expect(problemResponse.ok()).toBeTruthy();
+  const problemId = (await problemResponse.json()).id as number;
   const token = (await (await api.post(`${base}/${classId}/co-instructor-invites`)).json()).token as string;
 
   await page.context().clearCookies();

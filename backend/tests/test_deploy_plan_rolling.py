@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import shutil
 import subprocess
@@ -35,6 +36,9 @@ COMPOSE = "docker/compose.prod.yaml"
 # 가짜 `docker` 는 `sh` 다 — `plan` 은 서비스마다 `compose ps -q` 를 부르는데(열두 번 남짓),
 # 그때마다 파이썬을 띄우면 그것만으로 CPU 0.4초가 든다(#701). 정의를 렌더해야 하는
 # `config` 만 파이썬(`docker-config`)에 넘긴다.
+# 그 파이썬도 compose 를 yaml 로 읽느라 한 번에 CPU 0.1초를 쓴다(#1597). `config --hash` 의 답은 준비
+# 때 직전·지금 compose 로 한 번 내 `bin/known/` 에 두고, 받은 파일의 **내용**이 같으면 그것을 돌려준다.
+# 모르는 내용이면 `docker-config` 가 그대로 답한다.
 # 세 앱의 실행 env 어긋남(#711·#727)은 이 파일의 관심이 아니다 — 떠 있는 컨테이너의 설정 해시와
 # 지금 해시를 같은 값(`same`)으로 답해 「어긋나지 않음」으로 둔다(`test_deploy_plan_app_env.py` 가 본다).
 FAKE_DOCKER = """#!/bin/sh
@@ -55,7 +59,15 @@ while [ $# -gt 0 ]; do
 done
 case "$1" in
   ps) [ "$2" = -q ] && echo "cid-$3" ;;
-  config) shift; exec "$(dirname "$0")/docker-config" "$compose_file" "$@" ;;
+  config)
+    shift
+    bin=$(dirname "$0")
+    if [ "$1" = --hash ]; then
+      for known in "$bin"/known/*; do
+        cmp -s "$compose_file" "$known/compose.yaml" && exec grep "^$2 " "$known/hashes"
+      done
+    fi
+    exec "$bin/docker-config" "$compose_file" "$@" ;;
 esac
 exit 0
 """
@@ -102,20 +114,32 @@ CONTEXT_FILES = (
 )
 
 
-def _prepare(tmp_path: Path, change, *, touch: tuple[str, ...] = ()) -> tuple[Path, dict[str, str]]:
-    """직전 배포·이번 배포 커밋이 든 임시 저장소와 가짜 `docker` 를 PATH 에 둔 환경.
+# `plan` 이 `config --hash` 로 묻는 서비스.
+HASHED_SERVICES = ("pgbouncer", "search", "frontend", "operator", "classroom")
 
-    준비(git 서브프로세스 여럿)라 픽스처에서 부른다 — 시험 본문의 CPU 한도 밖이다(#701).
-    본문에는 `plan` 호출과 단언만 남는다."""
 
-    repo = tmp_path / "repo"
+@functools.cache
+def _hashes(compose: str, workdir: Path) -> str:
+    """`docker-config <compose> --hash …` 의 출력. 같은 compose 는 한 번만 계산한다."""
+    path = workdir / "hashed-compose.yaml"
+    path.write_text(compose, encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, "-c", FAKE_DOCKER_CONFIG, str(path), "--hash", *HASHED_SERVICES],
+        check=True, capture_output=True, text=True,
+    ).stdout
+
+
+def _template(root: Path, *, with_context: bool) -> Path:
+    """직전 배포 커밋까지 든 저장소. 한 번 만들어 두고 시험마다 `cp -a` 로 복사한다(#1597)."""
+    repo = root / ("context" if with_context else "plain")
+    if repo.exists():
+        return repo
     (repo / "docker").mkdir(parents=True)
     shutil.copy(REPO_ROOT / "deploy.sh", repo / "deploy.sh")
-    compose = (REPO_ROOT / COMPOSE).read_text(encoding="utf-8")
-    (repo / COMPOSE).write_text(compose, encoding="utf-8")
+    shutil.copy(REPO_ROOT / COMPOSE, repo / COMPOSE)
     (repo / ".gitignore").write_text(".jenkins-*\ndocker/.env.prod\n", encoding="utf-8")
     (repo / "docker/.env.prod").write_text("", encoding="utf-8")
-    if touch:
+    if with_context:
         (repo / "scripts/ci").mkdir(parents=True)
         shutil.copy(REPO_ROOT / "scripts/ci/image_context.py", repo / "scripts/ci/image_context.py")
         for rel in CONTEXT_FILES:
@@ -126,8 +150,23 @@ def _prepare(tmp_path: Path, change, *, touch: tuple[str, ...] = ()) -> tuple[Pa
     _git(repo, "add", "-A")
     _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "직전 배포")
     (repo / ".jenkins-prod-deployed").write_text(_git(repo, "rev-parse", "HEAD") + "\n")
+    return repo
 
-    (repo / COMPOSE).write_text(change(compose), encoding="utf-8")
+
+def _prepare(tmp_path: Path, change, *, touch: tuple[str, ...] = ()) -> tuple[Path, dict[str, str]]:
+    """직전 배포·이번 배포 커밋이 든 임시 저장소와 가짜 `docker` 를 PATH 에 둔 환경.
+
+    준비(git 서브프로세스 여럿)라 픽스처에서 부른다 — 시험 본문의 CPU 한도 밖이다(#701).
+    본문에는 `plan` 호출과 단언만 남는다."""
+
+    # 템플릿은 시험별 임시 디렉터리의 부모(이 pytest 프로세스의 것)에 둔다.
+    templates = tmp_path.parent / "deploy-plan-templates"
+    repo = tmp_path / "repo"
+    subprocess.run(["cp", "-a", str(_template(templates, with_context=bool(touch))), str(repo)], check=True)
+
+    compose = (REPO_ROOT / COMPOSE).read_text(encoding="utf-8")
+    changed = change(compose)
+    (repo / COMPOSE).write_text(changed, encoding="utf-8")
     for rel in touch:
         (repo / rel).write_text("바뀜", encoding="utf-8")
     _git(repo, "add", "-A")
@@ -138,6 +177,11 @@ def _prepare(tmp_path: Path, change, *, touch: tuple[str, ...] = ()) -> tuple[Pa
     for name, body in (("docker", FAKE_DOCKER), ("docker-config", FAKE_DOCKER_CONFIG)):
         (bin_dir / name).write_text(body, encoding="utf-8")
         (bin_dir / name).chmod(0o755)
+    for number, text in enumerate(dict.fromkeys((compose, changed))):
+        known = bin_dir / "known" / str(number)
+        known.mkdir(parents=True)
+        (known / "compose.yaml").write_text(text, encoding="utf-8")
+        (known / "hashes").write_text(_hashes(text, templates), encoding="utf-8")
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
     return repo, env
 

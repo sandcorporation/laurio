@@ -29,9 +29,8 @@
 | 화면 | 131 | 784 |
 | 합 | 249 | 1457 |
 
-- e2e 시험 275회 → 181회(Playwright `--list`, 걷은 파일 12개). 새 컴포넌트 시험은 `classroom/test/**` 에 있다.
-- 옮긴 단언 **632**개(표의 「옮김」 103줄). 분류표를 처음 만들 때 잡은 옮길 단언 796개 가운데 남은 것은 서버 왕복으로 재분류한 비용 예상표(30)·화면 캡처를 거치는 제보 창(18)·신호로 바뀌는 화면(약 80)·jsdom 이 못 보는 것(약 40)·후속 3줄(22)이다.
-- 후속(아직 e2e 에 있음): 강사 탭의 확인 창 단언(10), 소유권을 넘겨받은 뒤의 취소 안내(4), 완성도 순위 표(8).
+- e2e 시험 275회 → 180회(Playwright `--list`, 걷은 파일 12개). 새 컴포넌트 시험은 `classroom/test/**` 에 있다.
+- 옮긴 단언 **654**개(표의 「옮김」 106줄). 분류표를 처음 만들 때 잡은 옮길 단언 796개 가운데 남은 것은 서버 왕복으로 재분류한 비용 예상표(30)·화면 캡처를 거치는 제보 창(18)·신호로 바뀌는 화면(약 80)·jsdom 이 못 보는 것(약 40)이다.
 
 ## 표
 
@@ -135,13 +134,13 @@
 | instructor-departure-announce | 묵은 안내 — 「넘겨받았습니다」 안내는 새 이전 요청이 오면 사라진다 | 6 | 실시간 | 남김(e2e) |  |
 | instructor-departure-announce | 한 명단 응답에 떠남과 초대 수락이 같이 오면 한 안내로 읽힌다 | 7 | 실시간 | 남김(e2e) |  |
 | instructors-tab | 소유자가 초대 링크를 만들고 소유권 이전을 요청했다가 취소한다 (흐름) | 8 | 흐름 | 남김(e2e) |  |
-| instructors-tab | 〃 (화면: 확인 창 role·설명·초점·행 이름) | 10 | 화면 | 후속 |  |
+| instructors-tab | 〃 (화면: 확인 창 role·설명·초점·행 이름) | 10 | 화면 | 옮김 | classroom/test/instructors/owner-actions.test.tsx |
 | instructors-tab | 공동 강사는 소유자 전용 행동 없이 떠나기만 보고 떠나면 목록으로 간다 | 5 | 권한 | 남김(e2e) |  |
 | instructors-tab | 공동 강사 초대는 「정말 취소」를 눌러야 취소된다 | 11 | 화면 | 옮김 | classroom/test/instructors/invite-cancel.test.tsx |
 | instructors-tab | 받는 공동 강사가 넘겨받으면 결과 문구·초점, 알림은 끝난 요청이라고 말한다 | 6 | 흐름 | 남김(e2e) |  |
 | instructors-tab | 받는 공동 강사가 거절해도 결과 문구가 읽히고 초점을 받는다 | 2 | 화면 | 옮김 | classroom/test/instructors/transfer-offer.test.tsx |
 | instructors-tab | 받는 사람이 넘겨받으면 열린 소유자 화면이 저절로 맞춰진다 (#1441) | 5 | 실시간 | 남김(e2e) |  |
-| instructors-tab | 넘어간 뒤 소유자가 「요청 취소」를 누르면 「이미 넘겨받았습니다」 | 4 | 화면 | 후속 |  |
+| instructors-tab | 넘어간 뒤 소유자가 「요청 취소」를 누르면 「이미 넘겨받았습니다」 | 4 | 화면 | 옮김 | classroom/test/instructors/owner-actions.test.tsx |
 | instructors-tab | 서버 신호와 재조회가 응답보다 먼저 와도 초점이 대기 줄에 있다 (#1496) | 4 | 실시간 | 남김(e2e) |  |
 | join-link | 로그아웃 상태로 가입 링크를 열고 로그인해 가입하고 문제 목록에 이른다 | 20 | 흐름 | 남김(e2e) |  |
 | join-link | 가입 링크의 공유 카드는 클래스 이름과 설명을 싣고 죽은 코드는 일반 카드다 | 13 | 화면 | 남김(브라우저) | 서버가 내는 HTML 메타·robots·sitemap 응답 — 앱을 쳐야 한다 |
@@ -221,7 +220,7 @@
 | profile-return | 프로필에서 「강의실로 돌아가기」는 떠난 클래스 화면으로 간다 | 3 | 흐름 | 남김(e2e) |  |
 | profile-return | 경로가 허용 오리진 밖을 가리키면 오리진 첫 화면으로만 돌아간다 | 1 | 권한 | 남김(e2e) |  |
 | quality | 완성도 채점: 버튼 → 비용 확인 → 순위 표·근거 (흐름: 걸기→순위) | 4 | 흐름 | 남김(e2e) |  |
-| quality | 〃 (화면: 확인 줄·순위 줄·근거) | 8 | 화면 | 후속 |  |
+| quality | 〃 (화면: 확인 줄·순위 줄·근거) | 8 | 화면 | 옮김 | classroom/test/submissions/quality-ranking.test.tsx |
 | quality | 완성도 공개: 켜면 참여자는 자기 등수만 본다 | 3 | 권한 | 남김(e2e) |  |
 | realtime-attempt-scored | 제출 화면을 연 채로 채점이 끝나면 새로고침 없이 바뀐다 | 9 | 실시간 | 남김(e2e) |  |
 | realtime-class-change-rev | 클래스 변경 신호의 rev 가 겹쳐 와도 화면이 맞춰진다 (×2 모드) | 10 | 실시간 | 남김(e2e) |  |
