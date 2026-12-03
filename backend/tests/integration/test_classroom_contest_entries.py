@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import copy
 import uuid
 from datetime import timedelta
 
@@ -16,9 +17,10 @@ import pytest
 from tests import clock
 
 from classroom.models import ClassroomSubmission
-from contests.models import Contest, ContestSubmission
+from contests.models import Category, Contest, ContestSubmission, DeliverableType
 from notifications.models import Notification, NotificationType
 from storage.adapters.fake import FakeStorageAdapter
+from tests.shared_world import built_once
 from tests.classroom_scenarios import (
     CLASSES_URL,
     auth_header,
@@ -32,12 +34,7 @@ from tests.classroom_scenarios import (
     zip_bytes,
 )
 from contests.tests.test_contest_classroom_import import _free_contest, _host, _patch
-from contests.tests.test_free_contest_hosting import (  # noqa: F401 — 픽스처 재사용
-    CONTESTS_URL,
-    _auth_header,
-    category,
-    landing_type,
-)
+from contests.tests.test_free_contest_hosting import CONTESTS_URL, _auth_header
 
 pytestmark = pytest.mark.django_db
 
@@ -51,8 +48,9 @@ def _no_scoring_broker(monkeypatch):
     monkeypatch.setattr("classroom.api._enqueue_immediate_scoring", lambda submission_id: None)
 
 
-@pytest.fixture
-def world(client, category, landing_type):
+def _build_world(client):
+    category = Category.objects.create(name="라이프스타일-무료")
+    landing_type = DeliverableType.objects.create(name="랜딩·원페이지-무료", minimum_prize=500_000)
     host = _host(client, "ce-host")
     contest = _free_contest(client, host, category, landing_type, title="할 일 웹앱")
     instructor = login(client, uid="ce-instructor")
@@ -77,6 +75,18 @@ def world(client, category, landing_type):
         "participant": participant,
         "participant_id": user_id("ce-participant"),
     }
+
+
+@pytest.fixture(scope="module")
+def _world_once(django_db_setup, django_db_blocker):
+    # 세계를 모듈에서 한 번만 만들고(tests/shared_world.py) 시험마다 savepoint 로 되감는다.
+    with built_once(django_db_blocker, _build_world) as world:
+        yield world
+
+
+@pytest.fixture
+def world(_world_once, db):
+    return copy.deepcopy(_world_once)
 
 
 def _form(client, world, access=None):

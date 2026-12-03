@@ -87,14 +87,9 @@ def _base_now():
 
 
 def _login(client, uid="dev-1", email=None):
-    email = email or f"{uid}@example.com"
-    response = client.post(
-        "/api/auth/social/kakao/login",
-        data={"access_token": f"{uid}:{email}"},
-        content_type="application/json",
-    )
-    assert response.status_code == 200
-    return response.json()
+    """소셜 로그인(`POST /auth/social/kakao/login`)과 같은 결과 — 준비라 공장이 짓는다(`tests/world_factory.py`)."""
+
+    return {**world_factory.user(uid, email=email), "token_type": "bearer"}
 
 
 def _auth_header(access: str) -> dict:
@@ -138,89 +133,24 @@ def _publish_contest(
     requirements=None,
     prize=900_000,
 ) -> tuple[dict, dict]:
-    """요구사항이 없으면 준비를 공장이 짓는다(`tests/world_factory.py`). 요구사항이 붙는 개최는 뷰의 검증이 얽혀 HTTP 로 남긴다."""
+    """준비를 공장이 짓는다(`tests/world_factory.py`) — 요구사항이 붙어도 같다(뷰가 남기는 행과 같은지는 `test_world_factory.py` 가 견준다).
+    요구사항이 있으면 시험이 요구사항 번호를 읽을 수 있게 공개 상세(GET)를 한 번 받는다."""
 
-    if requirements:
-        return _publish_contest_over_http(
-            client,
-            category=category,
-            deliverable_type=deliverable_type,
-            sponsor_uid=sponsor_uid,
-            sponsor_ci=sponsor_ci,
-            deadline_at=deadline_at,
-            requirements=requirements,
-            prize=prize,
-        )
-    return world_factory.published_contest(
+    sponsor, contest = world_factory.published_contest(
         category,
         deliverable_type,
         sponsor_uid=sponsor_uid,
         sponsor_ci=sponsor_ci,
-        deadline_at=deadline_at or (clock.now() + timedelta(days=7)),
+        # 요구사항이 붙는 개최는 예전(HTTP) 기본 마감이 따로였다 — 그대로 둔다.
+        deadline_at=deadline_at or ((_base_now() + timedelta(hours=1)) if requirements else (clock.now() + timedelta(days=7))),
         prize=prize,
+        requirements=requirements,
     )
-
-
-def _publish_contest_over_http(
-    client,
-    *,
-    category,
-    deliverable_type,
-    sponsor_uid="sponsor-1",
-    sponsor_ci="sponsor-ci-1",
-    deadline_at=None,
-    requirements=None,
-    prize=900_000,
-) -> tuple[dict, dict]:
-    sponsor = _verified_user(client, sponsor_uid, sponsor_ci)
-    # 표시 이름이 없으면 결제 시작이 422로 막힌다(#447).
-    profile_resp = client.post(
-        "/api/accounts/sponsor-profile",
-        data={"display_name": f"{sponsor_uid} 개최자"},
-        content_type="application/json",
-        **_auth_header(sponsor["access"]),
-    )
-    assert profile_resp.status_code == 200, profile_resp.content
-    deadline_at = deadline_at or (_base_now() + timedelta(hours=1))
-
-    response = client.post(
-        CONTESTS_URL,
-        data={
-            "title": f"{sponsor_uid}의 공모전",
-            "category_id": category.id,
-            "deliverable_type_ids": [deliverable_type.id],
-            "prize": prize,
-            "deadline_at": deadline_at.isoformat(),
-            "requirements": requirements or [],
-        },
-        content_type="application/json",
-        **_auth_header(sponsor["access"]),
-    )
-    assert response.status_code == 200, response.content
-    contest = response.json()
-
-    payment_resp = client.post(
-        PAYMENTS_URL,
-        data={"contest_id": contest["id"]},
-        content_type="application/json",
-        **_auth_header(sponsor["access"]),
-    )
-    assert payment_resp.status_code == 201
-    payment = payment_resp.json()
-
-    webhook_id = f"wh-{contest['id']}-{uuid.uuid4().hex}"
-    body = {"webhook_id": webhook_id, "order_id": payment["order_id"], "status": "paid"}
-    body["signature"] = _sign(webhook_id=webhook_id, order_id=payment["order_id"], status="paid")
-    webhook_resp = client.post(
-        f"{PAYMENTS_URL}/webhook", data=body, content_type="application/json"
-    )
-    assert webhook_resp.status_code == 200
-
-    detail = client.get(f"{CONTESTS_URL}/{contest['id']}")
-    assert detail.status_code == 200
-    contest = detail.json()
-    assert contest["status"] == "published"
-
+    if requirements:
+        detail = client.get(f"{CONTESTS_URL}/{contest['id']}")
+        assert detail.status_code == 200, detail.content
+        contest = detail.json()
+        assert contest["status"] == "published"
     return sponsor, contest
 
 
@@ -1038,7 +968,6 @@ def test_deadline_reminder_scan_yields_to_time_budget_mid_fanout_and_recovers_ne
     시간 예산 초과로도 똑같이 "이미 받은 사람은 다시 받지 않고, 완료 표시는
     남기지 않아 다음 스캔이 안전하게 마저 보낸다"가 성립해야 한다."""
 
-    from unittest.mock import patch
 
 
     deadline = _base_now() + timedelta(hours=2)

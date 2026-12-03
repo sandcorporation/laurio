@@ -307,7 +307,11 @@ pytest-django 의 `db` 가 여는 트랜잭션이 그 안의 savepoint 가 된�
 다음 시험은 갓 만든 세계를 본다(격리는 그대로). 되감는 것은 DB 뿐이다 — `conftest.py` 가 시험마다 비우는 프로세스
 안 상태(흉내 저장소 `FakeStorageAdapter._store`·LocMem 캐시·`FakeEventBus` 큐)에 세계가 기대는 모듈은 쓰지 않는다
 (완성도 순위 시험이 그랬다 — 제출 원문이 흉내 저장소에 있어 읽지 못한다). `transaction=True` 시험 앞에서는 바깥
-트랜잭션을 닫는다(TRUNCATE 가 열린 트랜잭션에서 안 된다). 로컬 HTTP 시험 서버는 `serve_forever(poll_interval=0.01)` 로
+트랜잭션을 닫는다(TRUNCATE 가 열린 트랜잭션에서 안 된다). 모듈 세계를 짓는 데 알아 둘 셋(#1575 다섯째): ① 세계가 시계(`ClockOverride`)를
+마감 뒤에 멈춰 두면 같은 모듈의 다른 시험이 멈춘 시계에서 시작한다 — 짓는 끝에서 시계를 풀고 시험마다 거는 픽스처로 둔다(`closed`·`scored_world`·
+`appeal_ready_full`). ② 함수 범위 자동 픽스처(`_contest_ai_scoring_on` 의 환경 스위치·`FakeStorageAdapter` 비우기)는 모듈 픽스처가 짓는 동안
+돌지 않는다 — 스위치는 `pytest.MonkeyPatch.context()` 로 켜고, 올린 소스는 시험마다 픽스처가 다시 쓴다. ③ 세계의 행은 모듈 끝까지 보인다 —
+세계 없이 스캔을 돌려 행 수를 보는 시험을 같은 모듈에 두지 않는다(두면 세계의 제출까지 잡힌다). 로컬 HTTP 시험 서버는 `serve_forever(poll_interval=0.01)` 로
 띄운다 — 기본 0.5초면 `shutdown()` 이 시험마다 그만큼 기다린다.
 
 **시험 DB 는 템플릿에서 복제된다**(#755, `tests/db_template.py`). 워커마다 마이그레이션을 전부

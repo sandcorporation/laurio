@@ -56,14 +56,10 @@ def internal_headers() -> dict:
 
 
 def login(client, uid: str = "instructor-1", *, email: str | None = None) -> dict:
-    email = email or f"{uid}@example.com"
-    response = client.post(
-        "/api/auth/social/kakao/login",
-        data={"access_token": f"{uid}:{email}"},
-        content_type="application/json",
-    )
-    assert response.status_code == 200, response.content
-    return response.json()
+    """소셜 로그인(`POST /auth/social/kakao/login`)과 같은 결과 — 준비라 공장이 짓는다(`tests/world_factory.py`, 가입·토큰이
+    HTTP 와 같은 행을 남기는지는 `test_world_factory.py` 가 견준다). 로그인 자체를 검사하는 시험은 그 주소를 직접 부른다."""
+
+    return {**world_factory.user(uid, email=email), "token_type": "bearer"}
 
 
 def auth_header(access: str) -> dict:

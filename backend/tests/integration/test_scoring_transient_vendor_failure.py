@@ -17,7 +17,12 @@ from core import scans
 from core import tasks as core_tasks
 from core.llm_scoring import LLMAdapterError, LLMAdapterTimeoutError
 from scoring import services
+from contests.models import Category, DeliverableType
+from core.models import ClockOverride
 from scoring.models import Score, ScoringAttempt
+from storage.adapters.fake import FakeStorageAdapter
+from submissions.models import SubmissionAsset
+from tests.shared_world import built_once
 from tests.integration.test_scoring import (  # noqa: F401 - fixture 들을 이 모듈에도 등록한다.
     _close_contest,
     _freeze,
@@ -25,6 +30,7 @@ from tests.integration.test_scoring import (  # noqa: F401 - fixture 들을 이 
     _run_pending,
     _submit_with_marker,
     _verified_user,
+    _zip_bytes,
     category,
     landing_type,
 )
@@ -55,6 +61,34 @@ def _closed_submission(client, category, landing_type):
     return submission_id, deadline
 
 
+def _build_closed_submission(client):
+    category = Category.objects.create(name="게임-세계")
+    landing_type = DeliverableType.objects.create(name="웹 서비스-세계", minimum_prize=500_000)
+    submission_id, deadline = _closed_submission(client, category, landing_type)
+    # 세계가 시계를 멈춘 채 두면 같은 모듈의 다른 시험이 마감 지난 시계에서 시작한다 — 멈춤은 `closed` 가 시험마다 건다.
+    ClockOverride.objects.all().delete()
+    return submission_id, deadline
+
+
+@pytest.fixture(scope="module")
+def _closed_once(django_db_setup, django_db_blocker):
+    # 마감까지 끝난 공모전·제출을 모듈에서 한 번만 짓고(tests/shared_world.py) 시험마다 savepoint 로 되감는다.
+    with built_once(django_db_blocker, _build_closed_submission) as closed:
+        yield closed
+
+
+@pytest.fixture
+def closed(_closed_once, db):
+    """`_closed_submission(...)` 이 시험 안에서 하던 것과 같은 자리 — (제출 번호, 마감 시각), 시계는 마감 1분 뒤에 멈춘 채다.
+    올린 소스는 프로세스 안 흉내 저장소에 있어 시험마다 비워진다(conftest) — 제출이 가리키는 그 자리에 다시 써 둔다."""
+
+    submission_id, deadline = _closed_once
+    _freeze(deadline + timedelta(minutes=1))
+    for asset in SubmissionAsset.objects.filter(submission_id=submission_id, kind=SubmissionAsset.Kind.SOURCE):
+        FakeStorageAdapter().write_object(asset.value, _zip_bytes({"app.py": "MARKER 로그인 기능이 있다\n"}))
+    return _closed_once
+
+
 def _fail_with(monkeypatch, exc: Exception) -> list[float | None]:
     timeouts: list[float | None] = []
 
@@ -68,9 +102,9 @@ def _fail_with(monkeypatch, exc: Exception) -> list[float | None]:
 
 @pytest.mark.django_db
 def test_five_vendor_timeouts_after_six_hour_grace_do_not_finalize_as_zero(
-    client, category, landing_type, monkeypatch
+    client, closed, monkeypatch
 ):
-    submission_id, deadline = _closed_submission(client, category, landing_type)
+    submission_id, deadline = closed
     _fail_with(monkeypatch, LLMAdapterTimeoutError("openai 요청 실패: ReadTimeout"))
 
     for _ in range(5):
@@ -85,11 +119,11 @@ def test_five_vendor_timeouts_after_six_hour_grace_do_not_finalize_as_zero(
 
 @pytest.mark.django_db
 def test_vendor_timeouts_still_terminate_after_the_transient_grace(
-    client, category, landing_type, monkeypatch
+    client, closed, monkeypatch
 ):
     """「반드시 끝난다」(ADR-0031)는 그대로다 — 일시 실패뿐이어도 하루 유예 뒤에는 0%로 확정된다."""
 
-    submission_id, deadline = _closed_submission(client, category, landing_type)
+    submission_id, deadline = closed
     _fail_with(monkeypatch, LLMAdapterTimeoutError("openai 요청 실패: ReadTimeout"))
     for _ in range(5):
         _run_pending(client)
@@ -104,12 +138,12 @@ def test_vendor_timeouts_still_terminate_after_the_transient_grace(
 
 @pytest.mark.django_db
 def test_missing_verdict_failures_recorded_before_986_are_not_counted(
-    client, category, landing_type, monkeypatch
+    client, closed, monkeypatch
 ):
     """공모전 3의 809 처럼 #986 전 이름(`LLMAdapterError`)으로 남은 판정 누락도 세지 않는다 —
     영구 실패가 아니라 재시도 대상이다(permanent=False)."""
 
-    submission_id, deadline = _closed_submission(client, category, landing_type)
+    submission_id, deadline = closed
     _fail_with(
         monkeypatch,
         LLMAdapterError(
@@ -128,11 +162,11 @@ def test_missing_verdict_failures_recorded_before_986_are_not_counted(
 
 @pytest.mark.django_db
 def test_other_failures_still_reach_the_cap_after_six_hours(
-    client, category, landing_type, monkeypatch
+    client, closed, monkeypatch
 ):
     """일시 벤더 실패를 뺀 나머지가 5회면 예전 규칙(6시간) 그대로다."""
 
-    submission_id, deadline = _closed_submission(client, category, landing_type)
+    submission_id, deadline = closed
     _fail_with(monkeypatch, LLMAdapterTimeoutError("openai 요청 실패: ReadTimeout"))
     _run_pending(client)
     _fail_with(monkeypatch, LLMAdapterError("openai 응답 본문을 읽지 못했다"))
@@ -146,9 +180,8 @@ def test_other_failures_still_reach_the_cap_after_six_hours(
 
 @pytest.mark.django_db
 def test_contest_scoring_calls_the_vendor_with_the_contest_timeout(
-    client, category, landing_type, monkeypatch
+    client, closed, monkeypatch
 ):
-    _closed_submission(client, category, landing_type)
     timeouts = _fail_with(monkeypatch, LLMAdapterTimeoutError("흉내"))
 
     _run_pending(client)

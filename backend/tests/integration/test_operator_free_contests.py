@@ -15,7 +15,7 @@ import pytest
 from django.conf import settings
 from django.core.management import call_command
 from django.test import Client
-from tests import clock
+from tests import clock, world_factory
 
 from contests.models import Category, Contest, DeliverableType
 from core.models import ClockOverride
@@ -54,14 +54,10 @@ def _operator_client(username, *, superuser=True):
     return client
 
 
-def _login(client, uid):
-    response = client.post(
-        "/api/auth/social/kakao/login",
-        data={"access_token": f"{uid}:{uid}@example.com"},
-        content_type="application/json",
-    )
-    assert response.status_code == 200, response.content
-    return response.json()
+def _login(client, uid: str):
+    """소셜 로그인(`POST /auth/social/kakao/login`)과 같은 결과 — 준비라 공장이 짓는다(`tests/world_factory.py`)."""
+
+    return {**world_factory.user(uid), "token_type": "bearer"}
 
 
 def _hosted_user(client, uid: str) -> dict:

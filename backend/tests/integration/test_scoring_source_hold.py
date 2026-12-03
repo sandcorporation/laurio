@@ -13,7 +13,11 @@ from django.core.management import call_command
 
 from scoring import services
 from scoring.models import Score, ScoringAttempt
-from tests.integration.test_scoring_transient_vendor_failure import _closed_submission
+from tests.integration.test_scoring_transient_vendor_failure import (  # noqa: F401 - 모듈 세계 픽스처
+    _closed_once,
+    _closed_submission,
+    closed,
+)
 from tests.integration.test_scoring import (  # noqa: F401 - fixture 들을 이 모듈에도 등록한다.
     _freeze,
     _run_pending,
@@ -45,9 +49,9 @@ def _tiny_budget(monkeypatch) -> list[str]:
 
 @pytest.mark.django_db
 def test_app_code_over_the_model_context_is_held_without_calling_the_vendor(
-    client, category, landing_type, monkeypatch
+    client, closed, monkeypatch
 ):
-    submission_id, deadline = _closed_submission(client, category, landing_type)
+    submission_id, deadline = closed
     models = _tiny_budget(monkeypatch)
     monkeypatch.setattr(services, "get_adapter", lambda *, timeout=None: _MustNotBeCalled())
 
@@ -63,9 +67,9 @@ def test_app_code_over_the_model_context_is_held_without_calling_the_vendor(
 
 @pytest.mark.django_db
 def test_a_held_submission_is_not_retried_and_not_finalized_as_zero(
-    client, category, landing_type, monkeypatch
+    client, closed, monkeypatch
 ):
-    submission_id, deadline = _closed_submission(client, category, landing_type)
+    submission_id, deadline = closed
     _tiny_budget(monkeypatch)
     monkeypatch.setattr(services, "get_adapter", lambda *, timeout=None: _MustNotBeCalled())
     _run_pending(client)
@@ -78,8 +82,8 @@ def test_a_held_submission_is_not_retried_and_not_finalized_as_zero(
 
 
 @pytest.mark.django_db
-def test_released_hold_is_scored_with_what_fits(client, category, landing_type, monkeypatch):
-    submission_id, _deadline = _closed_submission(client, category, landing_type)
+def test_released_hold_is_scored_with_what_fits(client, closed, monkeypatch):
+    submission_id, _deadline = closed
     _tiny_budget(monkeypatch)
     _run_pending(client)
 
@@ -92,8 +96,8 @@ def test_released_hold_is_scored_with_what_fits(client, category, landing_type, 
 
 
 @pytest.mark.django_db
-def test_hold_records_do_not_count_toward_the_failure_cap(client, category, landing_type, monkeypatch):
-    submission_id, deadline = _closed_submission(client, category, landing_type)
+def test_hold_records_do_not_count_toward_the_failure_cap(client, closed, monkeypatch):
+    submission_id, deadline = closed
     _tiny_budget(monkeypatch)
     _run_pending(client)
     call_command("release_scoring_hold", str(submission_id))
@@ -105,20 +109,20 @@ def test_hold_records_do_not_count_toward_the_failure_cap(client, category, land
 
 
 @pytest.mark.django_db
-def test_submissions_that_fit_are_scored_as_before(client, category, landing_type):
-    submission_id, _deadline = _closed_submission(client, category, landing_type)
+def test_submissions_that_fit_are_scored_as_before(client, closed):
+    submission_id, _deadline = closed
 
     assert _run_pending(client)["rows"][0]["status"] == "scored"
     assert not ScoringAttempt.objects.filter(submission_id=submission_id).exists()
 
 
 @pytest.mark.django_db
-def test_config_left_out_is_held_too(client, category, landing_type, monkeypatch):
+def test_config_left_out_is_held_too(client, closed, monkeypatch):
     """보탬 4: 「코드 아님」을 뺀 뒤 남은 것은 전부 근거다 — 앱 코드가 다 들어가도 설정이 빠지면 보류한다."""
 
     from core.source_selection import SelectionOmission
 
-    submission_id, _deadline = _closed_submission(client, category, landing_type)
+    submission_id, _deadline = closed
     monkeypatch.setattr(services, "get_adapter", lambda *, timeout=None: _MustNotBeCalled())
     monkeypatch.setattr(
         services,
@@ -154,10 +158,10 @@ class _RequestTooLarge:
 
 
 @pytest.mark.django_db
-def test_a_request_over_the_model_context_is_held_not_failed(client, category, landing_type, monkeypatch):
+def test_a_request_over_the_model_context_is_held_not_failed(client, closed, monkeypatch):
     """#989: 보낼 요청이 넘쳐도(벤더 400 컨텍스트 초과 포함) 영구 실패·0% 가 아니라 「크기 초과」 보류다."""
 
-    submission_id, deadline = _closed_submission(client, category, landing_type)
+    submission_id, deadline = closed
     _RequestTooLarge.calls = 0
     monkeypatch.setattr(services, "get_adapter", lambda *, timeout=None: _RequestTooLarge())
 
@@ -177,7 +181,7 @@ def test_a_request_over_the_model_context_is_held_not_failed(client, category, l
 
 @pytest.mark.django_db
 def test_the_source_budget_leaves_room_for_what_the_adapter_sends_besides_the_prompt(
-    client, category, landing_type, monkeypatch
+    client, closed, monkeypatch
 ):
     """#989: 지시문 몫은 어댑터가 보낼 요청을 그대로 잰 값이다(시스템 지시문·응답 스키마 포함)."""
 
@@ -196,7 +200,7 @@ def test_the_source_budget_leaves_room_for_what_the_adapter_sends_besides_the_pr
         seen.append(instruction_bytes)
         return 10_000_000
 
-    _closed_submission(client, category, landing_type)
+    closed  # 세계는 픽스처가 짓는다
     monkeypatch.setattr(services, "get_adapter", lambda *, timeout=None: _Measuring())
     monkeypatch.setattr(services, "source_budget_bytes", budget)
 

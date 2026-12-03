@@ -15,19 +15,15 @@ from tests.classroom_scenarios import (
     create_open_problem,
     login,
 )
+from tests import world_factory
 
 CLASSES_URL = "/api/classroom/classes"
 
 
 def _login(client, uid="instructor-1", email=None):
-    email = email or f"{uid}@example.com"
-    response = client.post(
-        "/api/auth/social/kakao/login",
-        data={"access_token": f"{uid}:{email}"},
-        content_type="application/json",
-    )
-    assert response.status_code == 200
-    return response.json()
+    """소셜 로그인(`POST /auth/social/kakao/login`)과 같은 결과 — 준비라 공장이 짓는다(`tests/world_factory.py`)."""
+
+    return {**world_factory.user(uid, email=email), "token_type": "bearer"}
 
 
 def _auth_header(access: str) -> dict:
