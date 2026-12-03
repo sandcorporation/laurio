@@ -345,7 +345,7 @@ def hold_of(payout: Payout, *, seller: Seller | None, has_identity: bool) -> Hol
 #
 # `HoldKind.SELLER_CONTACT` 과 `SELLER_PENDING` 을 가르는 다섯 번째 사실(전화번호·
 # 이메일 제출 여부)은 여기 없다 — 둘 다 `blocked_on == "seller"` 라 이 축에서는
-# 구별되지 않는다. 전화번호는 애초에 암호화되어 저장돼(`Seller.phone_number_encrypted`)
+# 구별되지 않는다. 전화번호는 애초에 암호화되어 저장돼(`Seller.phone_number_sealed`)
 # SQL 이 읽을 수도 없다. 「거친 축까지만」이 편의가 아니라 가능한 최대치라는 뜻이다.
 
 _STATUS_VALUES = list(Payout.Status.values)
@@ -402,11 +402,19 @@ def with_seller_registration_status(payouts):
     """
 
     from django.db.models import Case, CharField, OuterRef, Q, Subquery, Value, When
-    from django.db.models.functions import Coalesce
+    from django.db.models.functions import Coalesce, Length
 
     def _seller_field_via(developer_path: str, field: str):
         return Subquery(
             Seller.objects.filter(developer_id=OuterRef(developer_path)).values(field)[:1]
+        )
+
+    def _seller_phone_length_via(developer_path: str):
+        # 봉인한 열(`EncryptedField`)은 `exact` 조회도 값 읽기도 SQL 에서 안 된다 — 저장된 글자 수만 DB 가 센다(봉인하지 않는 빈 문자열은 0).
+        return Subquery(
+            Seller.objects.filter(developer_id=OuterRef(developer_path))
+            .annotate(_phone_length=Length("phone_number_sealed"))
+            .values("_phone_length")[:1]
         )
 
     def _seller_field(field: str, default):
@@ -419,9 +427,13 @@ def with_seller_registration_status(payouts):
     annotated = payouts.annotate(
         _seller_id_for_registration=_seller_field("seller_id", ""),
         # 값을 복호화하지 않는다 — 이 판정에 필요한 것은 「제출됐는가」(빈
-        # 문자열이 아닌가)뿐이고, 그건 암호문 자체의 존재로 답할 수 있다
+        # 문자열이 아닌가)뿐이고, 그건 암호문 자체의 존재(저장된 글자 수)로 답할 수 있다
         # (`Seller.phone_number` setter — 값이 없으면 암호문도 빈 문자열이다).
-        _seller_phone_for_registration=_seller_field("phone_number_encrypted", ""),
+        _seller_phone_length_for_registration=Coalesce(
+            _seller_phone_length_via("handover__award__submission__contestsubmission__developer_id"),
+            _seller_phone_length_via("distribution_share__submission__contestsubmission__developer_id"),
+            Value(0),
+        ),
         _seller_email_for_registration=_seller_field("email", ""),
         _seller_errors_for_registration=_seller_field("registration_error_count", 0),
     )
@@ -429,7 +441,7 @@ def with_seller_registration_status(payouts):
     pending_unaccepted = (
         Q(seller_status=Seller.Status.PENDING)
         & Q(_seller_id_for_registration="")
-        & ~Q(_seller_phone_for_registration="")
+        & ~Q(_seller_phone_length_for_registration=0)
         & ~Q(_seller_email_for_registration="")
     )
 

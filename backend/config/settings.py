@@ -1392,22 +1392,12 @@ CSRF_COOKIE_SECURE = IS_PRODUCTION_DEPLOYMENT
 KIT_PRIVACY_SEALING = bool(_env("KIT_ENCRYPTION_KEYS", "") and _env("KIT_BLIND_INDEX_KEY", "")) or not IS_PRODUCTION_DEPLOYMENT
 SANDCORP_KIT["ALLOW_FAKE"] = not IS_PRODUCTION_DEPLOYMENT
 SILENCED_SYSTEM_CHECKS: list[str] = []
-# 지급 전화번호(`Seller`)·보관 신원(`RetainedIdentity` 실명·생년월일) 읽기 전환 스위치(T12c 2단계, #1619). `legacy`(기본)는 옛 Fernet 칸을
-# 읽고, `kit` 은 새 칸을 읽으며 옛 칸과 견주어 어긋남을 센다(`core.kit_privacy.read_payout_identity`). 쓰기는 두 모드 모두 두 칸이라 되돌리기는
-# `legacy` + 재시작이다. `kit` 인데 키 묶음이 없으면 부팅을 거부한다 — 조용히 `legacy` 로 내려가지 않는다(이름을 말해 주려고 아래 일반 검사보다 앞선다).
-KIT_PAYOUT_IDENTITY_READ = _env("CODEMIT_KIT_PAYOUT_IDENTITY_READ", "legacy")
-if KIT_PAYOUT_IDENTITY_READ not in {"legacy", "kit"}:
-    raise ImproperlyConfigured(f"CODEMIT_KIT_PAYOUT_IDENTITY_READ 는 legacy 또는 kit 이다: {KIT_PAYOUT_IDENTITY_READ!r}")
-if KIT_PAYOUT_IDENTITY_READ == "kit" and not KIT_PRIVACY_SEALING:
-    raise ImproperlyConfigured(
-        "CODEMIT_KIT_PAYOUT_IDENTITY_READ=kit 은 키 묶음(KIT_ENCRYPTION_KEYS·KIT_BLIND_INDEX_KEY)이 있어야 한다 — 키를 넣거나 legacy 로 둔다."
-    )
 # 운영(DEBUG 꺼짐 — 배포 환경은 DEBUG 를 거부한다)에서 키 묶음이 하나라도 없으면 부팅하지 않는다. 걷은 읽기 스위치
-# `CODEMIT_KIT_IDENTITY_READ` 가 환경에 남아 있어도 읽지 않으니 부팅은 깨지지 않는다.
+# `CODEMIT_KIT_IDENTITY_READ`·`CODEMIT_KIT_PAYOUT_IDENTITY_READ`(T12c 3a)가 환경에 남아 있어도 읽지 않으니 부팅은 깨지지 않는다.
 if not DEBUG and not KIT_PRIVACY_SEALING:
     raise ImproperlyConfigured(
         "운영은 신원 암호화 키 묶음(KIT_ENCRYPTION_KEYS·KIT_BLIND_INDEX_KEY)이 둘 다 있어야 부팅한다 — "
-        "신원(실명·생년월일·CI·DI·전화번호)을 새 칸에서만 읽고 쓰므로 키 없이는 읽을 수도 쓸 수도 없다. 키를 .env.prod 에 넣는다."
+        "신원(실명·생년월일·CI·DI·전화번호·지급 전화번호·보관 신원)을 새 칸에서만 읽고 쓰므로 키 없이는 읽을 수도 쓸 수도 없다. 키를 .env.prod 에 넣는다."
     )
 if IS_PRODUCTION_DEPLOYMENT:
     # AWS/OCI 배포는 로드밸런서가 TLS를 종단하고 백엔드까지는 평문 HTTP로 붙는다 —

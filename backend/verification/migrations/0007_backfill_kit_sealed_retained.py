@@ -1,7 +1,7 @@
 """키트 암호화 새 칸 백필(스펙 #1553 T12c, 1단계) — `RetainedIdentity` 실명·생년월일을 옛 칸에서 채운다.
 
 `payouts/0003_backfill_kit_sealed.py` 와 같은 규칙이다: 스키마(0006)와 따로, 500개씩 일괄, 키 묶음이 없는 운영에서는 건너뛴다
-(`manage.py backfill_kit_sealed` 가 나중에 같은 일을 한다), 되돌림은 noop.
+(명령 `backfill_kit_sealed` 는 T12c 3a 에서 걷었다), 되돌림은 noop.
 """
 
 from django.db import migrations

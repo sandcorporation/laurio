@@ -12,6 +12,7 @@ from datetime import date, timedelta
 
 import pytest
 from django.conf import settings
+from django.db import connection
 from tests import clock, world_factory
 
 from accounts.models import DeveloperProfile, PhoneContact, SponsorProfile, Withdrawal
@@ -21,6 +22,13 @@ from contests.models import Category, Contest, DeliverableType
 from core.models import ClockOverride
 from payouts.models import Payout, Seller
 from verification.models import RetainedIdentity, Verification
+
+
+def _stored(table: str, column: str, pk: int) -> str:
+    """DB 에 저장된 그대로(봉인 해제 없이)."""
+    with connection.cursor() as cursor:
+        cursor.execute(f'SELECT "{column}" FROM {table} WHERE id = %s', [pk])
+        return cursor.fetchone()[0]
 
 WITHDRAWAL_URL = "/api/accounts/withdrawal"
 CONTESTS_URL = "/api/contests"
@@ -628,8 +636,8 @@ def test_sponsor_who_already_paid_can_withdraw_and_real_name_is_retained(
     assert retained.real_name == "사람"  # _verified_user의 기본 실명
     assert retained.birth_date == date(1995, 1, 1)
     assert retained.retained_until > clock.now()
-    # 원문이 평문으로 저장되지 않는다 — Verification과 같은 암호화 방식이다.
-    assert "사람" not in retained.real_name_encrypted
+    # 원문이 평문으로 저장되지 않는다 — Verification과 같은 암호화 방식(키트 봉인 칸)이다.
+    assert "사람" not in _stored("verification_retainedidentity", "real_name_sealed", retained.pk)
 
 
 @pytest.mark.django_db
@@ -698,7 +706,7 @@ def test_withdrawal_erases_seller_contact_but_keeps_seller_id_and_status(
     seller_after = Seller.objects.get(developer_id=developer_id)
     assert seller_after.phone_number == ""
     assert seller_after.email == ""
-    assert "01099998888" not in seller_after.phone_number_encrypted
+    assert _stored("payouts_seller", "phone_number_sealed", seller_after.pk) == ""  # 지운 전화번호의 암호문이 새 칸에 남지 않는다
     # 등록 식별자와 상태는 남는다 — 과거 Payout 의 감사 추적과 연결돼 있다(ADR-0025).
     assert seller_after.seller_id == seller_id_before
     assert seller_after.status == status_before

@@ -48,8 +48,7 @@ ADR-0048이 amend). 스위치가 둘이다:
 **신원 암호화 키 묶음**(#1569 배포 B1) — `KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY` 는 필수다(둘 중 하나라도 비면 부팅이 실패한다). 신원은 키트 암호화
 칸에서만 읽고 쓴다. 읽기 스위치 `CODEMIT_KIT_IDENTITY_READ` 는 걷었다(환경에 남아 있어도 무시한다). 순서·되돌리기는 [키트](kit.md) 「개인정보 암호화」.
 
-**지급·보관 신원 읽기 스위치**(#1619 T12c 2단계) — `CODEMIT_KIT_PAYOUT_IDENTITY_READ=legacy|kit`(기본 `legacy`, 같은 자리). `kit` 은 `Seller` 전화번호·`RetainedIdentity` 실명·생년월일을
-키트 암호화 칸에서 읽고 옛 칸과 견줘 불일치를 센다. 키 묶음 없이 `kit` 이면 부팅이 실패한다. 켜기 전 백필·점검과 되돌리기는 [키트](kit.md) 「T12c」.
+**지급·보관 신원 읽기 스위치**(#1619 T12c) — `CODEMIT_KIT_PAYOUT_IDENTITY_READ` 는 3단계 a 에서 걷었다(환경에 남아 있어도 무시한다). 순서·되돌리기는 [키트](kit.md) 「T12c」.
 
 코드도 데이터도 지우지 않았다(ADR-0048) — 닫는 것은 표면뿐이다:
 

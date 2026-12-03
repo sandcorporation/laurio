@@ -2,7 +2,7 @@
 
 신원은 새 칸(키트 `EncryptedField`)에서만 읽고 쓴다 — 키 묶음(`KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`)이 없으면 읽지도 쓰지도
 못한다. 그래서 키 없는 운영은 **부팅이 실패한다**(설정 모듈에서 — gunicorn·celery 는 시스템 검사를 돌리지 않는다). 개발·CI·시험은
-개발 키로 늘 켠다. 걷은 읽기 스위치 `CODEMIT_KIT_IDENTITY_READ` 가 환경에 남아 있어도 부팅은 깨지지 않는다.
+개발 키로 늘 켠다. 걷은 읽기 스위치 `CODEMIT_KIT_IDENTITY_READ`·`CODEMIT_KIT_PAYOUT_IDENTITY_READ` 가 환경에 남아 있어도 부팅은 깨지지 않는다.
 (키 값은 이 시험 전용의 가짜다.)
 """
 
@@ -68,13 +68,17 @@ def test_production_with_a_malformed_key_does_not_boot_clean():
     assert "kit_core.E173" in result.stderr + result.stdout
 
 
-# --- 걷은 읽기 스위치 `CODEMIT_KIT_IDENTITY_READ` ------------------------------------------
+# --- 걷은 읽기 스위치 `CODEMIT_KIT_IDENTITY_READ`·`CODEMIT_KIT_PAYOUT_IDENTITY_READ`(T12c 3a, #1619) ------------------------------------------
 
-_IMPORT_SETTINGS = "import django; django.setup(); from django.conf import settings; print(hasattr(settings, 'KIT_IDENTITY_READ'))"
+_IMPORT_SETTINGS = (
+    "import django; django.setup(); from django.conf import settings; "
+    "print(hasattr(settings, 'KIT_IDENTITY_READ'), hasattr(settings, 'KIT_PAYOUT_IDENTITY_READ'))"
+)
 
 
 def test_a_leftover_identity_read_switch_in_the_environment_does_not_break_boot_and_is_not_read():
-    """값이 무엇이든 읽지 않는다 — 걷기 전에 부팅을 거부하던 잘못된 값(`both`)으로 한 번만 띄운다(부팅마다 CPU 가 든다)."""
+    """값이 무엇이든 읽지 않는다 — 걷기 전에 부팅을 거부하던 잘못된 값(`both`)과 `kit`(키 없이는 거부하던 값)으로 한 번만 띄운다(부팅마다 CPU 가 든다).
+    운영 환경에 `CODEMIT_KIT_PAYOUT_IDENTITY_READ=kit` 가 남은 채 이 판이 떠도 깨지지 않는다는 뜻이다."""
     result = boot_process.run(
         ["-c", _IMPORT_SETTINGS],
         {
@@ -82,40 +86,9 @@ def test_a_leftover_identity_read_switch_in_the_environment_does_not_break_boot_
             "KIT_ENCRYPTION_KEYS": _FAKE_ENCRYPTION_KEYS,
             "KIT_BLIND_INDEX_KEY": _FAKE_INDEX_KEY,
             "CODEMIT_KIT_IDENTITY_READ": "both",
+            "CODEMIT_KIT_PAYOUT_IDENTITY_READ": "kit",
         },
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "False"
-
-
-# --- 지급·보관 신원 읽기 스위치 `CODEMIT_KIT_PAYOUT_IDENTITY_READ` (T12c 2단계, #1619) --------
-
-_PRINT_PAYOUT_READ = "import django; django.setup(); from django.conf import settings; print(settings.KIT_PAYOUT_IDENTITY_READ)"
-
-
-def _payout_read_boot(**env: str):
-    return boot_process.run(["-c", _PRINT_PAYOUT_READ], {**_production_env(), **env})
-
-
-def test_production_boots_on_kit_with_both_keys():
-    result = _payout_read_boot(
-        KIT_ENCRYPTION_KEYS=_FAKE_ENCRYPTION_KEYS, KIT_BLIND_INDEX_KEY=_FAKE_INDEX_KEY, CODEMIT_KIT_PAYOUT_IDENTITY_READ="kit"
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "kit"
-
-
-def test_production_on_kit_without_keys_does_not_boot_and_names_the_switch():
-    """키 없이 `kit` 이면 조용히 `legacy` 로 내려가지 않는다 — 설정 모듈에서 막는다(gunicorn·celery 는 시스템 검사를 돌리지 않는다)."""
-    result = _payout_read_boot(KIT_ENCRYPTION_KEYS="", KIT_BLIND_INDEX_KEY="", CODEMIT_KIT_PAYOUT_IDENTITY_READ="kit")
-    assert result.returncode != 0
-    assert "CODEMIT_KIT_PAYOUT_IDENTITY_READ=kit" in result.stderr
-
-
-def test_an_unknown_payout_identity_read_value_does_not_boot():
-    result = _payout_read_boot(
-        KIT_ENCRYPTION_KEYS=_FAKE_ENCRYPTION_KEYS, KIT_BLIND_INDEX_KEY=_FAKE_INDEX_KEY, CODEMIT_KIT_PAYOUT_IDENTITY_READ="both"
-    )
-    assert result.returncode != 0
-    assert "CODEMIT_KIT_PAYOUT_IDENTITY_READ" in result.stderr
+    assert result.stdout.strip() == "False False"

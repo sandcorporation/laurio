@@ -1,15 +1,9 @@
-"""키트 암호화 칸 — 이중 쓰기 값·백필·점검 (스펙 #1553 T12).
+"""키트 암호화 칸 — 옛 마이그레이션이 부르는 백필 (스펙 #1553 T12·T12c).
 
-**신원 칸(`Verification`·`PhoneContact`)** 은 키트 칸(`*_sealed`, 키트 `EncryptedField`, AES-256-GCM)에서만 읽고 쓴다 — 옛 Fernet 칸은
-코드·모델·DB 에서 지웠다(B2a·B2b). 이 모듈에서 그 옛 칸을 아는 것은 `backfill_sealed` 하나다 — `verification 0003`·`accounts 0007` 이
-**마이그레이션 시점의 모델**로 부른다(새 DB 를 처음부터 올릴 때).
-
-**지급 연락처(`payouts.Seller.phone_number_sealed`)·보관 신원(`verification.RetainedIdentity.{real_name,birth_date}_sealed`, T12c #1619)** 은
-**1·2단계(이중 쓰기·읽기 전환)** 다 — 옛 Fernet 칸이 정본이고 새 칸은 같은 값을 더 쓴 사본이다(`sealed_value`). 읽기는 스위치
-`KIT_PAYOUT_IDENTITY_READ`(`CODEMIT_KIT_PAYOUT_IDENTITY_READ`)가 고른다(`read_payout_identity`) — `legacy`(기본)는 옛 칸, `kit` 은 새 칸을
-읽고 옛 칸과 견주어 어긋남을 센다. 쓰기는 두 모드 모두 두 칸이라 되돌리기는 `legacy` + 재시작이다. 백필 명령
-(`manage.py backfill_kit_sealed`, `payouts` 앱)이 `backfill_sealed` 로 채우고 `check_sealed` 로 두 칸을 견준다(읽기 전용).
-옛 칸 삭제는 다음 배포다(`docs/ops/kit.md`).
+신원(`Verification`·`PhoneContact`)·지급 전화번호(`Seller`)·보관 신원(`RetainedIdentity`)은 모두 키트 칸(`*_sealed`, 키트 `EncryptedField`,
+AES-256-GCM)에서만 읽고 쓴다 — 옛 Fernet 칸은 코드·모델에서 지웠다(T12b B2a·B2b, T12c 3a). 이 모듈에서 그 옛 칸을 아는 것은 `backfill_sealed`
+하나다 — `accounts 0007`·`verification 0003`·`verification 0007`·`payouts 0003` 이 **마이그레이션 시점의 모델**로 부른다(새 DB 를 처음부터
+올릴 때). 읽기 전환 스위치·그림자 불일치 지표·점검(`--check`)·백필 명령은 옛 칸이 모델에서 사라져 견줄 것이 없으므로 걷었다(`docs/ops/kit.md`).
 
 `ci_hash`(HMAC)·Fernet 키(`VERIFICATION_ENCRYPTION_KEY`)는 건드리지 않는다. 새 칸은 별개의 키 묶음
 (`KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`)을 쓰고, 운영은 그 묶음 없이 부팅하지 못한다(`config/settings.py`).
@@ -25,7 +19,6 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from django.db.models.functions import Length
-from prometheus_client import Counter
 
 from core.crypto import DecryptionError, decrypt
 
@@ -33,78 +26,11 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_BATCH = 500
 
-LEGACY = "legacy"
-KIT = "kit"
-
-mismatch_logger = logging.getLogger("core.kit_payout_identity_mismatch")
-
-#: `kit` 읽기가 옛 칸과 견준 횟수 — 「불일치 0」은 이 값이 늘고 있어야 증거다.
-PAYOUT_IDENTITY_READ_COMPARED = Counter(
-    "codemit_kit_payout_identity_read_compared_total",
-    "지급 전화번호·보관 신원 새 칸을 읽으며 옛 칸과 견준 횟수",
-    ["column"],
-)
-#: 두 칸이 어긋난 횟수. `kind` 는 `sealed_missing`·`old_missing`·`differs`·`old_undecryptable`.
-PAYOUT_IDENTITY_READ_MISMATCH = Counter(
-    "codemit_kit_payout_identity_read_mismatch_total",
-    "지급 전화번호·보관 신원 새 칸과 옛 칸이 어긋난 횟수",
-    ["column", "kind"],
-)
-
 
 def sealing_enabled() -> bool:
     """키 묶음이 있는가 — 운영은 주입된 키 묶음이 있어야 부팅하고, 그 밖의 환경은 개발 키로 늘 켠다(`config/settings.py`)."""
 
     return bool(getattr(settings, "KIT_PRIVACY_SEALING", False))
-
-
-def sealed_value(plain: str) -> str:
-    """새 칸에 쓸 값. 봉인은 필드가 저장할 때 하므로 여기서는 평문 그대로 또는 빈 문자열이다."""
-
-    return plain if plain and sealing_enabled() else ""
-
-
-def read_payout_identity(instance, name: str) -> str:
-    """`Seller`·`RetainedIdentity` 속성 `name` 의 평문 — 옛 칸 `<name>_encrypted`, 새 칸 `<name>_sealed`.
-
-    `legacy` 는 옛 칸만 본다. `kit` 은 새 칸을 돌려주되 옛 칸과 견주어 어긋나면 세고 로그를 남긴다(칸·pk·종류만, 값은 없다).
-    **두 칸의 「비었음」이 어긋나면 옛 칸을 따른다** — 새 칸이 빈데 옛 값이 있으면 그 옛 값을 돌려주고, 옛 칸이 비었으면 새 칸에
-    남은 값이 있어도 빈 문자열이다(옛 칸만 아는 코드가 지운 신원을 새 칸에서 되살리지 않는다).
-    """
-
-    old_token = getattr(instance, f"{name}_encrypted")
-    if getattr(settings, "KIT_PAYOUT_IDENTITY_READ", LEGACY) != KIT:
-        return decrypt(old_token) if old_token else ""
-
-    sealed = getattr(instance, f"{name}_sealed")
-    column = f"{instance._meta.label_lower}.{name}"
-    PAYOUT_IDENTITY_READ_COMPARED.labels(column=column).inc()
-
-    def mismatch(kind: str) -> None:
-        PAYOUT_IDENTITY_READ_MISMATCH.labels(column=column, kind=kind).inc()
-        mismatch_logger.warning(
-            "core.kit_payout_identity_mismatch model=%s column=%s pk=%s kind=%s",
-            instance._meta.label,
-            name,
-            instance.pk,
-            kind,
-        )
-
-    if not old_token:
-        if sealed:
-            mismatch("old_missing")
-        return ""
-    if not sealed:
-        mismatch("sealed_missing")
-        return decrypt(old_token)
-    try:
-        old = decrypt(old_token)
-    except (DecryptionError, ValueError):
-        mismatch("old_undecryptable")
-        return sealed
-    if old != sealed:
-        mismatch("differs")
-    return sealed
 
 
 @dataclass(frozen=True)
@@ -188,61 +114,3 @@ def backfill_sealed(
                 if touched:
                     result.filled += 1
     return result
-
-
-@dataclass
-class ColumnCheck:
-    column: SealedColumn
-    missing: int = 0  # 옛 칸에 값, 새 칸 빔
-    leftover: int = 0  # 옛 칸 빔, 새 칸에 값(지운 신원이 남았다)
-    differs: int = 0
-    undecryptable: int = 0
-
-    @property
-    def clean(self) -> bool:
-        return not (self.missing or self.leftover or self.differs or self.undecryptable)
-
-
-def check_sealed(
-    model,
-    columns: Sequence[SealedColumn],
-    *,
-    batch_size: int = DEFAULT_BATCH,
-    using: str = "default",
-) -> list[ColumnCheck]:
-    """모든 행의 옛 칸과 새 칸을 견주어 칸마다 센다 — **읽기만** 한다.
-
-    읽기를 새 칸으로 옮겨도 되는지, 옛 칸을 지워도 되는지는 이 전수 대조가 말한다. 키 묶음이 있어야 한다(새 칸은 행을 읽는 순간 풀린다).
-    """
-
-    checks = [ColumnCheck(column) for column in columns]
-    manager = model._default_manager.using(using)
-    last_pk = 0
-    while True:
-        rows = list(manager.filter(pk__gt=last_pk).order_by("pk")[:batch_size])
-        if not rows:
-            return checks
-        last_pk = rows[-1].pk
-        for row in rows:
-            for check in checks:
-                old_token = getattr(row, check.column.old)
-                sealed = getattr(row, check.column.new)
-                if not old_token:
-                    kind = "leftover" if sealed else None
-                elif not sealed:
-                    kind = "missing"
-                else:
-                    try:
-                        kind = "differs" if check.column.read(old_token) != sealed else None
-                    except (DecryptionError, ValueError):
-                        kind = "undecryptable"
-                if kind is None:
-                    continue
-                setattr(check, kind, getattr(check, kind) + 1)
-                logger.warning(
-                    "core.kit_privacy_check model=%s column=%s pk=%s kind=%s",
-                    model._meta.label,
-                    check.column.new,
-                    row.pk,
-                    kind,
-                )

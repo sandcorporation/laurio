@@ -13,6 +13,7 @@ import uuid
 from datetime import timedelta
 
 import pytest
+from django.db import connection
 from django.test import override_settings
 from tests import clock
 from tests.shared_world import built_once
@@ -978,7 +979,10 @@ def test_seller_contact_submission_stores_encrypted_phone_and_plaintext_email(cl
     assert seller.phone_number == "01055556666"
     # DB 컬럼 자체는 평문이 아니어야 한다(TaxIdentity와 같은 원칙) — 이메일은
     # 반대로 평문이어야 한다(#168 구현 결정: 로그인 계정 이메일과 같은 취급).
-    assert "01055556666" not in seller.phone_number_encrypted
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT phone_number_sealed FROM payouts_seller WHERE id = %s", [seller.pk])
+        stored = cursor.fetchone()[0]
+    assert stored.startswith("enc1:") and "01055556666" not in stored
     assert seller.email == "payout@example.com"
 
 
@@ -1134,7 +1138,7 @@ def test_next_action_message_asks_for_contact_when_only_email_is_missing(client,
     )
     seller = Seller.objects.get(developer_id=developer_id)
     seller.phone_number = "01055556666"
-    seller.save(update_fields=["phone_number_encrypted"])
+    seller.save(update_fields=["phone_number_sealed"])
 
     resp = client.get(f"{CONTESTS_URL}/{contest['id']}/payout", **_auth_header(dev["access"]))
     assert resp.status_code == 200
