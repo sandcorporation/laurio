@@ -190,9 +190,10 @@ def test_operator_free_contests_query_count_does_not_grow_with_rows(world):
 
 #: 심은 행 → 행을 더 심은 뒤. 판정 갈래 셋(채점 대기 크기 보류·지급 단계·이의 창)이 행마다 한 번씩 묻는 것이
 #: 뒤집기 전부터 있다(13 → 16) — 이 수가 더 늘면 뒤집기가 select_related 를 빠뜨린 것이다.
-MY_PARTICIPATION = (13, 16)
-MY_SUBMISSION = 14
-SUBMISSION_DETAIL = 12
+#: 요청 범위 시계(#1575)가 행마다 되풀이되던 `ClockOverride` 읽기를 한 번으로 줄였다 — 13 → 8, 16 → 8, 14 → 13, 12 → 11.
+MY_PARTICIPATION = (8, 8)
+MY_SUBMISSION = 13
+SUBMISSION_DETAIL = 11
 #: 끝난 정정을 한 번 묻는다(#1179, 7 → 8) — 현재 점수가 정정을 반영한다
 #: 완성도가 판마다 여럿이라 조인하지 않고 가장 나중 판을 한 번 묻는다(#1181, 8 → 9)
 OWN_SCORE = 9
