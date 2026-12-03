@@ -50,10 +50,10 @@ fail-closed 라 구멍은 아니지만 원인을 찾기 어렵다.
 세션이 산다. 잠긴 운영자는 15분을 기다리거나 서버에서 `manage.py unlock_operator_logins [--username U]` 로 푼다. TOTP·키트 로그인 엔드포인트·
 `/kit/auth/…` 는 쓰지 않는다. `kit_auth.W001`(보안 쿠키 꺼짐)은 키트 0.4.0 부터 `check --deploy` 에서만 나서 가릴 것이 없다.
 
-**실명·생년월일·CI·DI 와 전화번호는 키트 암호화 칸에서만 읽고 쓴다**(스펙 #1553 T12, 배포 B1 — #1569) — `Verification.*_sealed`·`PhoneContact.phone_number_sealed`
-(키트 `EncryptedField`, AES-256-GCM). 옛 Fernet 칸(`*_encrypted`)은 칸 정의만 남았고 읽지도 쓰지도 않는다(다음 배포 B2 가 지운다). 읽기 스위치
+**실명·생년월일·CI·DI 와 전화번호는 키트 암호화 칸에서만 읽고 쓴다**(스펙 #1553 T12, 배포 B2a — #1569) — `Verification.*_sealed`·`PhoneContact.phone_number_sealed`
+(키트 `EncryptedField`, AES-256-GCM). 옛 Fernet 칸(`*_encrypted`)은 모델에서 지웠다 — DB 칸은 기본값을 단 채 남아 있고 다음 배포 B2b 가 DROP 한다. 읽기 스위치
 `CODEMIT_KIT_IDENTITY_READ` 는 걷었다. 키 묶음(`KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`)이 없으면 운영은 **부팅하지 않는다**. 동일인 조회는 그대로 `ci_hash`다.
-`manage.py backfill_kit_sealed --check` 가 B2 직전에 두 칸을 전수 대조한다(읽기 전용). 파기(탈퇴·휴면·미성년 판정)는 키트 칸과 옛 칸을 함께 비운다.
+파기(탈퇴·휴면·미성년 판정)는 키트 칸과 `ci_hash` 를 비운다.
 운영 절차·되돌리기는 [키트](../ops/kit.md) 「개인정보 암호화」.
 
 **내부 표면과 운영자 표면은 다른 것이다.** 내부는 사람이 판단하지 않는 자동 스캔 전용이고,

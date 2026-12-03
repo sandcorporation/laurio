@@ -72,11 +72,10 @@ def test_adult_completes_verification_and_ci_is_encrypted_at_rest(client):
 
     record = Verification.objects.get(user__social_accounts__provider_uid="verify-subject")
     assert record.status == Verification.Status.VERIFIED
-    # 평문이 그대로 저장되지 않는다 — 암호문에는 원문이 부분 문자열로도 남지 않는다. 신원은 새 칸에만 봉인돼 들어간다(옛 칸은 비어 있다).
+    # 평문이 그대로 저장되지 않는다 — 암호문에는 원문이 부분 문자열로도 남지 않는다. 신원은 키트 칸에 봉인돼 들어간다.
     assert "ci-adult-1" not in _stored_sealed(record, "ci_sealed")
     assert "홍길동" not in _stored_sealed(record, "real_name_sealed")
     assert _stored_sealed(record, "ci_sealed").startswith("enc1:")
-    assert record.ci_encrypted == "" == record.real_name_encrypted
     # 그러나 애플리케이션 계층에서는 복호화해 원래 값을 되찾을 수 있다.
     assert record.real_name == "홍길동"
     assert record.ci == "ci-adult-1"

@@ -2,7 +2,7 @@
 
 스키마(0006)와 따로 둔다 — 같은 트랜잭션에서 열을 더하고 행을 고치지 않는다. 행 수가 적다고 가정하지 않는다:
 `core.kit_privacy.backfill_sealed` 가 `pk` 순서 500개씩 일괄 처리한다(표 전체를 한 번에 올리지 않는다). 키 묶음이
-없는 운영(`KIT_PRIVACY_SEALING` 꺼짐)에서는 아무것도 하지 않는다 — 키를 넣은 뒤 `manage.py backfill_kit_sealed` 가 같은 일을 한다.
+없는 운영(`KIT_PRIVACY_SEALING` 꺼짐)에서는 아무것도 하지 않는다(명령 `backfill_kit_sealed` 는 B2a 에서 걷었다).
 되돌림은 noop 이다(새 칸은 0006 의 되돌림이 열째로 지운다 — 옛 칸이 정본이라 잃는 것이 없다).
 """
 
