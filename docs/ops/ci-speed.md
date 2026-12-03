@@ -1,27 +1,55 @@
-# PR 검사 시간 — 작업마다 3분, 시험을 쪼개지 않고 줄인다
+# PR 검사 시간 — 작업마다 3분, 시험을 쪼개지 않고 줄인다 (두 잡만 예외)
 
 `CLAUDE.md` 의 부록이다. 규칙은 하나다: **PR 검사의 작업(job) 하나는 3분 이하이고, 시험을 쪼개서 맞추지 않는다(#1572).** matrix 조각·pytest-xdist·`-n`·`--numprocesses`·
 Playwright `--shard`·한 잡 안의 Playwright `workers>1`·vitest `maxWorkers>1` 이 모두 쪼개기다. 한도는 시험과 준비를 빠르게 해서 맞춘다.
 앱(프로젝트)마다 잡을 따로 두는 것은 쪼개기가 아니다 — 서로 다른 앱의 시험이다. 구조는 [CI](ci.md), 시험 한도는 [테스트](testing.md).
 
-`저장소 검사` 잡의 split-lint(공개 저장소 `farrar142/dev-kit` 의 `ops-shared/split-lint.py`, 커밋 `8f7ae65` 고정, `allow-split` 예외 없음)가 워크플로의 동적 matrix·시험 설정의
+`저장소 검사` 잡의 split-lint(공개 저장소 `farrar142/dev-kit` 의 `ops-shared/split-lint.py`, 커밋 `8f7ae65` 고정)가 워크플로의 동적 matrix·시험 설정의
 xdist·`-n`·`--shard`·일꾼 수를 막는다. 판을 올릴 때는 `pr-check.yml` 의 `ref:` SHA 와 이 문단을 함께 고친다.
 
-## 지금 (2026-12-03, 쪼개지 않은 구성)
+## 쪼개기 예외 — `pytest` 와 `e2e classroom` 두 잡만 (대표 허락)
+
+이 둘만 한 잡이 3분을 넘는다(pytest ~420~540초, classroom ~410~540초). 줄이기(pytest #1575, classroom #1584)가 진행 중이라 그동안 조각을 유지한다.
+**걷는 조건: 한 잡이 4분 안에 두 run 연속 들어오면 그 잡의 조각을 걷는다**(matrix·기록·예외 주석을 함께 지운다). 다른 잡은 쪼개지 않는다.
+
+- 조각을 만드는 줄마다 예외 주석이 붙는다 — `# allow-split: 항목 123 대표 허락 — #1575/#1584 줄이면 걷음`. 자리는 둘이다: `pr-check.yml` 의 `pytest` 잡 `matrix.include`,
+  `e2e-app.yml` 의 `matrix.include`(강의실만 조각을 넘긴다 — 다른 앱은 한 항목). 조각마다 일꾼은 하나다(xdist 없음, Playwright `workers: 1`).
+- **pytest**: 시험 파일을 시험 시간 기록(`scripts/ci/pytest-durations.json`, 합 ~489초)으로 고르게 나눈다(`pytest_shards.py`, 같은 입력이면 같은 조각). 조각 수는
+  `pytest_plan.py` 가 기록 합 ÷ `SHARD_SECONDS`(110)로 정한다 — 전부면 **5**. PR 이 고른 시험만 돌 때는 그만큼 줄어든다. 조각 하나의 시험 밖 준비(의존 이미지 받기 ~20·
+  소스 얹기·문법 받기·시작·정리)가 ~50초라 시험 몫이 ~120초 이하여야 한다 — 4조각(~122초)은 경계를 넘어 5조각.
+- **e2e classroom**: 시험 파일을 Playwright 시간 기록(`scripts/ci/e2e-classroom-durations.json`, 합 ~261초)으로 나눈다(`e2e_classroom_shards.py`, `e2e_plan.py` 가 matrix 항목 `{shard, paths}` 를 낸다).
+  Playwright `--shard` 는 시험 수로 연속 구간을 잘라 무거운 `realtime-*` 가 한 조각에 몰려서 쓰지 않는다. `SHARD_SECONDS` 80 → 전부면 **4**. 시험 밖 준비가 ~85초(이미지 받기 ~18·pnpm·스택 기동 ~17·두 패스 시작·체크아웃)라
+  시험 몫이 ~90초 이하여야 한다 — 3조각(~85초 + 85초)은 경계를 넘어 4조각.
+- **기록 올리기**: 새 시험 파일은 기록의 평균으로 센다 — 기록이 뒤처지면 조각이 기운다. pytest 는 `scripts/ci/pytest-durations-update.sh`(junit 산출물 `pytest-junit-<조각>`), classroom 은
+  `python3 scripts/ci/e2e_classroom_shards.py update <Playwright JSON…>`(산출물 `e2e-timings-classroom-<조각>`). 템플릿 덤프 캐시가 없던 run 의 파일 시간은 더 크게 나오니 캐시가 찬 run 의 것을 쓴다.
+
+### 조각 실측 (2026-12-03, 같은 구성 두 run — 초)
+
+| 잡 | run A (46998525206) | run B (재실행) | 3분 |
+| --- | --- | --- | --- |
+| pytest 1~5/5 | 158 · 171 · 148 · 163 · 152 | 149 · 120 · 155 · 158 · 122 | 모두 이하 |
+| e2e classroom 1~4/4 | 134 · 135 · 120 · 129 | 128 · 133 · 137 · 128 | 모두 이하 |
+| e2e public | 134 | 157 | 이하 |
+| e2e operator | 108 | 108 | 이하 |
+| static · web | 73 · 143 | 76 · 151 | 이하 |
+| celery · agent-grader | 105 · 49 | 106 · 44 | 이하 |
+
+기록을 맞추기 전 run 에서는 조각이 기울어 pytest 1/5 가 194초·classroom 4/4 가 184초로 넘었다(기록이 낡았다 — 새 시험 파일 85개가 평균으로 셌고 classroom 은 #1580 전 합 395초였다). 두 기록을 두 run 의
+junit·Playwright JSON 평균으로 다시 쓰자 조각 간 시험 시간이 87~99초(pytest)·58~66초(classroom)로 고르게 됐다.
+
+## 쪼개지 않는 잡의 실측 (2026-12-03, 두 예외 밖)
 
 PR 실행 여럿(재실행 포함)에서 잰 잡별 초. 일꾼 수 고정 전·후, DB 이미지 도입 전·후가 섞여 있어 범위로 적는다.
 
-| 잡 | 전(조각 구성, 평균·최대) | 지금(쪼개지 않음) | 3분 |
+| 잡 | 전(조각 구성, 평균·최대) | 쪼개지 않음 | 3분 |
 | --- | --- | --- | --- |
-| pytest | 5조각 평균 123·최대 154 | 한 잡 423~682(평균 ~540) | 넘음 |
-| e2e classroom | 7조각 평균 150·최대 172 | 한 잡 415~540 | 넘음 |
-| e2e public | 2조각 평균 138·최대 146 | 한 잡 128~184(DB 이미지 뒤 128~152) | 이하 |
+| e2e public | 2조각 평균 138·최대 146 | 한 잡 128~184(DB 이미지 뒤 128~163) | 이하 |
 | e2e operator | 1조각 128·142 | 한 잡 106~130 | 이하 |
 | static | 77~83 | 69~148 | 이하 |
-| web(vitest) | 74~81 | 84~126 | 이하 |
-| celery · agent-grader | 99 · 47 | 107~129 · 45~46 | 이하 |
+| web(vitest) | 74~81 | 84~151 | 이하 |
+| celery · agent-grader | 99 · 47 | 105~129 · 44~46 | 이하 |
 
-**3분을 넘는 잡: pytest(~9분)·e2e classroom(~7분)** 둘. 새로 생긴 것은 없다 — 전에는 조각으로 나뉘어 가려져 있던 것이다. 나머지는 3분 이하다.
+pytest·e2e classroom 은 쪼개지 않으면 각각 ~9분·~7분이다(조각이 가려 주던 것이다) — 위 예외가 그 둘이다.
 
 ### 몫(초)
 
@@ -45,18 +73,17 @@ PR 실행 여럿(재실행 포함)에서 잰 잡별 초. 일꾼 수 고정 전·
 - **plan 40 → 11~22초**: 시험 스크립트를 `저장소 검사` 잡으로 뗐고, 레지스트리 확인은 병렬.
 - **이미지는 한 번 굽는다**: ghcr `pr-images` 의 내용 해시 태그로 올리고 잡이 받는다([CI](ci.md) 「이미지는 한 번 굽고…」). 태그가 있으면 굽는 잡이 돌지 않는다.
 - **시험 전에 backend gunicorn 워커를 모두 데운다**(`e2e.sh` 의 `warm_backend`): 워커마다 첫 요청이 0.8~1.2초(URLconf·뷰 import)라 3초 한도 시험 안에서 일어나던 것이 3초 실패 5건 중 둘이었다.
-- **조각·xdist·일꾼 걷기**: `checks` matrix(pytest 5조각)·`e2e` 조각 matrix·`pytest-xdist`·`addopts -n`·`pytest_shards.py`·`pytest-durations.json`·`e2e_durations.py`·씨앗 기록 일체 삭제.
-  pytest·static·web 은 묶음마다 잡 하나, e2e 는 앱마다 잡 하나(`e2e-app.yml` 재사용 워크플로, 매시 `e2e.yml` 도 같이 쓴다). Playwright·vitest 일꾼은 1 로 고정(`workers: 1`·`maxWorkers: 1`, 늘리는 환경변수 없음).
+- **조각·xdist·일꾼 걷기**: `pytest-xdist`·`addopts -n`·`e2e_durations.py`·씨앗 기록을 삭제하고 e2e 는 앱마다 잡 하나(`e2e-app.yml` 재사용 워크플로, 매시 `e2e.yml` 도 같이 쓴다)로 했다. 조각은 위 「쪼개기 예외」의 두 잡만 남았다(`pytest_shards.py`·`pytest-durations.json` 도 그 pytest 조각 몫으로 남는다). Playwright·vitest 일꾼은 1 로 고정(`workers: 1`·`maxWorkers: 1`, 늘리는 환경변수 없음).
 
 ## 줄일 길 (3분 안으로 — 예상 초)
 
 | 잡 | 몫 | 길 | 예상 |
 | --- | --- | --- | --- |
-| pytest ~530 | 건당 0.10초 × 5157 | 시험 DB 준비·세계 만들기 공유(#1575 가 main 에서 한다 — 이 브랜치에 합쳐졌다), 시작 ~21초 원인, 문법 받기 6초를 이미지로 | 3분이려면 건당 0.03초까지(−350초). 한 번에 못 닿는다 — 단계마다 재서 간다 |
-| classroom ~460 | 건당 1.3초 × 275 | `realtime-*` 고정 대기(상위 10 합 64초)를 사건 기다리기·`page.clock` 으로(#1577), 시험마다 API 로 시드하는 준비를 줄이기(건당 ~0.5초) | −60(대기) −100(준비) = ~300. 3분엔 못 닿는다 — 시험 수를 줄이지 않는 한 남은 몫을 보고한다 |
+| pytest ~420~540(조각 전) | 건당 0.10초 × 5157 | 시험 DB 준비·세계 만들기 공유(#1575 가 main 에서 한다 — 이 브랜치에 합쳐졌다), 시작 ~21초 원인, 문법 받기 6초를 이미지로 | 3분이려면 건당 0.03초까지(−350초). 한 번에 못 닿는다 — 단계마다 재서 간다 |
+| classroom ~410~460(조각 전) | 건당 1.3초 × 275 | `realtime-*` 고정 대기(상위 10 합 64초)를 사건 기다리기·`page.clock` 으로(#1577), 시험마다 API 로 시드하는 준비를 줄이기(건당 ~0.5초) | −60(대기) −100(준비) = ~300. 3분엔 못 닿는다 — 시험 수를 줄이지 않는 한 남은 몫을 보고한다 |
 | public ~140 | 이하 | 새 마이그레이션이 있으면 DB 이미지 키가 달라 한 번 더 만든다(+60초, 다음 PR 부터는 받는다) | — |
 
-**한도(CPU 1.50초·e2e 3초)는 올리지 않는다. 잡 timeout 은 올리지 않았다**(pytest·classroom 이 3분 넘는 동안의 병합 구성은 위에서 정한다).
+**한도(CPU 1.50초·e2e 3초)는 올리지 않는다. 잡 timeout 은 올리지 않았다.** 줄여서 한 잡이 4분 안에 두 run 연속 들면 그 잡의 조각을 걷는다(위 「쪼개기 예외」).
 
 ## 알려진 흔들림
 
