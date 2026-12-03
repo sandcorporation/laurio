@@ -7,7 +7,7 @@
 ```
 PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 → pr-check.yml(merge_group, 전부 + guard — 배포 가능 판정 한 번) → squash → main
    → release.yml(push: main): image(image.yml, ubuntu-24.04-arm 일곱) → promote(production fast-forward)
-   → release-cache.yml(push: main, release 와 별개 실행): cache·cache-node(PR 검사의 캐시를 main 에 채운다 — 승격은 기다리지 않는다)
+   → release-cache.yml(push: main, release 와 별개 실행): cache·pgtpl·cache-node(PR 검사의 캐시를 main 에 채운다 — 승격은 기다리지 않는다)
    → Jenkins `codemit/deploy`(*/production): 굽지도 검사하지도 않고 ghcr `codemit-<서비스>:<sha>` 를 받아 oracle 에 배포
 ```
 
@@ -111,10 +111,13 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
 - **CI 이미지의 node_modules 층도 캐시에서 온다(#1081)**: `ci.Dockerfile` 은 워크스페이스 매니페스트만 먼저 넣고 `pnpm install` 한 뒤
   소스를 넣는다 — 의존이 같으면 설치 층이 캐시 적중이다. 워크스페이스 패키지를 더하면 그 `package.json` COPY 도 더한다
   (`scripts/test_ci_images.py` 가 어긋나면 막는다). 이미지를 한 번 굽어 잡들이 나눠 받는 길은 재 보니 걸림 경로가 늘어 접었다(#1081 댓글).
-- **저장은 main 에서만, release-cache.yml 의 `cache`·`cache-node` 잡이 한다**(#1090, #1151 에서 release.yml 에서 떼어 냈다) — PR·대기열(`gh-readonly-queue/…` ref)에서 만든 캐시는 그 ref
+- **저장은 main 에서만, release-cache.yml 의 `cache`·`pgtpl`·`cache-node` 잡이 한다**(#1090, #1151 에서 release.yml 에서 떼어 냈다) — PR·대기열(`gh-readonly-queue/…` ref)에서 만든 캐시는 그 ref
   안에서만 쓰여 다른 PR 에 소용이 없고 10GB 만 먹는다. 잡은 이름마다(ci·backend·frontend·operator·classroom) 정확한 키를 `lookup-only` 로 보고
   **이미 있으면 받지도 굽지도 않는다** — ci·backend 는 키 파일(`docker/*.Dockerfile`·`backend/uv.lock`·`vendor/SHA256SUMS`·`pnpm-lock.yaml`)이, 세 앱은 그 앱의
   빌드 문맥이 바뀐 병합에서만 굽는다.
+  `pgtpl` 잡(#1575)은 pytest 조각의 시험 DB 템플릿 덤프를 채운다 — 키(`pgtpl-<마이그레이션·모델·앱 설정·db_template.py·uv.lock 해시>`)가 pr-check.yml 의 조각 잡 키와 글자까지 같고(`scripts/test_release_flow.py`),
+  키가 이미 있으면 아무것도 하지 않는다. 없으면 `sub-checks.sh pytest 1/1`(시험 파일 하나, `tests/test_cpu_speed.py`)로 템플릿을 만들어 `pgtpl.sh save` 가 남긴 덤프를 저장한다.
+  PR 검사의 `actions/cache`(복원·저장)는 그대로다 — 새 마이그레이션이 든 PR 은 같은 ref 의 다음 실행이, 아니면 main 의 이 키를 받는다.
   없으면 앞 세대(`bk-<이름>-` 접두사)를 복원해 `--output type=cacheonly` 로 층만 굽고 `/tmp/bk-new` 에 내보낸 뒤 복원 폴더 자리에 바꿔 끼워
   저장한다(actions/cache 의 버전은 경로로 갈려 같은 경로여야 PR 이 받는다, 한 세대만 남는다). 저장한 뒤 **같은 이름의 main 세대(`bk-<이름>-…`)를
   가장 새 것부터 세 앱 3개·ci·backend 2개만 남기고 `gh cache delete` 로 지운다**(#1137). PR 검사는 자기 커밋(대기열·PR 의 머지 커밋)의

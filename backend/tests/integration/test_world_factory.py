@@ -8,6 +8,7 @@ HTTP 로 한 번, 공장으로 한 번 지어(같은 입력·같은 멈춘 시�
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -118,3 +119,44 @@ def test_factory_builds_the_same_rows_as_the_http_flow(client, clock):
     for label in http_rows:
         assert factory_rows[label] == http_rows[label], label
 
+
+
+@pytest.mark.django_db
+def test_factory_publishes_a_contest_with_requirements_like_the_http_flow(client, clock):
+    """요구사항이 붙는 개최(필수·선택·가산, 배점, 숨김)도 뷰가 남기는 행과 같다."""
+
+    from tests.integration.test_source_readings import _publish_contest_over_http
+
+    category = Category.objects.create(name="라이프스타일")
+    landing_type = DeliverableType.objects.create(name="랜딩·원페이지", minimum_prize=500_000)
+    requirements = [
+        {"text": "로그인 기능이 있다", "grade": "required"},
+        {"text": "테스트가 있다", "grade": "optional", "points": 4},
+        {"text": "다크 모드가 있다", "grade": "bonus", "hidden": True},
+    ]
+    deadline = clock.now() + timedelta(hours=3)
+
+    snapshots = {}
+    for label in ("http", "factory"):
+        with transaction.atomic():
+            if label == "http":
+                sponsor, contest = _publish_contest_over_http(
+                    client, category=category, deliverable_type=landing_type, deadline_at=deadline, requirements=requirements
+                )
+            else:
+                sponsor, contest = factory.published_contest(
+                    category, landing_type, sponsor_uid="sponsor-1", sponsor_ci="sponsor-ci-1", deadline_at=deadline,
+                    prize=900_000, requirements=requirements,
+                )
+            assert contest["id"] and sponsor["access"]
+            snapshots[label] = _normalised_rows()
+            transaction.set_rollback(True)
+
+    http_rows, factory_rows = snapshots["http"], snapshots["factory"]
+    assert factory_rows.keys() == http_rows.keys(), {
+        "HTTP 에만": sorted(http_rows.keys() - factory_rows.keys()),
+        "공장에만": sorted(factory_rows.keys() - http_rows.keys()),
+    }
+    for label in http_rows:
+        assert factory_rows[label] == http_rows[label], label
+    assert [r["grade"] for r in http_rows["contests.Requirement"]] == ["required", "optional", "bonus"]

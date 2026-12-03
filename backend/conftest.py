@@ -34,6 +34,10 @@ from core.events import FakeEventBus
 from core.request_id import _current as _request_id_var
 from payments.adapters import FakePGAdapter
 from storage.adapters.fake import FakeStorageAdapter
+from tests.fast_flush import install as _install_fast_flush
+
+# `transaction=True` 시험의 뒷정리를 쓴 표만 비우는 길로(#1575, `tests/fast_flush.py`) — 시험 하나 뒤 0.28초 → 0.05초.
+_install_fast_flush()
 
 # --- 시험 하나의 CPU 한도 ----------------------------------------------------
 #
@@ -129,12 +133,19 @@ def pytest_runtest_call(item):
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(item, call):
     report = yield
+    if report.when == "setup":
+        item._codemit_setup_seconds = call.duration
     spent = getattr(item, "_codemit_cpu_seconds", None)
     if report.when == "call" and spent is not None:
         # junitxml 은 teardown 보고서의 user_properties 만 쓰고, pytest 는 보고서마다
         # item 의 목록을 복사한다 — item 에도 넣어야 junit 에 남는다(#701).
         item.user_properties.append(("cpu_seconds", round(spent, 3)))
         report.user_properties.append(("cpu_seconds", round(spent, 3)))
+        # 준비의 벽시계(#1575) — junit `time` 은 setup·call·teardown 의 합이라 고정 비용이 어디서 드는지 가를 수 없었다.
+        setup_seconds = getattr(item, "_codemit_setup_seconds", None)
+        if setup_seconds is not None:
+            item.user_properties.append(("setup_seconds", round(setup_seconds, 3)))
+            report.user_properties.append(("setup_seconds", round(setup_seconds, 3)))
         pace = _pace()
         if _CPU_LIMIT_SECONDS > 0 and spent > _CPU_LIMIT_SECONDS and report.passed:
             # 앞서 돈 시험들로 잰 실행기 속도만큼 한도를 늘려 준다(#1163·#1211) — 이 시험
@@ -152,6 +163,9 @@ def pytest_runtest_makereport(item, call):
                     " 원인을 찾아 줄인다; 한도를 늘리지 않는다."
                 )
         pace.record(_cpu_key(item.nodeid), spent)
+    elif report.when == "teardown":
+        # junitxml 은 teardown 보고서의 속성만 쓴다 — 정리의 벽시계도 여기 남긴다.
+        report.user_properties.append(("teardown_seconds", round(call.duration, 3)))
     return report
 
 

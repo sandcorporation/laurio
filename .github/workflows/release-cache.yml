@@ -106,6 +106,58 @@ jobs:
             --jq ".[] | select(.key | startswith(\"bk-$NAME-\")) | .id" | tail -n +"$((KEEP + 1))" |
             while read -r id; do gh cache delete "$id" && echo "지움 $id"; done || echo "::warning::앞 세대를 지우지 못했다"
 
+  # PR 검사 pytest 조각의 시험 DB 템플릿 덤프(#1575) — 같은 까닭으로 main 에서 채운다. PR·대기열 ref 에서 저장한 덤프는 다른 PR 이 못 읽어
+  # 조각 잡마다 마이그레이션(9~17초)을 다시 돌았다. 키는 pr-check.yml 의 pytest 조각 잡과 글자까지 같아야 한다(scripts/test_release_flow.py 가 견준다).
+  # 키가 이미 있으면 아무것도 하지 않는다(lookup-only). 없으면 PR 검사와 같은 길(`sub-checks.sh pytest`)에서 시험 파일 하나만 돌려 템플릿을
+  # 만들고(`pgtpl.sh save` 가 덤프를 남긴다) 그 키로 저장한다. 맞는지는 pytest 쪽 표(COMMENT)가 다시 따지므로 낡은 덤프도 틀린 스키마로 돌지 않는다.
+  pgtpl:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: release-cache-pgtpl
+      cancel-in-progress: false
+    env:
+      CODEMIT_CI_RUN_ID: gha-pgtpl-${{ github.run_id }}-${{ github.run_attempt }}
+      BUILDX_BAKE_ENTITLEMENTS_FS: "0"
+      CODEMIT_BK_CACHE: /tmp/bk
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - id: have
+        name: 이미 있나
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: /tmp/bk/pgtpl
+          key: pgtpl-${{ hashFiles('backend/**/migrations/*.py', 'backend/**/models.py', 'backend/**/models/*.py', 'backend/**/apps.py', 'backend/tests/db_template.py', 'backend/uv.lock') }}
+          lookup-only: true
+      - if: steps.have.outputs.cache-hit != 'true'
+        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+      - if: steps.have.outputs.cache-hit != 'true'
+        run: mkdir -p /tmp/bk/ci /tmp/bk/pgtpl
+      - if: steps.have.outputs.cache-hit != 'true'
+        name: 이미지 층 캐시 복원(ci)
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: /tmp/bk/ci
+          key: bk-ci-${{ hashFiles('docker/ci.Dockerfile','backend/uv.lock','vendor/SHA256SUMS','pnpm-lock.yaml') }}
+          restore-keys: bk-ci-
+      - if: steps.have.outputs.cache-hit != 'true'
+        name: 템플릿 만들기(시험 파일 하나, 덤프는 pgtpl.sh 가 남긴다)
+        env:
+          CODEMIT_PGTPL_CACHE: /tmp/bk/pgtpl
+          CODEMIT_PYTEST_FILES: tests/test_cpu_speed.py
+        run: bash scripts/ci/sub-checks.sh pytest 1/1
+      - if: steps.have.outputs.cache-hit != 'true'
+        name: 덤프가 있나
+        run: test -s /tmp/bk/pgtpl/template.dump
+      - if: steps.have.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: /tmp/bk/pgtpl
+          key: pgtpl-${{ hashFiles('backend/**/migrations/*.py', 'backend/**/models.py', 'backend/**/models/*.py', 'backend/**/apps.py', 'backend/tests/db_template.py', 'backend/uv.lock') }}
+
   # e2e 의 pnpm 저장소 캐시 — 위와 같은 까닭으로 main 에서 채운다. 키·경로는 pr-check.yml 의 e2e 잡과 같다.
   # Playwright 브라우저는 캐시하지 않는다 — e2e 는 브라우저가 든 공식 이미지에서 돈다(#1109).
   cache-node:
