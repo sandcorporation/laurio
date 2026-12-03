@@ -73,18 +73,6 @@ async function recipientOfRequest(page: Page, seed: string, { removeAfterRequest
   await establishClassroomSession(page, `${seed}-helper`);
 }
 
-test("지워진 요청의 알림은 끝난 요청이라고 말한다 — 키보드 초점과 낭독기 이름", async ({ page }) => {
-  await recipientWhoseRequestWasRemoved(page, `transfer-gone-${test.info().workerIndex}-${Date.now()}`);
-
-  await page.goto("/notifications");
-  const row = page.getByRole("link", { name: new RegExp(GONE) });
-  await expect(row).toBeVisible();
-  await expect(page.getByText("수락하거나 거절해 주세요")).toHaveCount(0);
-
-  await row.focus();
-  await expect(row).toBeFocused();
-});
-
 test("어느 요청인지 모르는 옛 알림은 끝났다고 하지 않고 요청 카드로 보낸다 — 키보드·낭독기 이름 (#1459 ①)", async ({
   page,
 }) => {

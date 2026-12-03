@@ -4,7 +4,7 @@
 #
 #   frontend/scripts/e2e-two-pass.sh <public|operator|classroom|all> [playwright 인자…]
 #
-# ① `--grep-invert @exclusive` — 일꾼 수는 PLAYWRIGHT_WORKERS(없으면 playwright.config 의 기본값).
+# ① `--grep-invert @exclusive` — 일꾼은 하나다(playwright.config.ts).
 # ② `--grep @exclusive --workers=1` — 전역 상태를 건드리는 스펙을 일꾼 하나로 따로.
 # 첫 패스가 붉어도 둘째 패스를 돈다 — 한 번의 실행에서 실패를 더 많이 남기려는 것이다(#700).
 # 어느 쪽이든 붉으면 그 종료코드로 끝난다.
@@ -42,7 +42,7 @@ elif [ "$target" = classroom ]; then
 fi
 
 # E2E_TIMINGS_DIR(절대 경로)가 있으면 패스마다 Playwright JSON 리포트를 `<대상>[-exclusive].json` 으로 남긴다(#1112) —
-# scripts/ci/e2e_durations.py 가 읽어 e2e 조각을 시간으로 나누는 기록을 만든다.
+# 느린 시험 상위를 가려 줄일 몫을 정하는 데 쓴다(docs/ops/ci-speed.md) — 시험을 조각으로 나누는 데 쓰지 않는다.
 first_json=""; second_json=""
 if [ -n "${E2E_TIMINGS_DIR:-}" ]; then
   mkdir -p "$E2E_TIMINGS_DIR"

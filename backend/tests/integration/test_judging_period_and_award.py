@@ -24,13 +24,13 @@ from unittest.mock import patch
 
 import pytest
 from django.conf import settings
-from tests import clock
+from tests import clock, world_factory
 
 from awards.models import Award
 from contests.models import Category, Contest, DeliverableType, JudgingExtensionPayment
 from core.models import ClockOverride
 from core.scans import SCAN_REGISTRY
-from payments.adapters import FakePGAdapter, PGError, PGTimeoutError
+from payments.adapters import FakePGAdapter
 from policies.scope import current_policy
 
 TICK_URL = "/api/internal/tick"
@@ -51,14 +51,9 @@ def _freeze(at):
 
 
 def _login(client, uid="dev-1", email=None):
-    email = email or f"{uid}@example.com"
-    response = client.post(
-        "/api/auth/social/kakao/login",
-        data={"access_token": f"{uid}:{email}"},
-        content_type="application/json",
-    )
-    assert response.status_code == 200
-    return response.json()
+    """소셜 로그인(`POST /auth/social/kakao/login`)과 같은 결과 — 준비라 공장이 짓는다(`tests/world_factory.py`)."""
+
+    return {**world_factory.user(uid, email=email), "token_type": "bearer"}
 
 
 def _auth_header(access: str) -> dict:
@@ -77,11 +72,9 @@ def _verify(client, access: str, *, ci: str, name: str = "사람", birth: str = 
 
 
 def _verified_user(client, uid: str, ci: str) -> dict:
-    pair = _login(client, uid=uid)
-    _verify(client, pair["access"], ci=ci)
-    me = client.get("/api/accounts/me", **_auth_header(pair["access"]))
-    assert me.status_code == 200
-    return {"access": pair["access"], "user_id": me.json()["id"]}
+    """준비다 — 공장이 짓는다(`tests/world_factory.py`)."""
+
+    return world_factory.verified_user(uid, ci)
 
 
 def _sign(*, webhook_id: str, order_id: str, status: str) -> str:
@@ -100,55 +93,22 @@ def _publish_contest(
     deadline_at=None,
     requirements=None,
 ) -> tuple[dict, dict]:
-    sponsor = _verified_user(client, sponsor_uid, sponsor_ci)
-    # 표시 이름이 없으면 결제 시작이 422로 막힌다(#447).
-    profile_resp = client.post(
-        "/api/accounts/sponsor-profile",
-        data={"display_name": f"{sponsor_uid} 개최자"},
-        content_type="application/json",
-        **_auth_header(sponsor["access"]),
+    """준비를 공장이 짓는다(`tests/world_factory.py`) — 요구사항이 붙어도 같다(뷰가 남기는 행과 같은지는 `test_world_factory.py` 가 견준다).
+    요구사항이 있으면 시험이 요구사항 번호를 읽을 수 있게 공개 상세(GET)를 한 번 받는다."""
+
+    sponsor, contest = world_factory.published_contest(
+        category,
+        deliverable_type,
+        sponsor_uid=sponsor_uid,
+        sponsor_ci=sponsor_ci,
+        deadline_at=deadline_at or (clock.now() + timedelta(days=7)),
+        requirements=requirements,
     )
-    assert profile_resp.status_code == 200, profile_resp.content
-    deadline_at = deadline_at or (clock.now() + timedelta(days=7))
-
-    response = client.post(
-        CONTESTS_URL,
-        data={
-            "title": f"{sponsor_uid}의 공모전",
-            "category_id": category.id,
-            "deliverable_type_ids": [deliverable_type.id],
-            "prize": 1_000_000,
-            "deadline_at": deadline_at.isoformat(),
-            "requirements": requirements or [],
-        },
-        content_type="application/json",
-        **_auth_header(sponsor["access"]),
-    )
-    assert response.status_code == 200, response.content
-    contest = response.json()
-
-    payment_resp = client.post(
-        PAYMENTS_URL,
-        data={"contest_id": contest["id"]},
-        content_type="application/json",
-        **_auth_header(sponsor["access"]),
-    )
-    assert payment_resp.status_code == 201
-    payment = payment_resp.json()
-
-    webhook_id = f"wh-{contest['id']}-{uuid.uuid4().hex}"
-    body = {"webhook_id": webhook_id, "order_id": payment["order_id"], "status": "paid"}
-    body["signature"] = _sign(webhook_id=webhook_id, order_id=payment["order_id"], status="paid")
-    webhook_resp = client.post(
-        f"{PAYMENTS_URL}/webhook", data=body, content_type="application/json"
-    )
-    assert webhook_resp.status_code == 200
-
-    detail = client.get(f"{CONTESTS_URL}/{contest['id']}")
-    assert detail.status_code == 200
-    contest = detail.json()
-    assert contest["status"] == "published"
-
+    if requirements:
+        detail = client.get(f"{CONTESTS_URL}/{contest['id']}")
+        assert detail.status_code == 200, detail.content
+        contest = detail.json()
+        assert contest["status"] == "published"
     return sponsor, contest
 
 
@@ -157,6 +117,14 @@ def _source_object_key(contest_id: int, developer_user_id: int) -> str:
 
 
 def _submit(client, dev: dict, contest_id: int, *, requirement_responses=None) -> dict:
+    """자가 응답이 없으면 공장이 짓는다. 응답이 붙는 제출은 뷰의 검증이 얽혀 HTTP 로 남긴다."""
+
+    if requirement_responses:
+        return _submit_over_http(client, dev, contest_id, requirement_responses=requirement_responses)
+    return world_factory.submit(dev, contest_id)
+
+
+def _submit_over_http(client, dev: dict, contest_id: int, *, requirement_responses=None) -> dict:
     response = client.post(
         f"{CONTESTS_URL}/{contest_id}/submissions",
         data={"assets": [{"kind": "source", "value": _source_object_key(contest_id, dev["user_id"])}], "requirement_responses": requirement_responses or []},
@@ -168,10 +136,7 @@ def _submit(client, dev: dict, contest_id: int, *, requirement_responses=None) -
 
 
 def _close_contest(client, contest: dict, *, deadline) -> None:
-    _freeze(deadline + timedelta(minutes=1))
-    tick_resp = client.post(TICK_URL, **_internal_headers())
-    assert tick_resp.status_code == 200
-    assert Contest.objects.get(id=contest["id"]).status == Contest.Status.CLOSED
+    world_factory.close_contest(contest, deadline=deadline)
 
 
 def _initiate_extension(client, sponsor: dict, contest_id: int) -> dict:
@@ -386,8 +351,8 @@ def test_firing_tick_twice_ends_judging_period_only_once(client, category, landi
 
     assert first.status_code == 200
     assert second.status_code == 200
-    first_matches = [t for t in first.json()["rows"] if t["pk"] == contest["id"]]
-    second_matches = [t for t in second.json()["rows"] if t["pk"] == contest["id"]]
+    first_matches = [t for t in first.json()["rows"] if t.get("pk") == contest["id"]]
+    second_matches = [t for t in second.json()["rows"] if t.get("pk") == contest["id"]]
     assert len(first_matches) == 1
     assert second_matches == []
     assert Contest.objects.get(id=contest["id"]).status == Contest.Status.JUDGING_ENDED

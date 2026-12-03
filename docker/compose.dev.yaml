@@ -3,7 +3,9 @@
 #   docker compose -f docker/compose.dev.yaml up
 #
 # 공개 포트는 다른 프로젝트와 부딪히지 않도록 기본값을 비켜 잡았고 환경변수로 바꿀 수 있다.
-name: codemit-dev
+# 이름을 고정하지 않는다(#1589). 고정하면 `-p` 없는 compose 명령이 어느 워크트리에서든 공용 스택(codemit-dev)을
+# 겨눠 `down -v` 가 남의 볼륨을 지운다. 이름은 dev-env.sh 가 내보내는 COMPOSE_PROJECT_NAME 이나 `-p` 로만 받는다.
+name: ${COMPOSE_PROJECT_NAME:?이름이 없다 — eval "$(sh docker/dev-env.sh)" 를 먼저 한다}
 
 x-postgres-env: &default-postgres-env
   POSTGRES_DB: codemit
@@ -437,9 +439,11 @@ services:
       backend:
         condition: service_started
     environment:
-      # 스토어는 /pnpm/store 볼륨이다 — 이 줄이 없으면 pnpm 이 저장소(/app, 호스트 바인드 마운트)
-      # 아래 .pnpm-store 에 root 로 써서 워크트리를 못 지운다(#1220). /pnpm/store 마운트는 그 자리를 위한 것이다.
+      # 스토어는 /pnpm/store(기계 공용 외부 볼륨) 다 — 이 줄이 없으면 pnpm 이 저장소(/app, 호스트 바인드 마운트)
+      # 아래 .pnpm-store 에 root 로 써서 워크트리를 못 지운다(#1220). store 와 node_modules 가 다른 마운트라
+      # 하드링크는 EXDEV 로 막히니(#1571) 처음부터 copy 로 가져온다 — 시도했다 실패하는 호출을 건너뛴다.
       npm_config_store_dir: /pnpm/store
+      npm_config_package_import_method: copy
       # 로그인이 끝나고 강의실로 돌려보낼 때 대조하는 허용목록(#297 후속).
       # 강의실 컨테이너가 읽는 것과 **같은 `.env` 줄**이다(CODEMIT_OPERATOR_ORIGIN 과
       # 같은 원칙) — 어긋나면 복귀가 조용히 안 되고 사람은 공개 앱에 남는다.
@@ -477,14 +481,19 @@ services:
       - "${CODEMIT_WEB_PORT:-53000}:3000"
     volumes:
       # 저장소 전체를 마운트한다(운영자 앱 04 #62부터) — pnpm 워크스페이스의
-      # 락파일·workspace 정의가 저장소 루트에 있고, frontend/가 그 워크스페이스
-      # 멤버 중 하나라서 frontend/만 떼어 마운트하면 `pnpm install`이 워크스페이스
-      # 형태를 볼 수 없다. node_modules 는 이미지 것을 쓰도록 이름 있는 볼륨으로
-      # 가린다 — 호스트(Windows)와 이미지(리눅스)의 바이너리가 다르다.
-      - ..:/app
+      # 락파일·workspace 정의가 저장소 루트에 있고, 세 앱이 그 멤버라서 앱 디렉터리만
+      # 떼어 마운트하면 `pnpm install`이 워크스페이스 형태를 볼 수 없다.
+      #
+      # **세 앱 서비스는 같은 node_modules 볼륨 아홉(`codemit-dev-ws-*`)을 함께 쓴다**(#1571).
+      # 워크스페이스 멤버마다 자기 node_modules(심볼릭 링크 모음)를 갖고 호스트(Windows·mac)와
+      # 이미지(리눅스)의 바이너리가 다르므로 멤버 하나도 빠짐없이 볼륨으로 가린다 — 하나라도 빠지면
+      # 컨테이너의 `pnpm install` 이 호스트 바인드 마운트에 root 로 쓴다(#166). 새 워크스페이스
+      # 패키지를 더하면 **세 서비스의 이 목록과 파일 하단 선언**에 같은 줄을 더한다.
+      # 그래서 설치도 한 번이다 — 첫 서비스가 워크스페이스 전체를 깔고 나머지 둘은 "Already up to date".
+      #
       # 이름 있는 볼륨이다 — 익명이면 컨테이너를 다시 만들 때 옛 것이 승계되는데,
       # 이름이 없으면 그것만 골라 지울 수가 없어 down -v(= dev DB·MinIO 소실)까지
-      # 가야 한다. 이름이 있으면 하나만 버리고 나머지는 지킬 수 있다:
+      # 가야 한다. `.next` 는 앱마다 따로다 — 하나만 버리고 나머지는 지킬 수 있다:
       #
       #   docker compose -f docker/compose.dev.yaml rm -sf frontend
       #   docker volume rm codemit-dev_codemit-dev-web-next
@@ -495,27 +504,21 @@ services:
       # 낸다(실제로 겪었다). 프로덕션 빌드 확인은 CI 가 하고, 로컬에서 필요하면
       # 일회용 컨테이너에서 돌린다.
       #
-      # 워크스페이스 멤버마다 자기 node_modules(심볼릭 링크 모음)를 갖는다 —
-      # 루트 것 하나만 가리면 frontend/·packages/* 밑에는 여전히 호스트
-      # 바인드 마운트가 그대로 남아 옛(또는 없는) node_modules 가 노출된다.
-      - codemit-dev-web-node-modules:/app/node_modules
-      - codemit-dev-web-frontend-node-modules:/app/frontend/node_modules
-      - codemit-dev-web-banned-words-node-modules:/app/packages/banned-words/node_modules
-      - codemit-dev-web-shared-node-modules:/app/packages/bff-shared/node_modules
-      - codemit-dev-web-bff-client-node-modules:/app/packages/bff-client/node_modules
-      - codemit-dev-web-markdown-node-modules:/app/packages/markdown/node_modules
-      - codemit-dev-web-route-audit-node-modules:/app/packages/route-audit/node_modules
+      # `pnpm-store` 는 **기계 하나에 하나**인 외부 볼륨 `codemit-pnpm-store` 다 — 스택·앱이 달라도
+      # 같은 store 를 쓰니 두 번째 스택부터는 레지스트리에서 받지 않는다(`docker/dev-env.sh` 가 없으면 만든다).
+      # store 와 node_modules 는 서로 다른 마운트라 하드링크가 안 되므로(EXDEV) `copy` 로 가져온다.
+      - ..:/app
+      - codemit-dev-ws-root-node-modules:/app/node_modules
+      - codemit-dev-ws-frontend-node-modules:/app/frontend/node_modules
+      - codemit-dev-ws-operator-node-modules:/app/operator/node_modules
+      - codemit-dev-ws-classroom-node-modules:/app/classroom/node_modules
+      - codemit-dev-ws-banned-words-node-modules:/app/packages/banned-words/node_modules
+      - codemit-dev-ws-bff-shared-node-modules:/app/packages/bff-shared/node_modules
+      - codemit-dev-ws-bff-client-node-modules:/app/packages/bff-client/node_modules
+      - codemit-dev-ws-markdown-node-modules:/app/packages/markdown/node_modules
+      - codemit-dev-ws-route-audit-node-modules:/app/packages/route-audit/node_modules
       - codemit-dev-web-next:/app/frontend/.next
-      # node_modules 볼륨은 처음 만들어질 때 딱 한 번만 이미지 내용으로 채워진다
-      # (도커의 명명된 볼륨 규칙). 그래서 이미 떠 있는 스택에 `pnpm add` 로 의존성을
-      # 새로 추가하고 `up -d --build` 만 돌리면, 이미지는 새 패키지를 담고 있어도
-      # 컨테이너는 볼륨에 남은 옛 node_modules 를 계속 쓴다 — globals.css 의
-      # `@import "tailwindcss"` 같은 새 의존성이 컴파일에서 조용히 실패하고,
-      # /healthz 는 백엔드 도달만 보므로 200 을 내려 CI 대기 스텝이 이 실패를
-      # 가린다(실제로 겪었다). 그래서 backend 의 migrate 패턴처럼 컨테이너가 뜰
-      # 때마다 lockfile 기준으로 스스로 수렴시킨다 — 볼륨이 비어 있든 오래됐든
-      # 매번 같은 상태로 맞춰지므로 수동 볼륨 삭제가 필요 없다.
-      - codemit-dev-web-pnpm-store:/pnpm/store
+      - pnpm-store:/pnpm/store
     # CI=true 는 install 에만 건다 — pnpm 이 낯선(이 시나리오에서는 옛) node_modules 를
     # 정리할 때 TTY 확인을 요구해(ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY) 실제로
     # 막혔다. 이 컨테이너는 TTY 없이 백그라운드로 뜬다. `pnpm dev` 자체에는 걸지
@@ -524,32 +527,23 @@ services:
     # install은 워크스페이스 루트(/app)에서, dev는 이 앱 디렉터리(이미지의
     # WORKDIR인 /app/frontend, frontend.Dockerfile 참고)에서 돈다.
     #
-    # **`--filter codemit-frontend...`를 반드시 쓴다**(코드리뷰 지적, 두 번 재현된
-    # 사고). 필터 없는 평범한 `pnpm install`은 워크스페이스 전체(operator/까지)를
-    # 설치한다 — 이 컨테이너는 `/app/operator/node_modules`를 볼륨으로 가리지
-    # 않으므로, 그 설치가 호스트에 바인드 마운트된 `operator/node_modules`에
-    # 리눅스 산출물을 그대로 쓴다. `operator` 서비스도 대칭으로
-    # `/app/frontend/node_modules`를 가리지 않아 반대 방향으로 같은 사고가
-    # 난다 — 실제로 스택을 띄운 뒤 호스트에서 `pnpm install --frozen-lockfile`을
-    # 돌리면 "Already up to date"를 찍으면서도 `playwright: not found`가 나는
-    # 것으로 재현된다(호스트가 기대하는 Windows 바이너리가 컨테이너의 리눅스
-    # 산출물로 조용히 덮인 것이다 — pnpm의 최신성 판정은 락파일 해시만 보지
-    # 실제 바이너리 플랫폼은 보지 않는다). `--filter <패키지>...`는 그 패키지와
-    # 그 워크스페이스 의존성(codemit-frontend는 @codemit/bff-shared·@codemit/bff-client)만 설치 대상에
-    # 넣는다 — operator/는 필터링 대상 밖이라 이 컨테이너가 그 디렉터리를 아예
-    # 건드리지 않는다(`pnpm install --filter codemit-frontend... --frozen-lockfile`
-    # 을 직접 돌려 "Scope: 3 of 5 workspace projects"로 확인했다 — bff-client 가 늘며 수도 늘었다). 두 컨테이너가
-    # 서로의 node_modules를 볼륨으로 가리는 것보다 이 편이 근본적이다 — 애초에
-    # 쓰지 않는 디렉터리를 아예 쓰지 않게 만든다.
+    # install 은 워크스페이스 **전체**를 한 번에 깐다(필터 없음, #1571). 세 서비스가 같은 node_modules 볼륨을 쓰고
+    # 멤버 디렉터리를 전부 볼륨으로 가리므로 호스트로 새지 않는다 — 예전에 필터(`--filter codemit-frontend...`)를
+    # 둔 까닭(앱마다 볼륨이 달라 안 가린 다른 앱 디렉터리에 root 로 쓰는 사고)이 없어졌다.
     #
-    # `--force`는 그대로 남긴다 — 이 서비스 자신의 node_modules 볼륨이 어떤
-    # 이유로든(중단된 install, 이미지 교체 등) 반쪽짜리 상태로 남아 있어도 매번
-    # 완전히 다시 링크해 같은 결과로 수렴시킨다(#63 커밋 메시지에 남긴 최초
-    # 재현). `--filter`가 사고의 근본 원인(다른 앱 디렉터리를 건드리는 것)을
-    # 막고, `--force`는 이 앱 자신의 디렉터리가 스스로 망가졌을 때의 복원력이다
-    # — 서로 다른 문제를 막는다.
+    # `flock` 은 store 볼륨 안의 잠금 파일이다 — 같은 스택의 세 서비스도, 다른 스택도 설치는 한 번에
+    # 하나만 돈다(디스크·네트워크를 한꺼번에 때리지 않는다). 잠금을 잡고 보면 앞 서비스가 이미 깔아 둬서
+    # 보통 "Already up to date" 로 1~2초에 끝난다.
+    #
+    # `--force` 는 첫 시도에 쓰지 않는다 — 켜면 매 기동마다 모든 패키지를 다시 링크해(2GB 복사) 느리다.
+    # 반쪽짜리로 남은 node_modules(중단된 install, 이미지 교체)는 첫 시도가 실패하면 그때 `--force` 로
+    # 완전히 다시 링크해 같은 결과로 수렴시킨다(#63 에서 처음 재현한 복원력은 그대로다).
+    # CI=true 는 install 에만 건다 — pnpm 이 낯선 node_modules 를 정리할 때 TTY 확인을 요구해
+    # (ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY) 막혔다. `pnpm dev` 자체에는 걸지 않는다.
+    # dev 는 이 앱 디렉터리(이미지의 WORKDIR 인 /app/frontend)에서 돈다.
     command: >
-      sh -c "cd /app && CI=true pnpm install --filter codemit-frontend... --frozen-lockfile --force &&
+      sh -c "cd /app &&
+             flock -w 1800 /pnpm/store/.codemit-install.lock sh -c 'CI=true pnpm install --frozen-lockfile || CI=true pnpm install --frozen-lockfile --force' &&
              cd /app/frontend && exec pnpm dev"
 
   # 운영자 앱(#63, ADR-0019/0021) — 공개 앱과 다른 오리진으로 뜬다. 같은
@@ -564,9 +558,11 @@ services:
       backend:
         condition: service_started
     environment:
-      # 스토어는 /pnpm/store 볼륨이다 — 이 줄이 없으면 pnpm 이 저장소(/app, 호스트 바인드 마운트)
-      # 아래 .pnpm-store 에 root 로 써서 워크트리를 못 지운다(#1220). /pnpm/store 마운트는 그 자리를 위한 것이다.
+      # 스토어는 /pnpm/store(기계 공용 외부 볼륨) 다 — 이 줄이 없으면 pnpm 이 저장소(/app, 호스트 바인드 마운트)
+      # 아래 .pnpm-store 에 root 로 써서 워크트리를 못 지운다(#1220). store 와 node_modules 가 다른 마운트라
+      # 하드링크는 EXDEV 로 막히니(#1571) 처음부터 copy 로 가져온다 — 시도했다 실패하는 호출을 건너뛴다.
       npm_config_store_dir: /pnpm/store
+      npm_config_package_import_method: copy
       CODEMIT_API_BASE_URL: http://backend:8000
       # dev에서는 비워 둔다 — backend/config/settings.py의 OPERATOR_WEB_ORIGIN도
       # dev에서는 비어 있고(IS_DEPLOYED_ENVIRONMENT가 아니라서 부팅 가드가 걸리지
@@ -580,22 +576,21 @@ services:
       - "${CODEMIT_OPERATOR_WEB_PORT:-53001}:3000"
     volumes:
       - ..:/app
-      - codemit-dev-operator-node-modules:/app/node_modules
-      - codemit-dev-operator-app-node-modules:/app/operator/node_modules
-      - codemit-dev-operator-shared-node-modules:/app/packages/bff-shared/node_modules
-      - codemit-dev-operator-bff-client-node-modules:/app/packages/bff-client/node_modules
-      - codemit-dev-operator-route-audit-node-modules:/app/packages/route-audit/node_modules
+      - codemit-dev-ws-root-node-modules:/app/node_modules
+      - codemit-dev-ws-frontend-node-modules:/app/frontend/node_modules
+      - codemit-dev-ws-operator-node-modules:/app/operator/node_modules
+      - codemit-dev-ws-classroom-node-modules:/app/classroom/node_modules
+      - codemit-dev-ws-banned-words-node-modules:/app/packages/banned-words/node_modules
+      - codemit-dev-ws-bff-shared-node-modules:/app/packages/bff-shared/node_modules
+      - codemit-dev-ws-bff-client-node-modules:/app/packages/bff-client/node_modules
+      - codemit-dev-ws-markdown-node-modules:/app/packages/markdown/node_modules
+      - codemit-dev-ws-route-audit-node-modules:/app/packages/route-audit/node_modules
       - codemit-dev-operator-next:/app/operator/.next
-      - codemit-dev-operator-pnpm-store:/pnpm/store
-    # frontend 서비스 command 주석 참고 — `--filter codemit-operator...`가 이
-    # 컨테이너의 install이 frontend/node_modules를 건드리지 않게 막는다(이
-    # 서비스가 그 디렉터리를 볼륨으로 가리지 않으므로, 필터 없이는 호스트에
-    # 바인드 마운트된 frontend/node_modules에 리눅스 산출물을 그대로 쓴다 —
-    # 코드리뷰가 호스트에서 직접 재현한 사고). `--force`는 이 앱 자신의
-    # node_modules 볼륨이 반쪽짜리 상태로 남아 있을 때의 복원력으로 별개로
-    # 남긴다.
+      - pnpm-store:/pnpm/store
+    # frontend 서비스 command 주석 참고 — 워크스페이스 전체 install 을 잠금 안에서 한다.
     command: >
-      sh -c "cd /app && CI=true pnpm install --filter codemit-operator... --frozen-lockfile --force &&
+      sh -c "cd /app &&
+             flock -w 1800 /pnpm/store/.codemit-install.lock sh -c 'CI=true pnpm install --frozen-lockfile || CI=true pnpm install --frozen-lockfile --force' &&
              cd /app/operator && exec pnpm dev"
 
   # 강의실(#276, ADR-0037) — 공개 앱·운영자 앱과 다른 오리진으로 뜬다. 같은
@@ -611,9 +606,11 @@ services:
       events:
         condition: service_started
     environment:
-      # 스토어는 /pnpm/store 볼륨이다 — 이 줄이 없으면 pnpm 이 저장소(/app, 호스트 바인드 마운트)
-      # 아래 .pnpm-store 에 root 로 써서 워크트리를 못 지운다(#1220). /pnpm/store 마운트는 그 자리를 위한 것이다.
+      # 스토어는 /pnpm/store(기계 공용 외부 볼륨) 다 — 이 줄이 없으면 pnpm 이 저장소(/app, 호스트 바인드 마운트)
+      # 아래 .pnpm-store 에 root 로 써서 워크트리를 못 지운다(#1220). store 와 node_modules 가 다른 마운트라
+      # 하드링크는 EXDEV 로 막히니(#1571) 처음부터 copy 로 가져온다 — 시도했다 실패하는 호출을 건너뛴다.
       npm_config_store_dir: /pnpm/store
+      npm_config_package_import_method: copy
       CODEMIT_API_BASE_URL: http://backend:8000
       # 실시간 신호 SSE(ADR-0046, #379)만 이 주소로 간다 — 나머지 API는 전부
       # 위 `backend`(동기 gunicorn/runserver)를 그대로 친다. 강의실 BFF가
@@ -637,20 +634,21 @@ services:
       - "${CODEMIT_CLASSROOM_WEB_PORT:-53002}:3000"
     volumes:
       - ..:/app
-      - codemit-dev-classroom-node-modules:/app/node_modules
-      - codemit-dev-classroom-app-node-modules:/app/classroom/node_modules
-      - codemit-dev-classroom-banned-words-node-modules:/app/packages/banned-words/node_modules
-      - codemit-dev-classroom-shared-node-modules:/app/packages/bff-shared/node_modules
-      - codemit-dev-classroom-bff-client-node-modules:/app/packages/bff-client/node_modules
-      - codemit-dev-classroom-markdown-node-modules:/app/packages/markdown/node_modules
-      - codemit-dev-classroom-route-audit-node-modules:/app/packages/route-audit/node_modules
+      - codemit-dev-ws-root-node-modules:/app/node_modules
+      - codemit-dev-ws-frontend-node-modules:/app/frontend/node_modules
+      - codemit-dev-ws-operator-node-modules:/app/operator/node_modules
+      - codemit-dev-ws-classroom-node-modules:/app/classroom/node_modules
+      - codemit-dev-ws-banned-words-node-modules:/app/packages/banned-words/node_modules
+      - codemit-dev-ws-bff-shared-node-modules:/app/packages/bff-shared/node_modules
+      - codemit-dev-ws-bff-client-node-modules:/app/packages/bff-client/node_modules
+      - codemit-dev-ws-markdown-node-modules:/app/packages/markdown/node_modules
+      - codemit-dev-ws-route-audit-node-modules:/app/packages/route-audit/node_modules
       - codemit-dev-classroom-next:/app/classroom/.next
-      - codemit-dev-classroom-pnpm-store:/pnpm/store
-    # frontend·operator 서비스 command 주석 참고 — `--filter codemit-classroom...`가
-    # 이 컨테이너의 install이 frontend/operator의 node_modules를 건드리지 않게
-    # 막는다(이 서비스가 그 디렉터리들을 볼륨으로 가리지 않으므로).
+      - pnpm-store:/pnpm/store
+    # frontend 서비스 command 주석 참고 — 워크스페이스 전체 install 을 잠금 안에서 한다.
     command: >
-      sh -c "cd /app && CI=true pnpm install --filter codemit-classroom... --frozen-lockfile --force &&
+      sh -c "cd /app &&
+             flock -w 1800 /pnpm/store/.codemit-install.lock sh -c 'CI=true pnpm install --frozen-lockfile || CI=true pnpm install --frozen-lockfile --force' &&
              cd /app/classroom && exec pnpm dev"
 
 # 에이전트 실행기 전용 내부 네트워크(#998) — 밖으로 나가는 길이 없다. llm-proxy 만 이쪽과 default 에 함께 붙는다.
@@ -661,30 +659,23 @@ networks:
 volumes:
   codemit-dev-redis:
   codemit-dev-db:
-  codemit-dev-web-node-modules:
-  codemit-dev-web-frontend-node-modules:
-  codemit-dev-web-banned-words-node-modules:
-  codemit-dev-web-shared-node-modules:
-  codemit-dev-web-bff-client-node-modules:
-  codemit-dev-web-markdown-node-modules:
-  codemit-dev-web-route-audit-node-modules:
+  # 세 앱이 같이 쓰는 워크스페이스 node_modules(#1571) — 앱 디렉터리와 패키지마다 하나, 스택마다 한 벌.
+  codemit-dev-ws-root-node-modules:
+  codemit-dev-ws-frontend-node-modules:
+  codemit-dev-ws-operator-node-modules:
+  codemit-dev-ws-classroom-node-modules:
+  codemit-dev-ws-banned-words-node-modules:
+  codemit-dev-ws-bff-shared-node-modules:
+  codemit-dev-ws-bff-client-node-modules:
+  codemit-dev-ws-markdown-node-modules:
+  codemit-dev-ws-route-audit-node-modules:
   codemit-dev-web-next:
-  codemit-dev-web-pnpm-store:
-  codemit-dev-operator-node-modules:
-  codemit-dev-operator-app-node-modules:
-  codemit-dev-operator-shared-node-modules:
-  codemit-dev-operator-bff-client-node-modules:
-  codemit-dev-operator-route-audit-node-modules:
   codemit-dev-operator-next:
-  codemit-dev-operator-pnpm-store:
-  codemit-dev-classroom-node-modules:
-  codemit-dev-classroom-app-node-modules:
-  codemit-dev-classroom-banned-words-node-modules:
-  codemit-dev-classroom-shared-node-modules:
-  codemit-dev-classroom-bff-client-node-modules:
-  codemit-dev-classroom-markdown-node-modules:
-  codemit-dev-classroom-route-audit-node-modules:
   codemit-dev-classroom-next:
-  codemit-dev-classroom-pnpm-store:
+  # pnpm store — 기계 공용(스택 이름에 묶이지 않는다). 외부 볼륨이라 `down -v` 가 지우지 않는다.
+  # 없으면 `docker volume create codemit-pnpm-store` (docker/dev-env.sh 가 대신 만든다).
+  pnpm-store:
+    external: true
+    name: codemit-pnpm-store
   codemit-dev-minio:
   codemit-dev-search:

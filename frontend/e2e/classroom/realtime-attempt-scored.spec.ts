@@ -36,27 +36,13 @@ test("제출 화면을 연 채로 채점이 끝나면 새로고침 없이 「통
     data: { name: `실시간 갱신 테스트 클래스 ${Date.now()}`, instructor_display_name: "강사" },
   });
   expect(classResponse.ok()).toBeTruthy();
-  const classId = (await classResponse.json()).id as number;
+  const { id: classId, join_code: joinCode } = (await classResponse.json()) as { id: number; join_code: string };
 
   const problemResponse = await instructorApi.post(`/api/backend/classroom/classes/${classId}/problems`, {
-    data: { title: "1주차", submission_formats: ["repository"] },
+    data: { title: "1주차", submission_formats: ["repository"], checklist_items: [{ label: marker, required: true }], open: true },
   });
   expect(problemResponse.ok()).toBeTruthy();
   const problemId = (await problemResponse.json()).id as number;
-
-  const checklistResponse = await instructorApi.post(
-    `/api/backend/classroom/classes/${classId}/problems/${problemId}/checklist-items`,
-    { data: { label: marker, required: true } },
-  );
-  expect(checklistResponse.ok()).toBeTruthy();
-
-  const openResponse = await instructorApi.post(
-    `/api/backend/classroom/classes/${classId}/problems/${problemId}/open`,
-  );
-  expect(openResponse.ok()).toBeTruthy();
-
-  const classDetailResponse = await instructorApi.get(`/api/backend/classroom/classes/${classId}`);
-  const joinCode = (await classDetailResponse.json()).join_code as string;
 
   await establishClassroomSession(page, `${seed}-participant`);
   const joinResponse = await classroomApi(page).post(`/api/backend/classroom/join/${joinCode}`, {

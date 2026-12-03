@@ -21,18 +21,12 @@ test("로그아웃 상태로 가입 링크를 열고 로그인하면 같은 가�
     data: { name: className, instructor_display_name: "김소유" },
   });
   expect(created.ok()).toBeTruthy();
-  const classId = (await created.json()).id as number;
-  const base = `/api/backend/classroom/classes/${classId}`;
-  const problem = await api.post(`${base}/problems`, {
-    data: { title: "첫 문제", submission_formats: ["repository"] },
+  const { id: classId, join_code: joinCode } = (await created.json()) as { id: number; join_code: string };
+  // 항목과 열기까지 문제 만들기 한 번에 담는다 — 준비 호출 하나가 35~45ms 라 줄인 만큼 번다.
+  const problem = await api.post(`/api/backend/classroom/classes/${classId}/problems`, {
+    data: { title: "첫 문제", submission_formats: ["repository"], checklist_items: [{ label: "통과 조건", required: true }], open: true },
   });
   expect(problem.ok()).toBeTruthy();
-  const problemId = (await problem.json()).id as number;
-  expect(
-    (await api.post(`${base}/problems/${problemId}/checklist-items`, { data: { label: "통과 조건", required: true } })).ok(),
-  ).toBeTruthy();
-  expect((await api.post(`${base}/problems/${problemId}/open`)).ok()).toBeTruthy();
-  const joinCode = (await (await api.get(base)).json()).join_code as string;
   await page.context().clearCookies();
 
   // 로그인 전 — 눈썹·이름·수치·로그인 버튼. 이름 칸은 없다.
@@ -86,8 +80,7 @@ test("가입 링크의 공유 카드는 클래스 이름과 한 줄 설명을 �
     data: { name: className, instructor_display_name: "김비공개" },
   });
   expect(created.ok()).toBeTruthy();
-  const base = `/api/backend/classroom/classes/${(await created.json()).id}`;
-  const joinCode = (await (await api.get(base)).json()).join_code as string;
+  const joinCode = (await created.json()).join_code as string;
   await page.context().clearCookies();
 
   // 메신저 크롤러처럼 JS 없이 HTML 만 받는다(봇 UA 면 Next 가 메타데이터를 `<head>` 에 싣는다).

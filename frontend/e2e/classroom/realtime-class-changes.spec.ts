@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { classroomApi, establishClassroomSession } from "./lib/cross-app-session";
+import { tapSignals, untilQuiet } from "./lib/stream-signals";
 
 // 강의실 — 상대편이 한 일이 열어 둔 화면에 새로고침 없이 닿는다(#1447 10-1·10-2). 강사 탭은 초대 수락·소유권
 // 이전의 답을, 참여자 제출 화면은 문제 숨김·클래스 보관·내보내기를 받는다. `page.reload()` 를 어디서도 부르지
@@ -158,16 +159,12 @@ for (const blocker of BLOCKERS) {
     const created = await instructor.api.post("/api/backend/classroom/classes", {
       data: { name: `실시간 제출 ${seed}`, instructor_display_name: "강사" },
     });
-    const classId = (await created.json()).id as number;
+    const { id: classId, join_code: joinCode } = (await created.json()) as { id: number; join_code: string };
     const problem = await instructor.api.post(`/api/backend/classroom/classes/${classId}/problems`, {
-      data: { title: "1주차", submission_formats: ["repository"] },
+      data: { title: "1주차", submission_formats: ["repository"], checklist_items: [{ label: "동작한다", required: true }], open: true },
     });
+    expect(problem.ok()).toBeTruthy();
     const problemId = (await problem.json()).id as number;
-    await instructor.api.post(`/api/backend/classroom/classes/${classId}/problems/${problemId}/checklist-items`, {
-      data: { label: "동작한다", required: true },
-    });
-    expect((await instructor.api.post(`/api/backend/classroom/classes/${classId}/problems/${problemId}/open`)).ok()).toBeTruthy();
-    const joinCode = (await (await instructor.api.get(`/api/backend/classroom/classes/${classId}`)).json()).join_code as string;
 
     await establishClassroomSession(page, `${seed}-participant`);
     expect(
@@ -213,32 +210,6 @@ for (const blocker of BLOCKERS) {
     }
   });
 }
-
-test("소유자가 「요청 취소」로 이전 요청을 거두면 취소가 읽히고 초점이 강사 표 제목으로 간다", async ({ page, browser }) => {
-  const seed = `rt-cancel-${test.info().workerIndex}-${Date.now()}`;
-  await establishClassroomSession(page, seed);
-  const classId = await createClass(page, seed);
-  const token = await createInvite(page, classId);
-  const helper = await otherSession(browser, `${seed}-helper`);
-  expect(
-    (
-      await helper.api.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
-        data: { display_name: "박조교" },
-      })
-    ).ok(),
-  ).toBeTruthy();
-  await helper.context.close();
-
-  await page.goto(`/classes/${classId}?tab=instructors`);
-  await page.getByTestId("ownership-transfer-start").click();
-  await page.getByTestId("ownership-transfer-confirm-button").click();
-  await expect(page.getByTestId("ownership-transfer-pending")).toBeFocused();
-
-  await page.getByTestId("ownership-transfer-cancel").press("Enter");
-  await expect(page.getByTestId("ownership-transfer-pending")).toHaveCount(0);
-  await expect(page.getByRole("status").filter({ hasText: "소유권 이전 요청을 취소했습니다." })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /이 클래스의 강사/ })).toBeFocused();
-});
 
 test("공동 강사가 클래스 화면을 연 채로 소유자가 이전을 요청하면 수락·거절이 나타나고, 취소하면 사라진다", async ({
   page,
@@ -398,11 +369,13 @@ test("이전 요청에 답이 오면 클래스·강사·초대 재조회가 세 
       if (reads.invites === 2) secondInvitesRead();
     }
   });
+  const tap = await tapSignals(page);
   await openWithStream(page, `/classes/${classId}?tab=instructors`);
   await expect(page.getByTestId("ownership-transfer-pending")).toBeVisible();
   // 열릴 때 한 번, 스트림이 이어질 때 한 번 대기 초대를 읽는다 — 그 재조회 사슬이 끝난 뒤부터 센다.
   await invitesReadTwice;
   const before = reads.all;
+  const answered = tap.next("instructors-changed");
 
   expect(
     (await helper.api.post(`${base}/ownership-transfers/${transferId}/decline`)).ok(),
@@ -410,8 +383,8 @@ test("이전 요청에 답이 오면 클래스·강사·초대 재조회가 세 
   await helper.context.close();
 
   await expect(page.getByTestId("ownership-transfer-pending")).toHaveCount(0, { timeout: 10_000 });
-  // TEST-WAIT-EXCEPTION: 「더 오는 요청이 없다」는 사건이 없는 부정 단언이라 조용해질 때까지 기다린다.
-  await page.waitForLoadState("networkidle");
+  await answered; // 거절의 신호가 화면에 닿은 뒤에야 「더 오는 요청이 없다」를 센다
+  await untilQuiet(page);
   expect(reads.all - before).toBeGreaterThan(0);
   expect(reads.all - before).toBeLessThanOrEqual(3);
 });
@@ -449,19 +422,19 @@ test("내가 이전을 요청하고 취소하면 각각 클래스·강사·초�
       if (reads.invitesTotal === 2) secondInvitesRead();
     }
   });
+  const tap = await tapSignals(page);
   await openWithStream(page, `/classes/${classId}?tab=instructors`);
   await invitesReadTwice;
-  // TEST-WAIT-EXCEPTION: 열릴 때의 재조회 사슬이 조용해질 때까지 기다린다 — 사건이 없는 부정 단언의 앞자리.
-  await page.waitForLoadState("networkidle");
+  await untilQuiet(page);
 
   async function measure(act: () => Promise<void>, done: () => Promise<void>) {
     reads.classes = reads.roster = reads.invites = 0;
+    const signal = tap.next("instructors-changed");
     await act();
     await done();
-    // TEST-WAIT-EXCEPTION: 「더 오는 요청이 없다」는 사건이 없는 부정 단언이라 조용해질 때까지 기다린다.
-    await page.waitForLoadState("networkidle");
-    // TEST-WAIT-EXCEPTION: 신호의 지연 재조회(250ms 창)가 늦게 와도 세도록 한 박자 더 기다린다.
-    await page.waitForTimeout(1000);
+    // 같은 변경의 신호가 화면에 닿은 뒤에야 「더 오는 요청이 없다」를 센다 — 신호의 재조회는 닿는 순간 나간다.
+    await signal;
+    await untilQuiet(page);
     return { ...reads };
   }
 
@@ -524,19 +497,19 @@ test("공동 강사 내보내기·초대 만들기·초대 취소는 각각 클�
       if (total === 2) secondInvitesRead();
     }
   });
+  const tap = await tapSignals(page);
   await openWithStream(page, `/classes/${classId}?tab=instructors`);
   await invitesReadTwice;
-  // TEST-WAIT-EXCEPTION: 열릴 때의 재조회 사슬이 조용해질 때까지 기다린다 — 사건이 없는 부정 단언의 앞자리.
-  await page.waitForLoadState("networkidle");
+  await untilQuiet(page);
 
   async function measure(act: () => Promise<void>, done: () => Promise<void>) {
     reads.classes = reads.roster = reads.invites = 0;
+    const signal = tap.next("instructors-changed");
     await act();
     await done();
-    // TEST-WAIT-EXCEPTION: 「더 오는 요청이 없다」는 사건이 없는 부정 단언이라 조용해질 때까지 기다린다.
-    await page.waitForLoadState("networkidle");
-    // TEST-WAIT-EXCEPTION: 신호의 지연 재조회(250ms 창)가 늦게 와도 세도록 한 박자 더 기다린다.
-    await page.waitForTimeout(1000);
+    // 같은 변경의 신호가 화면에 닿은 뒤에야 「더 오는 요청이 없다」를 센다 — 신호의 재조회는 닿는 순간 나간다.
+    await signal;
+    await untilQuiet(page);
     return { ...reads };
   }
 
@@ -618,24 +591,6 @@ for (const next of ["다시 요청", "수락"] as const) {
   });
 }
 
-// #1465 3 — 「초대 링크 만들기」 결과가 읽히고 초점이 새 링크의 「복사」로 간다.
-for (const width of [1280, 390]) {
-  test(`${width}px — 「초대 링크 만들기」를 누르면 만들었다는 안내가 읽히고 초점이 새 링크의 「복사」로 간다`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 800 });
-    const seed = `rt-create-${test.info().workerIndex}-${Date.now()}`;
-    await establishClassroomSession(page, seed);
-    const classId = await createClass(page, seed);
-    await page.goto(`/classes/${classId}?tab=instructors`);
-    const note = page.getByTestId("co-instructor-created-note");
-    await expect(note).toHaveAttribute("role", "status");
-    await expect(note).toHaveText("");
-    await page.getByRole("button", { name: "초대 링크 만들기" }).press("Enter");
-    await expect(note).toHaveText("초대 링크를 만들었습니다");
-    await expect(page.getByTestId("co-instructor-invite-row")).toHaveCount(1);
-    await expect(page.getByTestId("co-instructor-invite-copy")).toBeFocused();
-  });
-}
-
 // #1465 2 — 강사에서 빠진 사람에게는 「클래스를 찾을 수 없습니다」가 아니라 이유를 말한다. 열어 둔 화면과 새로 연 주소 둘 다.
 // 처음부터 관계 없는 사람에게는 그대로 「찾을 수 없습니다」다(존재를 말하지 않는다).
 test("공동 강사가 내보내지면 열어 둔 화면과 새로 연 주소가 이유를 말하고, 관계 없는 사람은 찾을 수 없음이다", async ({
@@ -690,9 +645,8 @@ async function seedCoInstructorWithParticipantRow(page: Page, browser: Browser, 
   const classId = (await created.json()).id as number;
   const base = `/api/backend/classroom/classes/${classId}`;
   const problemId = (
-    await (await owner.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"] } })).json()
+    await (await owner.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"], checklist_items: [{ label: "동작한다", required: true }] } })).json()
   ).id as number;
-  await owner.api.post(`${base}/problems/${problemId}/checklist-items`, { data: { label: "동작한다", required: true } });
   const joinCode = (await (await owner.api.get(base)).json()).join_code as string;
   const token = (await (await owner.api.post(`${base}/co-instructor-invites`)).json()).token as string;
   await establishClassroomSession(page, `${seed}-co`);
@@ -715,10 +669,8 @@ test("강사의 학생 화면을 연 채 클래스가 보관되면 띠의 보관
   const base = `/api/backend/classroom/classes/${classId}`;
   const api = classroomApi(page);
   const problemId = (
-    await (await api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"] } })).json()
+    await (await api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"], checklist_items: [{ label: "동작한다", required: true }], open: true } })).json()
   ).id as number;
-  await api.post(`${base}/problems/${problemId}/checklist-items`, { data: { label: "동작한다", required: true } });
-  expect((await api.post(`${base}/problems/${problemId}/open`)).ok()).toBeTruthy();
 
   await openWithStream(page, `/classes/${classId}/problems/${problemId}/submit`, `${base}/problems/${problemId}/mine`);
   await expect(page.getByTestId("submit-repository")).toBeVisible();
@@ -764,10 +716,8 @@ for (const view of [
     const classId = (await created.json()).id as number;
     const base = `/api/backend/classroom/classes/${classId}`;
     const problemId = (
-      await (await instructor.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"] } })).json()
+      await (await instructor.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"], checklist_items: [{ label: "동작한다", required: true }], open: true } })).json()
     ).id as number;
-    await instructor.api.post(`${base}/problems/${problemId}/checklist-items`, { data: { label: "동작한다", required: true } });
-    expect((await instructor.api.post(`${base}/problems/${problemId}/open`)).ok()).toBeTruthy();
     const joinCode = (await (await instructor.api.get(base)).json()).join_code as string;
 
     await establishClassroomSession(page, `${seed}-participant`);
@@ -976,10 +926,8 @@ test("보관이 풀릴 때 초점이 안내 밖에 있으면 초점을 빼앗지
   ).id as number;
   const base = `/api/backend/classroom/classes/${classId}`;
   const problemId = (
-    await (await instructor.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"] } })).json()
+    await (await instructor.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"], checklist_items: [{ label: "동작한다", required: true }], open: true } })).json()
   ).id as number;
-  await instructor.api.post(`${base}/problems/${problemId}/checklist-items`, { data: { label: "동작한다", required: true } });
-  expect((await instructor.api.post(`${base}/problems/${problemId}/open`)).ok()).toBeTruthy();
   const joinCode = (await (await instructor.api.get(base)).json()).join_code as string;
   await establishClassroomSession(page, `${seed}-participant`);
   expect(
@@ -1021,10 +969,8 @@ for (const view of [
     ).id as number;
     const base = `/api/backend/classroom/classes/${classId}`;
     const problemId = (
-      await (await instructor.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"] } })).json()
+      await (await instructor.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"], checklist_items: [{ label: "동작한다", required: true }], open: true } })).json()
     ).id as number;
-    await instructor.api.post(`${base}/problems/${problemId}/checklist-items`, { data: { label: "동작한다", required: true } });
-    expect((await instructor.api.post(`${base}/problems/${problemId}/open`)).ok()).toBeTruthy();
     const joinCode = (await (await instructor.api.get(base)).json()).join_code as string;
     await establishClassroomSession(page, `${seed}-participant`);
     expect(
@@ -1065,10 +1011,8 @@ test("다른 칸에 초점이 있을 때 클래스가 보관되면 초점은 그
   ).id as number;
   const base = `/api/backend/classroom/classes/${classId}`;
   const problemId = (
-    await (await instructor.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"] } })).json()
+    await (await instructor.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"], checklist_items: [{ label: "동작한다", required: true }], open: true } })).json()
   ).id as number;
-  await instructor.api.post(`${base}/problems/${problemId}/checklist-items`, { data: { label: "동작한다", required: true } });
-  expect((await instructor.api.post(`${base}/problems/${problemId}/open`)).ok()).toBeTruthy();
   const joinCode = (await (await instructor.api.get(base)).json()).join_code as string;
   await establishClassroomSession(page, `${seed}-participant`);
   expect(

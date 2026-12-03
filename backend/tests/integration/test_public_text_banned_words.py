@@ -19,7 +19,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import Client
-from tests import clock
+from tests import clock, world_factory
 
 from classroom.models import Class, Problem
 from contests.models import Category, Contest, DeliverableType
@@ -33,15 +33,10 @@ PW = "operator-pw-banned-words-4179"
 # --- 공용 로그인 헬퍼 ---------------------------------------------------------
 
 
-def _login(client, uid, email=None):
-    email = email or f"{uid}@example.com"
-    response = client.post(
-        "/api/auth/social/kakao/login",
-        data={"access_token": f"{uid}:{email}"},
-        content_type="application/json",
-    )
-    assert response.status_code == 200, response.content
-    return response.json()
+def _login(client, uid: str, email=None):
+    """소셜 로그인(`POST /auth/social/kakao/login`)과 같은 결과 — 준비라 공장이 짓는다(`tests/world_factory.py`)."""
+
+    return {**world_factory.user(uid, email=email), "token_type": "bearer"}
 
 
 def _auth_header(access: str) -> dict:

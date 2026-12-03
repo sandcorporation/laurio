@@ -50,6 +50,94 @@ def _read_chunks(response, count: int) -> bytes:
     return b"".join(asyncio.run(collect()))
 
 
+class _LiveOnlyBus:
+    """실물 pub/sub 과 같은 규칙의 버스 — **구독이 열려 있는 동안 발행된 것만** 닿고 그 전에 발행된
+    것은 사라진다(Redis 는 구독 전 메시지를 보관하지 않는다). `FakeEventBus` 는 발행을 큐에 쌓아 두므로
+    「구독 전에 발행한 신호가 사라진다」를 보일 수 없다(#1579)."""
+
+    def __init__(self) -> None:
+        self.queues: dict[int, list[Event]] = {}
+        self.entered = 0
+        self.exited = 0
+
+    @property
+    def active(self) -> int:
+        return self.entered - self.exited
+
+    def publish(self, event: Event) -> None:
+        if event.recipient_id in self.queues:  # 구독이 열려 있을 때만
+            self.queues[event.recipient_id].append(event)
+
+    def subscribe(self, recipient_id: int):
+        bus = self
+
+        class _Subscription:
+            async def poll(self, *, timeout: float) -> list[Event]:
+                taken, bus.queues[recipient_id] = bus.queues[recipient_id], []
+                return taken
+
+            async def __aenter__(self):
+                bus.entered += 1
+                bus.queues[recipient_id] = []
+                return self
+
+            async def __aexit__(self, *exc_info) -> None:
+                bus.exited += 1
+                bus.queues.pop(recipient_id, None)
+
+        return _Subscription()
+
+
+def test_subscription_exists_by_the_time_the_response_headers_are_out(client, db, monkeypatch):
+    """응답(헤더)을 받은 시점에 이미 구독이 있다(#1579) — 클라이언트는 헤더로 「열렸다」를 알고 곧바로
+    신호를 일으키므로, 그 직후 발행한 신호가 와야 한다. 구독을 제너레이터 안(헤더가 나간 뒤)에서 만들면
+    그 사이의 신호가 버려진다."""
+
+    bus = _LiveOnlyBus()
+    monkeypatch.setattr("classroom.api.get_event_bus", lambda: bus)
+    user = _login(client, "subscribe-first-viewer")
+    from django.contrib.auth import get_user_model
+
+    user_id = get_user_model().objects.get(username="kakao:subscribe-first-viewer").id
+
+    response = client.get(STREAM_URL, **_auth_header(user["access"]))
+    assert response.status_code == 200
+    assert bus.active == 1, "헤더를 돌려준 시점에 구독이 없다"
+
+    bus.publish(Event(kind="class-changed", recipient_id=user_id, payload={"class_id": 7}))
+
+    body = _read_chunks(response, 2)
+    assert b"event: class-changed" in body
+    assert json.dumps({"class_id": 7}).encode() in body
+
+
+def test_subscription_is_released_when_the_client_leaves_before_the_stream_starts(client, db, monkeypatch):
+    """클라이언트가 바로 끊어 제너레이터가 시작도 못 한 경우에도 구독이 샌다(#1579)가 없다 —
+    `aclose` 는 시작 안 한 제너레이터의 `finally` 를 돌지 않으므로 응답을 닫을 때 놓아야 한다."""
+
+    bus = _LiveOnlyBus()
+    monkeypatch.setattr("classroom.api.get_event_bus", lambda: bus)
+    user = _login(client, "leave-early-viewer")
+
+    response = client.get(STREAM_URL, **_auth_header(user["access"]))
+    assert response.status_code == 200
+    assert bus.entered == 1 and bus.active == 1
+
+    response.close()  # 한 조각도 읽지 않고 끊는다
+    assert bus.active == 0
+
+
+def test_subscription_is_released_once_when_a_started_stream_is_closed(client, db, monkeypatch):
+    bus = _LiveOnlyBus()
+    monkeypatch.setattr("classroom.api.get_event_bus", lambda: bus)
+    user = _login(client, "leave-late-viewer")
+
+    response = client.get(STREAM_URL, **_auth_header(user["access"]))
+    _read_chunks(response, 2)
+    response.close()
+    assert bus.entered == 1 and bus.exited == 1
+
+
 def test_unauthenticated_request_is_rejected(client, db):
     response = client.get(STREAM_URL)
     assert response.status_code == 401
@@ -75,7 +163,7 @@ def test_stream_carries_only_this_users_own_events(client, db):
     assert response.status_code == 200
     assert response["Content-Type"] == "text/event-stream"
 
-    body = _read_chunks(response, 1)
+    body = _read_chunks(response, 2)
     assert b"event: attempt-scored" in body
     assert json.dumps({"submission_id": 1}).encode() in body
     assert b"submission_id\": 2" not in body
@@ -89,7 +177,7 @@ def test_stream_sends_keep_alive_comments_when_nothing_is_queued(client, db):
     response = client.get(STREAM_URL, **_auth_header(me["access"]))
     assert response.status_code == 200
 
-    body = _read_chunks(response, 2)
+    body = _read_chunks(response, 3)
     assert b"keep-alive" in body
     assert b"event:" not in body
 
@@ -108,7 +196,7 @@ def test_stream_releases_db_connection_before_polling(client, db, monkeypatch):
     response = client.get(STREAM_URL, **_auth_header(user["access"]))
     assert response.status_code == 200
 
-    _read_chunks(response, 1)
+    _read_chunks(response, 2)
     assert released == [True]
 
 
@@ -125,7 +213,7 @@ def test_stream_keeps_flowing_when_releasing_the_connection_fails(client, db, mo
     response = client.get(STREAM_URL, **_auth_header(user["access"]))
     assert response.status_code == 200
 
-    body = _read_chunks(response, 2)
+    body = _read_chunks(response, 3)
     assert b"keep-alive" in body
 
 
@@ -157,10 +245,10 @@ def test_stream_ends_when_its_maximum_lifetime_has_passed(client, db, monkeypatc
                 break
         return chunks
 
-    # 수명이 지난 스트림은 한 조각도 더 내보내지 않고 끝난다 — 끝난다는 것이
+    # 수명이 지난 스트림은 첫 `: connected` 주석 외에 한 조각도 더 내보내지 않고 끝난다 — 끝난다는 것이
     # 이 테스트의 단언이고(무한 루프면 위 break 가 51 을 돌려준다), 0 은 그
     # 상한이 루프 **앞**에서 걸린다는 뜻이다.
-    assert asyncio.run(drain()) == 0
+    assert asyncio.run(drain()) == 1
 
 
 def test_stream_ends_quietly_when_the_redis_connection_drops(client, db, monkeypatch, settings):
@@ -187,7 +275,7 @@ def test_stream_ends_quietly_when_the_redis_connection_drops(client, db, monkeyp
 
     async def _get_message(self, *args, **kwargs):
         polls.append(True)
-        if len(polls) == 1:
+        if len(polls) <= 2:  # 첫 호출은 구독 확인을 읽는 것(#1579), 둘째가 첫 폴링이다
             return None
         raise RedisConnectionError("Error 111 connecting to redis:6379. Connection refused.")
 
@@ -212,4 +300,42 @@ def test_stream_ends_quietly_when_the_redis_connection_drops(client, db, monkeyp
         return chunks
 
     chunks = asyncio.run(drain())
-    assert chunks == [b": keep-alive\n\n"]
+    assert chunks == [b": connected\n\n", b": keep-alive\n\n"]
+
+
+def test_redis_subscription_waits_for_the_servers_confirmation_before_it_is_open(monkeypatch, settings):
+    """Redis 구독은 서버의 SUBSCRIBE 확인을 읽은 뒤에야 열린 것으로 친다(#1579) — `subscribe()` 는
+    명령을 보내기만 하고 돌아오므로, 확인 전에 다른 연결에서 나간 PUBLISH 는 구독 없이 버려질 수 있다."""
+
+    import redis.asyncio.client as redis_asyncio_client
+
+    from core.events_redis import RedisEventBus
+
+    settings.EVENT_BUS_REDIS_URL = "redis://127.0.0.1:1/2"  # 아무도 듣지 않는다
+    calls: list[str] = []
+
+    async def _subscribe(self, *args, **kwargs):
+        calls.append("subscribe")
+
+    async def _get_message(self, *args, **kwargs):
+        calls.append("confirmation")
+        return {"type": "subscribe"}
+
+    monkeypatch.setattr(redis_asyncio_client.PubSub, "subscribe", _subscribe)
+    monkeypatch.setattr(redis_asyncio_client.PubSub, "get_message", _get_message)
+
+    async def enter() -> list[str]:
+        await RedisEventBus().subscribe(1).__aenter__()
+        return list(calls)
+
+    assert asyncio.run(enter()) == ["subscribe", "confirmation"]
+
+
+def test_stream_sends_a_connected_comment_first(client, db):
+    """구독이 열린 직후 첫 조각이 나간다(#1579) — 앞단 BFF 는 첫 본문 조각이 있어야 응답 헤더를 흘리므로,
+    이것이 없으면 헤더가 첫 keep-alive(15초)까지 늦는다."""
+
+    user = _login(client, "connected-viewer")
+    response = client.get(STREAM_URL, **_auth_header(user["access"]))
+
+    assert _read_chunks(response, 1) == b": connected\n\n"

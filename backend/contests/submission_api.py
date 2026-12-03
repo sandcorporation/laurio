@@ -1011,6 +1011,17 @@ def _scoring_size_warning(submission: ContestSubmission) -> bool:
     return upload_source_over_budget(submission)
 
 
+def _reload_for_response(submission: ContestSubmission) -> ContestSubmission:
+    """쓰기 직후 응답용으로 다시 읽는다 — `next_action_for` 가 보는 관계를 한 조회로 함께 당긴다.
+
+    `refresh_from_db()` 는 관계 캐시(공모전·개발자·사용자·본인확인…)를 비워서 `_serialize` 안에서 그 관계마다 낱개 조회가
+    다시 나갔다(제출 한 번에 쿼리 33개). `get_my_submission` 이 쓰는 select_related 와 같은 목록이다."""
+
+    return ContestSubmission.objects.select_related(
+        "contest", "developer__user__verification", *related(NEXT_ACTION_RELATIONS)
+    ).get(pk=submission.pk)
+
+
 @router.post(
     "/contests/{contest_id}/submissions", response={201: SubmissionOut}, auth=jwt_auth
 )
@@ -1058,7 +1069,7 @@ def create_submission(request: HttpRequest, contest_id: int, payload: Submission
     except IntegrityError as exc:
         raise HttpError(409, "이미 제출한 적이 있습니다.") from exc
 
-    submission.refresh_from_db()
+    submission = _reload_for_response(submission)
     out = _serialize(
         submission, contest=contest, is_owner=True, is_sponsor=False, past_deadline=False
     )
@@ -1111,7 +1122,7 @@ def update_submission(request: HttpRequest, contest_id: int, payload: Submission
             submission, contest, payload.requirement_responses, removed_asset_ids=removed
         )
 
-    submission.refresh_from_db()
+    submission = _reload_for_response(submission)
     out = _serialize(
         submission, contest=contest, is_owner=True, is_sponsor=False, past_deadline=False
     )

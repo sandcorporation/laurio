@@ -64,6 +64,7 @@ async function warmRoutes(): Promise<void> {
   const classroomTargets = [
     `${classroomBase}/classes/1`,
     `${classroomBase}/classes/1/settings`,
+    `${classroomBase}/classes/1/problems/new`,
     `${classroomBase}/classes/1/problems/mine`,
     `${classroomBase}/classes/1/problems/1/submit`,
     `${classroomBase}/classes/1/problems/1/submissions`,

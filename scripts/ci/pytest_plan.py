@@ -12,7 +12,7 @@
   앱과 겹칠 때만 돈다. 다 안 보이는 파일(전체 주소·손으로 자리를 정한 것)은 늘 돈다.
 - 구조·전체 주소 시험(`tests/` 바로 아래)은 pytest 가 돌면 늘 돈다 — 경계 시험이 여기 있다.
 
-출력(줄마다 `KEY=값`): `PYTEST=0|1`, `ALL=0|1`, `MATRIX={"include":[{"name","args"}…]}`(checks 잡 조각),
+출력(줄마다 `KEY=값`): `PYTEST=0|1`, `ALL=0|1`, `MATRIX={"include":[{"name","args"}…]}`(pytest 잡 조각 — 쪼개기 예외, docs/ops/ci-speed.md),
 `FILES=<backend 기준 시험 파일, 빈칸으로>`(ALL=1 이면 비운다 — 조각이 저장소의 시험 전부를 나눈다).
 조각 수는 시간 기록(pytest-durations.json)의 합을 SHARD_SECONDS 로 나눈 것(1~MAX_SHARDS)이라 전부면 MAX_SHARDS 다.
 """
@@ -37,8 +37,10 @@ from pytest_shards import read_record, test_files  # noqa: E402
 from tests_layout import touched as _touched  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-#: 조각 하나가 맡을 시험 시간(기록 기준, 초). 기록 합 ~720초 → 전부면 6조각, 조각마다 xdist 로 ~60초.
-SHARD_SECONDS = 120.0
+#: 조각 하나가 맡을 시험 시간(기록 기준, 초). 기록 합 ~472초 → 전부면 6조각, 조각마다 일꾼 하나(xdist 없음)로 ~79초.
+#: 조각 하나의 시험 밖 준비(의존 이미지 받기 20~40·소스 얹기·문법 받기·시작·정리)가 ~60초이고, 같은 시험이 run 마다 15% 오르내린다(합 433~511초) —
+#: 5조각(~100초)은 네 run 중 둘에서 한 조각이 3분(180초)을 넘었다(183·186초). 6조각. 쪼개기 예외다(`allow-split`, #1572 — pytest 가 한 잡으로 3분 안에 들 때까지, #1575). docs/ops/ci-speed.md.
+SHARD_SECONDS = 90.0
 MAX_SHARDS = 6
 #: 통합 시험마다 닿는 앱 — 시험 파일 전부를 읽어 1초 남짓이라 한 번만
 touched = functools.cache(_touched)

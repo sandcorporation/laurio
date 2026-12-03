@@ -9,6 +9,17 @@
 **HTTP가 유일한 시임이다.** 테스트는 마운트된 django-ninja API를 전체 요청 스택(URLconf +
 미들웨어 + 라우터)을 통해 호출한다. 모델 메서드나 서비스 클래스를 직접 부르지 않고, 라우터를
 직접 호출하는 `ninja.testing.TestClient`도 쓰지 않는다 — 미들웨어를 건너뛰기 때문이다.
+**시험이 검사하는 요청만 시임이다 — 그 앞의 준비는 공장이 짓는다**(#1575, `tests/world_factory.py`). 시험 본문의 대상 요청은
+언제나 HTTP 다. 그 앞의 세계 짓기(가입·본인확인·개최·결제·제출·마감·선정·인수 확인)는 서비스 함수·ORM 으로 짓는다 — HTTP 로 지으면
+요청 서른 개 가까이(요청당 7~13ms)가 시험마다 돌았다. 공장이 뷰와 같은 행을 남기는지는 `tests/integration/test_world_factory.py`
+가 같은 흐름을 두 길로 지어 모든 테이블을 대조한다 — 뷰가 행을 더하거나 값을 바꾸면 거기서 빨갛고, 그때 공장을 따라 고친다.
+요구사항이 붙는 개최도 공장이 같은 행으로 짓는다(`published_contest(requirements=…)`, 대조는 `test_world_factory.py` 의 두 번째 시험 — 요구사항 번호를 읽도록 공개 상세 GET 한 번만 남는다). 서비스 함수가 없고
+로직이 뷰 안에만 있는 준비는 HTTP 로 남긴다(자가 응답이 붙는 제출 — `_submit` 이 응답이 있으면 `*_over_http` 로 넘어간다). 공장의 마감은 마감 스캔(`contest-close`)만
+돌린다 — 틱 전체가 남기는 부산물(채점 시도·경보 상태·색인 진행 표시)에 기대는 시험은 틱을 직접 쏜다.
+강의실도 같다(#1575) — 클래스 만들기·문제 만들기·체크리스트·열기·참여는 `tests/classroom_scenarios.py` 의 `create_class`·`create_open_problem`·`join_class` 가
+뷰가 부르는 서비스 함수(`class_authoring.create_class`·`problem_authoring.create_problem`/`add_checklist_item`·`execute_transition`)와 참여 ORM 으로 짓고
+(`tests/world_factory.py` 「강의실」, 대조는 `tests/integration/test_classroom_factory.py`), 채점 키 저장(뷰 안의 `_save_vendor_key`)·로그인·공동 강사 초대·
+소유권 이전·제출·채점 스캔은 HTTP 로 그대로다. 그 요청 자체를 검사하는 시험(클래스 만들기·가입)은 `client.post` 로 직접 부르거나 `join()` 을 쓴다.
 
 시간은 시임이 아니라 주입 가능한 의존성이다(티켓 02, ADR-0003).
 
@@ -58,6 +69,13 @@ mac 에서만 다르게 하는 것(#1419): `scripts/test.sh backend` 가 `DYLD_F
 `brew install pango` 의 libgobject 를 찾는다)·진짜 git(`xcrun -f git`, `/usr/bin/git` 껍데기는 실행마다 CPU 가 2.5배)을 앞에 두고,
 tree-sitter 문법을 미리 받는다(캐시가 빈 머신). 시험 하나 CPU 한도는 mac 에서 1.25배다(프로세스 띄우기가 비싸다 — `conftest.py`).
 mac 의 tree-sitter 캐시는 `~/Library/Caches` 라 `XDG_CACHE_HOME` 으로 못 비운다 — `TREE_SITTER_LANGUAGE_PACK_CACHE_DIR` 로 비운다.
+
+**강의실 컴포넌트 시험(ADR-0086).** `classroom/test/**/*.test.tsx` — jsdom, `pnpm --filter codemit-classroom exec vitest run --project components [파일]`
+(`pnpm test:unit` 이 순수 함수 시임 `pure` 와 함께 돈다). 일꾼은 하나고(`maxWorkers: 1`, 쪼개지 않는다) 한도는 다른 vitest 와 같다. 규칙:
+**응답은 `test/fixtures.ts` 의 스키마 타입 자료로만 만든다**(`@codemit/bff-client/schema` — 손으로 쓴 임의 객체로 단언을 약하게 만들지 않는다) —
+백엔드가 늘 주는 `null` 도 그대로 적는다. `test/bff.ts` 의 `mockBff()` 가 `fetch` 를 가로채고, 등록하지 않은 요청은 시험을 실패시킨다.
+화면은 `renderScreen()`(`test/render.tsx`)으로 그린다 — `BusyGuard`·`MeProvider`·`EventStreamProvider` 로 감싸고 주소는 `route` 로 정한다.
+jsdom 이 못 보는 단언(레이아웃·`toBeInViewport`·CSS·`document.title` 의 SSR·화면 캡처)과 신호(SSE)가 있어야 하는 단언은 옮기지 않고 e2e 에 둔다.
 
 **로컬 시험 고르기 — `scripts/test.sh affected`(#1330).** 바뀐 파일(기준 커밋 뒤의 커밋·커밋하지 않은 변경·새 파일)에서
 백엔드·vitest·e2e 를 골라 돈다. `--list` 는 고르기만, `--only backend,vitest,e2e` 로 좁힌다. 기준을 주지 않으면
@@ -179,14 +197,13 @@ cd backend && CODEMIT_DB_PORT=55432 uv run python manage.py prune_e2e_junk
 **Contest 를 먼저 걷어야 기준데이터가 풀린다** — `Contest.category` 가 PROTECT 라서다.
 `global-setup.ts` 의 순서가 그래서 그 순서다.
 
-**PR 검사는 pytest 를 넷으로 나눠 돈다**(#932) — 조각은 파일 단위이고, 파일별 시간 기록
-`scripts/ci/pytest-durations.json` 으로 고르게 나눈다(`scripts/ci/pytest_shards.py`, #1083 — 전에는 파일 순번 % 4 라
-느린 조각이 빠른 조각의 1.9배였다). 기록에 없는 새 파일은 평균값으로 센다. 기록은
-`scripts/ci/pytest-durations-update.sh [실행 id]` 로 다시 쓰고 커밋한다 — pytest 조각 잡이 늘 올리는 junit 산출물
-`pytest-junit-<조각>`(14일)을 받아 합친다. 조각 시간이 1.3배 넘게 벌어지거나 큰 시험 파일을 옮기고 나누면 돌린다.
+**pytest 는 프로세스를 가르지 않는다**(#1572). pytest-xdist·`-n`·`--numprocesses` 를 걷었다. PR 검사의 pytest 잡 하나는 3분 이하여야 하고 그 한도는
+시험·준비를 줄여 맞춘다([PR 검사 시간](ci-speed.md)) — 병렬로 갈라 시간이 줄어 보이게 하지 않는다(split-lint 가 막는다). 로컬 `scripts/test.sh backend` 도 한 프로세스다(칸의 코어에 고정).
+**예외 하나**: PR 검사의 `pytest` 잡만 한 잡이 3분을 넘어 matrix 조각으로 돈다 — 시험 시간 기록(`scripts/ci/pytest-durations.json`)으로 파일을 고르게 나눈 조각마다 프로세스 하나다
+([PR 검사 시간](ci-speed.md) 「쪼개기 예외」, 줄이기 #1575 가 끝나 한 잡이 4분 안에 두 run 연속 들면 걷는다). 기록은 `scripts/ci/pytest-durations-update.sh` 로 사람이 올린다.
+CI 의 `--durations=10` 이 느린 시험 상위 10 을 로그에 남긴다. 아래 `-n` 실측과 템플릿 DB 의 xdist 이야기는 프로세스를 가르던 때의 기록이다.
 
-**스위트는 기본으로 병렬 실행된다**(#104). `pyproject.toml` 의 `addopts` 가 `-n auto` 를
-준다 — 실측(이 머신, 당시 1192건 — 지금 2482건 통과·1건 skip(요청 id·배포 JSON 로그·prod 지표를 더한 로깅·모니터링 4단계까지, 2026-09-21). Assignment 가 #205~#212 로
+**(옛 기록) 스위트는 병렬 실행되던 때**(#104, `-n auto` — 지금은 없다). 실측(이 머신, 당시 1192건 — 지금 2482건 통과·1건 skip(요청 id·배포 JSON 로그·prod 지표를 더한 로깅·모니터링 4단계까지, 2026-09-21). Assignment 가 #205~#212 로
 1312건에서 1377건까지, staging 검증이 낳은 #214~#217 로 1388건까지, 저장소만으로
 제출하고 채점 시점에 박제하는 #218~#220 으로 1407건까지, 채점 상한과 화면 열한 개
 (#213·#221~#231)로 1463건까지, 종류 게이트(#232)로 1467건까지, 공모전 이미지
@@ -222,7 +239,6 @@ Contest 전이 그래프를 한 곳에 선언하고 선언 밖을 정적으로 �
 위험 표시·알림 분리(#332·#342~#345)로 1994건까지, staging 을 보통 사람의 감각으로
 써 보고 찾은 다섯(#346~#350)으로 2000건까지
 여기까지 늘었다. 그리고 처음으로 **줄었다** — 과제를 접으며(#358) 그 전용 테스트와, 마이그레이션을 앱마다 단일 initial 로 접으며(#364) 옛 마이그레이션을 직접 세우던 되감기 테스트 일곱 파일이 함께 빠졌다) `-n 4` 84초 → `-n auto` 57초.
-직렬로 보려면 `-n 0`.
 
 **실물을 치는 시험은 표식 둘로 나뉘고 기본 실행에서 빠진다**(`addopts` 의 `-m`, `tests/live.py`).
 `live_vendor` 는 돈이 드는 실제 벤더(OpenAI·PortOne·Toss 등), `live_infra` 는 dev 프로필로 띄운
@@ -284,16 +300,54 @@ pango 는 데스크톱 우분투에 이미 있다. 이미지(`backend`·`ci`)에
 **junit 의 `time` 은 setup·teardown 을 포함하고 `cpu_seconds` 는 시험 본문만이다** — 둘이 크게
 다르면 느린 것은 시험이 아니라 픽스처다.
 
+**같은 세계를 시험마다 새로 만들지 않는다**(#1575, `tests/shared_world.py`). 준비가 HTTP 요청 수십 개(요청 하나가
+쿼리 10여 개·약 7ms)인 모듈에서 세계가 시험마다 같으면 — 공동 강사 권한 표는 187건이 세계를 187번 만들고 본문은 요청
+하나였다(`time` 104초, `cpu_seconds` 3초) — 세계를 모듈 범위 픽스처에서 **바깥 트랜잭션 안에 한 번** 만들고, 시험마다
+pytest-django 의 `db` 가 여는 트랜잭션이 그 안의 savepoint 가 된다. 쓰기 라우트가 세계를 바꿔도 시험이 끝나면 되감겨
+다음 시험은 갓 만든 세계를 본다(격리는 그대로). 되감는 것은 DB 뿐이다 — `conftest.py` 가 시험마다 비우는 프로세스
+안 상태(흉내 저장소 `FakeStorageAdapter._store`·LocMem 캐시·`FakeEventBus` 큐)에 세계가 기대는 모듈은 쓰지 않는다
+(완성도 순위 시험이 그랬다 — 제출 원문이 흉내 저장소에 있어 읽지 못한다). `transaction=True` 시험 앞에서는 바깥
+트랜잭션을 닫는다(TRUNCATE 가 열린 트랜잭션에서 안 된다). 모듈 세계를 짓는 데 알아 둘 셋(#1575 다섯째): ① 세계가 시계(`ClockOverride`)를
+마감 뒤에 멈춰 두면 같은 모듈의 다른 시험이 멈춘 시계에서 시작한다 — 짓는 끝에서 시계를 풀고 시험마다 거는 픽스처로 둔다(`closed`·`scored_world`·
+`appeal_ready_full`). ② 함수 범위 자동 픽스처(`_contest_ai_scoring_on` 의 환경 스위치·`FakeStorageAdapter` 비우기)는 모듈 픽스처가 짓는 동안
+돌지 않는다 — 스위치는 `pytest.MonkeyPatch.context()` 로 켜고, 올린 소스는 시험마다 픽스처가 다시 쓴다. ③ 세계의 행은 모듈 끝까지 보인다 —
+세계 없이 스캔을 돌려 행 수를 보는 시험을 같은 모듈에 두지 않는다(두면 세계의 제출까지 잡힌다). 로컬 HTTP 시험 서버는 `serve_forever(poll_interval=0.01)` 로
+띄운다 — 기본 0.5초면 `shutdown()` 이 시험마다 그만큼 기다린다.
+
 **시험 DB 는 템플릿에서 복제된다**(#755, `tests/db_template.py`). 워커마다 마이그레이션을 전부
 돌면 워커가 맨 처음 집는 시험의 setup 에 약 7.5초가 붙어 junit 이 「느린 시험 12건」을 보였다(열차
-#1955·#1965, 12건·합 90초 — `cpu_seconds` 는 0.02초). 지금은 xdist 컨트롤러가 워커를 띄우는
-동안 템플릿 DB(`test_codemit_<해시>_tpl`)를 한 번 만들어 마이그레이션하고, 워커는 `CREATE
+#1955·#1965, 12건·합 90초 — `cpu_seconds` 는 0.02초). 지금은 템플릿 DB(`test_codemit_<해시>_tpl`)를 한 번 만들어 마이그레이션하고, 워커는 `CREATE
 DATABASE … TEMPLATE` 로 복제한다 — **워커당 첫 시험의 setup 은 시험 DB 복제(약 0.5초, 이 머신
 실측)** 이고 마이그레이션은 어느 시험에도 붙지 않는다(세션 시작의 벽시계에만 든다). `-n 0` 은
 픽스처가 처음 쓰일 때 템플릿을 만들어 그 시험 하나에 붙는다. 누가 먼저 만드나는 Postgres 자문
-잠금이, 지난 실행의 템플릿이 아닌가는 DB COMMENT 의 세션 표가 가른다 — `--reuse-db`·
-`--no-migrations` 는 쓰지 않는다. 컨트롤러가 세션 끝에 템플릿을 지운다. `-n` 으로 띄운 실행은 DB 를
-안 쓰는 시험만 골라도 템플릿 값(약 5초)을 치른다 — 컨트롤러는 어느 시험이 DB 를 쓰는지 모른다.
+잠금이, 이 스키마의 템플릿이 이미 있는가는 DB COMMENT 의 표가 가른다 — **표는 설치된 앱의 마이그레이션·모델·앱 설정
+파일의 내용 해시다**(#1575, `schema_fingerprint`). 세션이 끝나도 템플릿을 지우지 않아, 마이그레이션·모델이 그대로면 다음 실행이 지난
+템플릿을 복제만 한다(로컬 `scripts/test.sh backend tests/test_cpu_speed.py` 벽시계 **13.0초 → 4.0초**). 새 마이그레이션이 있으면 해시가
+달라 그대로 migrate 해서 새로 만든다(체크아웃마다 템플릿 하나). `--reuse-db`·`--no-migrations` 는 쓰지 않는다 — 시험이 쓴 DB 를 다시
+쓰는 것이 아니고 템플릿은 복제만 된다. PR 검사의 postgres 는 잡마다 새 tmpfs 컨테이너라 거기서는 템플릿을 덤프로 건넨다 — pytest 조각 잡이
+`actions/cache`(키 = 마이그레이션·모델·앱 설정·`db_template.py`·`uv.lock` 해시)로 `pgtpl-…` 폴더를 복원하면 `scripts/ci/pgtpl.sh restore` 가
+`pg_restore` 로 템플릿 DB 를 되살리고(약 1초, 덤프 0.5MB), 시험 뒤 `save` 가 덤프를 남긴다(복원한 덤프가 있으면 다시 쓰지 않는다).
+맞는지는 덤프가 아니라 DB COMMENT 의 표가 가른다 — 낡은 덤프는 `ensure_template` 이 지우고 다시 migrate 하니 느려질 뿐 틀리지 않는다.
+캐시는 main 에서 채운다(`release-cache.yml` 의 `pgtpl` 잡, #1575 — PR·병합 대기열 ref 에서 저장한 캐시는 다른 PR 이 못 읽는다). 새 마이그레이션이 든 PR 은 같은 ref 의 다음 실행(재 push)이 받는다. 그 잡은 시험을 돌리지 않고 `scripts/ci/pgtpl_build.py` 로 템플릿을 직접 만든다(#1609). `-n` 으로 띄운 실행은 DB 를 안 쓰는 시험만 골라도 템플릿 값을 치른다(처음 한 번 약 9초, 재사용이면
+복제 몫) — 컨트롤러는 어느 시험이 DB 를 쓰는지 모른다.
+
+**`transaction=True` 시험의 뒷정리는 쓴 표만 비운다**(#1575, `tests/fast_flush.py`). pytest-django 의 정리는 Django `flush` — 표 145개를 TRUNCATE(0.15초)하고
+`post_migrate` 를 다시 쏜다(0.10초)라 시험 하나 뒤에 0.28초가 들었다(약 40건, 합 11초). 지금은 첫 `transaction=True` 시험 앞에서 **기준**(템플릿 그대로의 행이 든
+표 — 콘텐츠 타입·권한·키트 역할 — 과 그 지문)을 잡고, 시험 뒤에는 기준에 없는 비어 있지 않은 표만 DELETE 한다(0.02~0.05초). 기준 표의 지문이 달라졌으면
+원래의 `flush` 로 돌아가 그 뒤 상태를 새 기준으로 삼는다(`tests/test_fast_flush.py`). `reset_sequences`·`available_apps`·`serialized_rollback`·`default` 가 아닌 DB 는 원래 길이다.
+junit 에는 `setup_seconds`·`teardown_seconds` 속성이 시험마다 남는다(`time` 은 setup·call·teardown 의 합이라 고정 비용을 가를 수 없었다).
+
+**고정 비용을 쟀다**(#1575 넷째, 병합 대기열 junit 6조각 5,163건): `time` 합 726초 가운데 call 본문 CPU 합이 423초(58%)이고 건당 중앙 0.037초·평균 0.082초다.
+모든 시험에 붙는 autouse 픽스처는 건당 0.3ms(합 1.6초) — 줄일 몫이 아니다. 가장 큰 몫은 본문 CPU 이고 그 1위가 `test_deployment_config.py`(부팅 서브프로세스, 건당 `django.setup()` 0.36초 —
+`ready()` 가 ninja 스키마를 만든다)다. 배포 구성 시험은 설정마다 부팅하던 것을 **부팅 하나에서 설정마다 자기 오류 줄이 있는지** 보는 것으로 줄였다(시스템 검사는 오류를 모아서 낸다
+— 어긋난 어댑터 값 13→1, 알리고 자격증명 9→3, 채널 불일치 3→1).
+
+**수집은 컴파일이 반이다**(#1575 측정, 백엔드 시험 전부 `--collect-only` 한 프로세스): pyc 가 없으면(CI 이미지) 8.2초, 있으면
+3.6초. 한 모듈이 몫을 크게 먹는 것은 없다(가장 큰 `config/api.py` 0.34초, 나머지는 pytest 의 픽스처 매칭 약 1.3초와 장고·ninja·celery·boto3
+가져오기에 흩어진다) — 가를 import 는 없다. `-X importtime` 으로 다시 쟀다(`-s` 로 캡처를 꺼야 stderr 가 보인다): 가져오기 자기 몫의 합이
+1.4초뿐이고 그 가운데 시험 쪽은 `tests.*` 합 0.03초 — 나머지는 운영 코드(`config.api`·`classroom`·`contests`·`pypdf`·장고)다. 수집의 남은 몫(약 2초)은 pytest 의
+픽스처 닫힘(시험마다 루트 conftest 의 autouse 16개를 포함해 `getfixtureclosure` 4,138번, cProfile 로 수집의 약 1/3)이다 — autouse 를 하나 줄여도 수집이
+수십 ms 줄 뿐이라 건드리지 않는다. 한 모듈의 import 가 커 보여도(`test_banned_word_field_registration.py` 0.35초) 그 앱 모듈은 다른 시험이 어차피 읽는다.
 
 **테스트는 서로를 밟지 않는다 — 손으로 갈라 줄 것이 없다.**
 

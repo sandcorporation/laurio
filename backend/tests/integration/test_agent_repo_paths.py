@@ -35,7 +35,11 @@ from scoring.selfloop_scoring import run_selfloop_scoring
 from submissions.models import SubmissionAsset
 from tests import selfloop_fake
 from tests.integration.test_scoring import category, landing_type  # noqa: F401 - fixture 등록
-from tests.integration.test_scoring_transient_vendor_failure import _closed_submission
+from tests.integration.test_scoring_transient_vendor_failure import (  # noqa: F401 - 모듈 세계 픽스처
+    _closed_once,
+    _closed_submission,
+    closed,
+)
 from tests.selfloop_fake import Call, FakeProxy, Say, serve
 
 MODELS = {"anthropic": "claude-haiku-5-5", "openai": "gpt-4.1-mini"}
@@ -156,9 +160,9 @@ print("\\n".join(json.dumps(e) for e in events))
 @shapes
 @vendors
 def test_cli_agent_sees_the_checklist_path_and_its_evidence_is_accepted(
-    client, category, landing_type, monkeypatch, tmp_path, anthropic_open, shape: Shape, vendor: str  # noqa: F811
+    client, closed, monkeypatch, tmp_path, anthropic_open, shape: Shape, vendor: str  # noqa: F811
 ):
-    submission_id, _ = _closed_submission(client, category, landing_type)
+    submission_id, _ = closed
     submission = services.ContestSubmission.objects.get(pk=submission_id)
     rid = submission.contest.requirements.get().id
     bin_dir = tmp_path / "bin"
@@ -213,9 +217,9 @@ def test_cli_agent_sees_the_checklist_path_and_its_evidence_is_accepted(
 @shapes
 @vendors
 def test_selfloop_reads_the_checklist_path_and_its_evidence_is_accepted(
-    client, category, landing_type, monkeypatch, tmp_path, anthropic_open, shape: Shape, vendor: str  # noqa: F811
+    client, closed, monkeypatch, tmp_path, anthropic_open, shape: Shape, vendor: str  # noqa: F811
 ):
-    submission_id, _ = _closed_submission(client, category, landing_type)
+    submission_id, _ = closed
     submission = services.ContestSubmission.objects.get(pk=submission_id)
     rid = submission.contest.requirements.get().id
     requirements = [RequirementInput(requirement_id=rid, text=f"{shape.want} 가 있다", grade="required", self_reported_met=True)]

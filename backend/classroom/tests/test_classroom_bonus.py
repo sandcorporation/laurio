@@ -6,9 +6,12 @@
 
 from __future__ import annotations
 
+import copy
+
 import pytest
 
 from tests.classroom_scenarios import add_co_instructor, auth_header, login
+from tests.shared_world import built_once
 from classroom.tests.test_classroom_quality import (
     OPTIONAL,
     REQUIRED,
@@ -50,8 +53,7 @@ def _row(board: dict, name: str) -> dict:
     return next(r for r in board["rows"] if r["display_name"] == name)
 
 
-@pytest.fixture
-def bonus_world(client, db):
+def _build_bonus_world(client):
     world = _world(client)
     # 가산 문구를 소스에 넣어도 AI 가 매기지 않아야 한다 — 가짜 어댑터는 문구가 있으면 충족·5점이다.
     world["bonus_id"] = _add_bonus(client, world)
@@ -60,6 +62,18 @@ def bonus_world(client, db):
     _submit(client, world, "p-c", "# 아무것도 없다\n")
     _run(client, world)
     return world
+
+
+@pytest.fixture(scope="module")
+def _bonus_world_once(django_db_setup, django_db_blocker):
+    # 세계를 모듈에서 한 번만 만들고(tests/shared_world.py) 시험마다 savepoint 로 되감는다.
+    with built_once(django_db_blocker, _build_bonus_world) as world:
+        yield world
+
+
+@pytest.fixture
+def bonus_world(_bonus_world_once, db):
+    return copy.deepcopy(_bonus_world_once)
 
 
 def test_bonus_is_not_in_the_ai_prompts_and_scores_or_pass_do_not_change(client, bonus_world):

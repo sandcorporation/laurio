@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from django.core.cache import caches
 
@@ -23,6 +25,7 @@ from tests.integration.test_classroom_contest_entries import (  # noqa: F401 —
     _no_scoring_broker,
     _requirement_ids,
     _submit,
+    _world_once,
     world,
 )
 from classroom.tests.test_classroom_connected_apps import _connect
@@ -35,6 +38,9 @@ from contests.tests.test_free_contest_hosting import (  # noqa: F401 — 픽스�
 )
 
 pytestmark = pytest.mark.django_db
+
+#: 숨겨야 할 근거 값 — 응답의 시각·id 와 겹칠 수 없는 문자열이어야 한다(#1598).
+_HIDDEN_EVIDENCE = "숨은-근거-표식-qzvx"
 
 
 @pytest.fixture(autouse=True)
@@ -60,13 +66,17 @@ def _cell(client, world) -> dict:
 
 
 def test_the_submission_list_marks_entered_attempts_and_the_current_one(
-    client, world, django_capture_on_commit_callbacks
+    client, world, django_capture_on_commit_callbacks, clock
 ):
     requirement_ids = _requirement_ids(client, world)
     capture = django_capture_on_commit_callbacks
-    _submit(client, world, entry=_entry(requirement_ids), capture=capture)
+    # 제출 시각의 분이 00:12 여도 통과해야 한다(#1598 회귀). 토큰을 받은 뒤에 옮기고, 마감(7일 뒤) 안인 다음 00:12 로 둔다.
+    clock.set(clock.now().replace(hour=0, minute=12, second=0) + timedelta(days=1))
+    _submit(client, world, entry=_entry(requirement_ids, evidence=_HIDDEN_EVIDENCE), capture=capture)
     _submit(client, world, capture=capture)
-    _submit(client, world, entry=_entry(requirement_ids, replace=True), capture=capture)
+    _submit(
+        client, world, entry=_entry(requirement_ids, evidence=_HIDDEN_EVIDENCE, replace=True), capture=capture
+    )
 
     first, second, third = _instructor_rows(client, world)
 
@@ -76,7 +86,8 @@ def test_the_submission_list_marks_entered_attempts_and_the_current_one(
     # 보이는 것은 「냈는지와 어느 시도인지」뿐이다 — 근거·공모전 점수·수상은 없다.
     assert set(third["contest_entry"]) == {"status", "reason"}
     body = str(_instructor_rows(client, world))
-    assert "구현했다" not in body and "00:12" not in body
+    assert "T00:12:" in body  # 응답의 제출 시각이 실제로 00:12 대다
+    assert "구현했다" not in body and _HIDDEN_EVIDENCE not in body
     assert _cell(client, world)["contest_entry"] == "current"
 
 

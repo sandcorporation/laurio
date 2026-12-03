@@ -20,7 +20,7 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent.parent / "docker" / "dev-env.sh"
 
 
-class DevOffset(unittest.TestCase):
+class DevEnvCase(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
@@ -62,6 +62,8 @@ class DevOffset(unittest.TestCase):
             env["CODEMIT_DEV_OFFSET"] = offset
         return subprocess.run(["sh", str(self.script)], capture_output=True, text=True, env=env, timeout=60)
 
+
+class DevOffset(DevEnvCase):
     def test_explicit_offset(self) -> None:
         self.fake_docker("")
         r = self.run_env("3")
@@ -149,7 +151,10 @@ class DevOffset(unittest.TestCase):
         calls = log.read_text()
         self.assertIn("compose -p codemit-dev-4 down", calls)
         self.assertNotIn("-v", calls.split())
-        self.assertNotIn("volume", calls)
+        # 고아를 내려도 볼륨을 지우지 않는다. 기계 공용 pnpm store 를 확인·만드는 `volume inspect/create` 는 있어도 된다(#1571).
+        self.assertNotIn("volume rm", calls)
+        self.assertNotIn("volume prune", calls)
+        self.assertIn("volume inspect codemit-pnpm-store", calls)
 
     def test_live_owner_is_still_refused_and_not_taken_down(self) -> None:
         live = Path(self.other)
@@ -472,6 +477,86 @@ class DevOffset(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("1~9", r.stderr)
         self.assertFalse((self.slots / ".lock.pid").exists())
+
+
+COMPOSE_DEV = SRC.parent / "compose.dev.yaml"
+
+
+@unittest.skipUnless(shutil.which("docker"), "docker CLI 가 없다")
+class ComposeNameIsNeverShared(unittest.TestCase):
+    """이름 없는 compose 가 공용 프로젝트(codemit-dev)를 겨누지 않는다 — `config` 만 쓰고 스택은 띄우지 않는다(#1589)."""
+
+    def config(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+        e = {k: v for k, v in os.environ.items() if k != "COMPOSE_PROJECT_NAME"}
+        e.update(env)
+        return subprocess.run(["docker", "compose", *args, "-f", str(COMPOSE_DEV), "config", "--format", "json"],
+                              capture_output=True, text=True, env=e, timeout=60)
+
+    def test_without_name_it_refuses(self) -> None:
+        r = self.config()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("COMPOSE_PROJECT_NAME", r.stderr)
+        self.assertNotIn('"name": "codemit-dev"', r.stdout)
+
+    def test_dash_p_names_the_project(self) -> None:
+        r = self.config("-p", "codemit-dev-7")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('"name": "codemit-dev-7"', r.stdout)
+
+    def test_env_name_still_reaches_offset_zero(self) -> None:
+        r = self.config(COMPOSE_PROJECT_NAME="codemit-dev")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('"name": "codemit-dev"', r.stdout)
+
+
+class DevDown(DevEnvCase):
+    """`dev-env.sh down` 은 자기 프로젝트만 겨눈다. docker 는 인자를 기록하는 가짜다."""
+
+    def fake_docker_logging(self) -> Path:
+        log = Path(self._tmp.name) / "docker.log"
+        d = self.bin / "docker"
+        d.write_text(f"#!/bin/sh\necho \"$*\" >> '{log}'\nexit 0\n")
+        d.chmod(d.stat().st_mode | stat.S_IEXEC)
+        return log
+
+    def run_down(self, *args: str, **extra: str) -> subprocess.CompletedProcess[str]:
+        env = {**self.base_env, **extra}
+        return subprocess.run(["sh", str(self.script), "down", *args], capture_output=True, text=True, env=env, timeout=60)
+
+    def compose_calls(self, log: Path) -> list[str]:
+        if not log.exists():
+            return []
+        return [ln for ln in log.read_text().splitlines() if ln.startswith("compose ")]
+
+    def test_down_targets_only_own_project(self) -> None:
+        log = self.fake_docker_logging()
+        r = self.run_down(CODEMIT_DEV_OFFSET="3")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = self.compose_calls(log)
+        self.assertEqual(len(calls), 1, calls)
+        self.assertTrue(calls[0].startswith("compose -p codemit-dev-3 "), calls[0])
+        self.assertIn("down -v", calls[0])
+
+    def test_down_of_shared_project_needs_the_flag(self) -> None:
+        log = self.fake_docker_logging()
+        r = self.run_down(CODEMIT_DEV_OFFSET="0")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--shared", r.stderr)
+        self.assertEqual(self.compose_calls(log), [])
+
+    def test_down_shared_with_flag(self) -> None:
+        log = self.fake_docker_logging()
+        r = self.run_down("--shared", CODEMIT_DEV_OFFSET="0")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = self.compose_calls(log)
+        self.assertEqual(len(calls), 1, calls)
+        self.assertTrue(calls[0].startswith("compose -p codemit-dev "), calls[0])
+
+    def test_unknown_option_is_refused(self) -> None:
+        log = self.fake_docker_logging()
+        r = self.run_down("--all", CODEMIT_DEV_OFFSET="3")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(self.compose_calls(log), [])
 
 
 if __name__ == "__main__":

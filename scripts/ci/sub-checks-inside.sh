@@ -43,21 +43,26 @@ deploy_check() {
   cd backend && uv run python manage.py check --deploy --fail-level WARNING
 }
 
-# 어느 묶음을 돌릴지 — 인자 없이는 전부(로컬·한 번에 도는 길). GitHub Actions 는 matrix 로 나눠 부른다(#932):
+# 어느 묶음을 돌릴지 — 인자 없이는 전부(로컬·한 번에 도는 길). GitHub Actions 는 묶음마다 잡 하나로 부르되 pytest 만 조각이다(#932):
 #   static          Django 검사·배포 구성 검사·마이그레이션 호환·생성물 최신성·문서/언어/고정 대기/시험 시각 검사(파이썬 스크립트)
-#   pytest [I/N]    백엔드 pytest — I/N 이면 시험 파일을 기록된 시간으로 고르게 N 개로 나눈 I번째(1부터) 조각(pytest_shards.py).
-#                   CODEMIT_PYTEST_FILES 가 있으면 그 파일들만 나눈다(PR 선택 실행, #1088 — pytest_plan.py)
+#   pytest [I/N]   백엔드 pytest — I/N 이면 시험 파일을 기록된 시간으로 고르게 N 개로 나눈 I번째(1부터) 조각(pytest_shards.py, 쪼개기 예외 — docs/ops/ci-speed.md).
+#                   조각마다 프로세스 하나(xdist 없음). CODEMIT_PYTEST_FILES 가 있으면 그 파일들만 나눈다(PR 선택 실행, #1088 — pytest_plan.py)
 #   web             단위 시험(packages·세 앱)과 세 앱 타입 검사
+#   pgtpl           시험 DB 템플릿만 만든다(pgtpl_build.py, #1609) — release-cache.yml 이 덤프를 채울 때. all 에는 없다(pytest 가 만든다)
 group="${1:-all}"
 shard="${2:-}"
-case "$group" in all|static|pytest|web) ;; *) echo "알 수 없는 묶음: $group (static|pytest [I/N]|web)" >&2; exit 2 ;; esac
+case "$group" in all|static|pytest|web|pgtpl) ;; *) echo "알 수 없는 묶음: $group (static|pytest [I/N]|web|pgtpl)" >&2; exit 2 ;; esac
 want() { [ "$group" = all ] || [ "$group" = "$1" ]; }
 
 pytest_run() {
+  # `--durations=10` — 느린 시험 상위 10(줄일 몫을 가리는 데 쓴다, docs/ops/ci-speed.md).
   local idx total files
   if [ -z "$shard" ]; then
-    ( cd backend && CODEMIT_TEST_CPU_LIMIT=1.5 uv run pytest -p no:cacheprovider \
-        --junitxml=/repo/test-results/backend-junit.xml )
+    # 나누지 않는 길(로컬·전체 한 번) — 한 프로세스. CODEMIT_PYTEST_FILES 가 있으면 그 파일만, 없으면 전부.
+    files="${CODEMIT_PYTEST_FILES:-}"
+    # shellcheck disable=SC2086
+    ( cd backend && CODEMIT_TEST_CPU_LIMIT=1.5 uv run pytest -p no:cacheprovider --durations=10 \
+        --junitxml=/repo/test-results/backend-junit.xml $files )
     return
   fi
   idx="${shard%/*}"; total="${shard#*/}"
@@ -65,7 +70,7 @@ pytest_run() {
   files=$(python3 scripts/ci/pytest_shards.py pick "$idx" "$total")
   [ -n "$files" ] || { echo "조각 $shard 에 시험 파일이 없다"; return 1; }
   # shellcheck disable=SC2086
-  ( cd backend && CODEMIT_TEST_CPU_LIMIT=1.5 uv run pytest -p no:cacheprovider \
+  ( cd backend && CODEMIT_TEST_CPU_LIMIT=1.5 uv run pytest -p no:cacheprovider --durations=10 \
       --junitxml="/repo/test-results/backend-junit-${idx}of${total}.xml" $files )
 }
 
@@ -75,6 +80,9 @@ migration_compat() {
   cd backend && uv run python ../scripts/ci/migration_compat.py --base-list /tmp/base-migrations.txt
 }
 
+if [ "$group" = pgtpl ]; then
+  step "시험 DB 템플릿 만들기" bash -c 'cd backend && uv run python ../scripts/ci/pgtpl_build.py'
+fi
 if want static; then
   step "Django 검사" bash -c 'cd backend && uv run python manage.py check --fail-level WARNING'
   step "배포 구성 검사(check --deploy)" deploy_check

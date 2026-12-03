@@ -38,6 +38,11 @@ if [ -n "${CODEMIT_IMAGE_TAG:-}" ]; then
   build_flag=()
   # shellcheck source=scripts/ci/ghcr-login.sh
   . scripts/ci/ghcr-login.sh
+elif [ "${CODEMIT_E2E_PREBUILT:-}" = 1 ]; then
+  # 미리 구운 길(#1572) — 굽는 잡이 한 번 구워 올린 이미지를 조각이 불러와 둔 채로 온다(`e2e-images.sh load`). 조각마다 같은 Next 빌드를
+  # 되풀이하던 것(116초)이 없다. 이름은 compose.ci-prebuilt.yaml 이 못 박는다. 이미지가 없으면 굽지 않고 실패한다.
+  export CODEMIT_E2E_BACKEND_TAG=prebuilt
+  build_flag=()
 else
   # 굽는 길 — backend·events·grader 는 한 번만 굽는다(#1136). 이미지 이름은 실행마다 달라야 해 프로젝트 이름을 태그로 쓴다.
   export CODEMIT_E2E_BACKEND_TAG="$project"
@@ -48,6 +53,12 @@ if [ -n "${CODEMIT_BK_CACHE:-}" ]; then
 fi
 # 겹치는 순서가 중요하다 — 층 캐시 파일이 events·grader 에 build 를 다시 달므로 이 파일이 그 뒤여야 build 가 비워진 채 남는다.
 if [ -z "${CODEMIT_IMAGE_TAG:-}" ]; then C+=(-f docker/compose.ci-backend-shared.yaml); fi
+if [ "${CODEMIT_E2E_PREBUILT:-}" = 1 ] && [ -z "${CODEMIT_IMAGE_TAG:-}" ]; then C+=(-f docker/compose.ci-prebuilt.yaml); fi
+# 마이그레이션이 적용된 DB 이미지가 있으면 그것으로 띄운다(#1572) — backend 의 `migrate` 가 「적용할 것 없음」만 확인한다(약 19초 → 몇 초). 없으면 빈 DB 에서 `migrate` 한다.
+if [ "${CODEMIT_E2E_PREBUILT:-}" = 1 ] && [ -z "${CODEMIT_IMAGE_TAG:-}" ] && docker image inspect codemit-e2e-db:prebuilt >/dev/null 2>&1; then
+  export CODEMIT_E2E_DB_IMAGE=codemit-e2e-db:prebuilt
+  C+=(-f docker/compose.ci-db.yaml)
+fi
 # 정리에서 구운 이미지를 지운다(`--rmi local`) — 일회용 GitHub 호스팅 실행기(GITHUB_ACTIONS=true)에서는 뺀다(#1136): 실행기째
 # 버려져 지울 이유가 없고 지우는 데 26초가 들었다. 굽는 길의 Docker VM 이 남는 노드·로컬에서는 그대로다.
 rmi_flag=(--rmi local)
@@ -71,13 +82,8 @@ apps=()
 [ "$want_operator" = 1 ] && apps+=(operator)
 [ "$want_classroom" = 1 ] && apps+=(classroom)
 echo "앱: ${apps[*]}"
-# 노드 코어의 1/3 — Playwright 일꾼은 코어 둘에 하나보다 적게 둔다. 같은 노드의 Docker VM 안에서
-# 앱 셋·백엔드 넷·DB 가 함께 돈다.
-WORKERS=$(( $(getconf _NPROCESSORS_ONLN) / 3 ))
-[ "$WORKERS" -ge 2 ] || WORKERS=2
-# 코어가 적은 노드(GitHub 호스팅 실행기, #930)는 일꾼 수를 직접 준다 — 한도(3초)는 그대로다.
-WORKERS="${CODEMIT_E2E_WORKERS:-$WORKERS}"
-echo "코어 $(getconf _NPROCESSORS_ONLN) · Playwright 일꾼 $WORKERS"
+# Playwright 일꾼은 하나다 — 시험을 일꾼으로 갈라 돌리지 않는다(PR 검사 잡 하나는 3분 이하이고 시험을 쪼개 맞추지 않는다, docs/ops/ci-speed.md). 늘리는 길이 없다(playwright.config.ts 도 workers: 1).
+echo "코어 $(getconf _NPROCESSORS_ONLN) · Playwright 일꾼 1"
 
 # 스택 로그는 **서비스마다 통째로** `test-results/stack/<서비스>.log` 에 남긴다(#699). 예전의
 # `--tail 80` 한 파일은 앞선 celery 줄로 다 차서, 시험이 붉어진 그 몇 초의 줄이 하나도 없었다
@@ -110,15 +116,28 @@ if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
   sampler=$!
 fi
 
+# 미리 구운 이미지가 불러와져 있는지 — 없으면 compose 가 조용히 굽기 시작하지 않게 여기서 멈춘다(#1572)
+if [ "${CODEMIT_E2E_PREBUILT:-}" = 1 ] && [ -z "${CODEMIT_IMAGE_TAG:-}" ]; then
+  for service in backend "${apps[@]}"; do
+    image="codemit-e2e-$service:prebuilt"
+    docker image inspect "$image" >/dev/null 2>&1 || { echo "미리 구운 이미지가 없다: $image (e2e-images.sh load 를 먼저)"; exit 1; }
+  done
+fi
+
 read_port() { "${C[@]}" port "$1" "$2" | head -n 1 | sed 's/.*://'; }
 
 pw_image=""; pw_pull=""
 if [ "${CODEMIT_E2E_PLAYWRIGHT_IMAGE:-}" = 1 ]; then
   pw_image=$(python3 scripts/ci/playwright_image.py) || exit 1
   echo "Playwright 이미지 $pw_image"
-  pw_started=$SECONDS
-  { docker pull -q "$pw_image" && echo "받기 $((SECONDS - pw_started))초"; } >test-results/playwright-pull.log 2>&1 &
-  pw_pull=$!
+  # 받기는 1.4GB 라 디스크를 붙들어, 스택 첫 컨테이너(minio)를 만드는 데 18~30초가 걸렸다(#1572 측정). 미리 구운 길(굽기가 없다)에서는
+  # 스택을 띄운 뒤로 미룬다(아래). 굽는 길은 굽기와 겹쳐 처음부터 받는다.
+  pw_pull_now() {
+    pw_started=$SECONDS
+    { docker pull -q "$pw_image" && echo "받기 $((SECONDS - pw_started))초"; } >test-results/playwright-pull.log 2>&1 &
+    pw_pull=$!
+  }
+  [ "${CODEMIT_E2E_PREBUILT:-}" = 1 ] || pw_pull_now
 fi
 
 # 굽기는 minio·인프라 이미지 받기보다 먼저 배경으로 시작한다(#1171) — 예전에는 `up -d --build` 가 인프라 이미지를 다 받은 뒤에야
@@ -140,6 +159,9 @@ if [ -n "$bake_pid" ]; then
 fi
 # 구운 뒤에는 `--build` 없이 띄운다 — 다시 굽기를 걸면 층이 CACHED 여도 이미지를 한 번 더 내보내고 들인다.
 "${C[@]}" up -d "${apps[@]}" events grader || { echo "스택을 띄우지 못했다"; exit 1; }
+# 미리 받아 온 이미지 길(#1572): Playwright 이미지 받기는 앱을 띄운 뒤에 시작한다. minio 직후로 앞당겨 보았으나 이득이 없었고(받기와 겹친 스택 기동이
+# 14초 → 32초로 느려져 합이 같았다) 스택이 뜬 뒤 시험이 시작하기까지의 틈만 줄었다 — 3초 한도 시험이 흔들린 실행들과 겹쳐 되돌렸다(원인으로 확정하지는 못했다).
+if [ -n "$pw_image" ] && [ "${CODEMIT_E2E_PREBUILT:-}" = 1 ]; then pw_pull_now; fi
 # 이 실행이 띄운 이미지의 digest — 「e2e 가 본 이미지 = prod 에 간 이미지」를 나중에 맞춰 본다(#712).
 for service in backend "${apps[@]}"; do
   image=$("${C[@]}" images -q "$service" 2>/dev/null | head -n 1)
@@ -170,6 +192,23 @@ for url in "${urls[@]}"; do
   [ "$ok" = 1 ] || { echo "$url 이 응답하지 않는다"; exit 1; }
 done
 
+# backend 의 gunicorn 워커를 모두 데운다(#1572) — 워커마다 첫 요청이 URLconf·뷰를 import 하느라 0.8~1.2초다. 컴포즈 헬스체크와 `warmRoutes` 는 워커 셋쯤만
+# 지나가서, 남은 워커의 첫 요청이 시험 안에서(3초 한도) 일어났다 — 3초 실패 5건 중 둘(operator 로그인 1086ms·classroom 클래스 만들기 933ms, 둘 다 그 워커의
+# 첫 요청이다). 워커마다 요청을 받았다는 사건(로그의 pid 가 워커 수만큼 나옴)을 기다린다 — 시간으로 때우지 않는다.
+warm_backend() {
+  local want got n
+  want=$("${C[@]}" config 2>/dev/null | grep -o -- '--workers [0-9]*' | head -n 1 | awk '{print $2}')
+  want=${want:-4}
+  got=0
+  for n in 1 2 3 4 5 6 7 8; do
+    seq 1 $((want * 8)) | xargs -P $((want * 4)) -I{} sh -c 'curl --silent --output /dev/null "$0/api/health?scope=ready"; curl --silent --output /dev/null "$0/api/contests/categories"' "$CODEMIT_API_BASE_URL"
+    got=$("${C[@]}" logs --no-color backend 2>/dev/null | grep -F 'GET /api/health?scope=ready' | grep -o 'pid=<[0-9]*>' | sort -u | wc -l)
+    [ "$got" -ge "$want" ] && break
+  done
+  echo "backend 워커 $got/$want 데움($n회)"
+}
+warm_backend
+
 corepack enable >/dev/null 2>&1 || true
 pnpm install --frozen-lockfile >/dev/null || { echo "pnpm install 실패"; exit 1; }
 if [ -n "$pw_image" ]; then
@@ -190,7 +229,7 @@ fi
 export E2E_TIMINGS_DIR="$PWD/test-results/timings"
 run_target() {
   if [ -n "${CODEMIT_E2E_PATHS:-}" ]; then export E2E_ALLOW_EMPTY=1; fi
-  export PLAYWRIGHT_WORKERS=$WORKERS
+  export PLAYWRIGHT_WORKERS=1
   export E2E_OUTPUT_DIR="../test-results/playwright/$1"
   export E2E_EXCLUSIVE_OUTPUT_DIR="../test-results/playwright/$1-exclusive"
   if [ -z "$pw_image" ]; then
@@ -200,13 +239,16 @@ run_target() {
     return
   fi
   # 이미지 안: 호스트 사용자로(남는 파일이 root 것이 되지 않게), 시험이 읽는 환경만 넘긴다 — PLAYWRIGHT_BROWSERS_PATH 는
-  # 이미지의 것(/ms-playwright)을 쓴다. pnpm 은 corepack 이 packageManager 판을 /tmp 에 깐다(apt 아님).
+  # 이미지의 것(/ms-playwright)을 쓴다. pnpm 본체는 아래에서 마운트하는 호스트의 corepack 캐시를 쓴다 — CI 는 COREPACK_ENABLE_NETWORK=0 이라 컨테이너가 받지 않는다(#1606).
   local envs=() name
   while IFS= read -r name; do envs+=(-e "$name"); done < <(compgen -e | grep -E '^(CODEMIT_|E2E_|INTERNAL_API_TOKEN$|PLAYWRIGHT_WORKERS$|CI$|GITHUB_ACTIONS$)')
   # 작은따옴표 안은 안쪽 셸이 펼친다, CODEMIT_E2E_PATHS 는 공백으로 나눈 경로 목록이다
   # shellcheck disable=SC2016,SC2086
+  # corepack 이 pnpm 을 받는 곳은 호스트의 캐시를 그대로 쓴다(#1572) — 패스마다 새 컨테이너가 pnpm 을 다시 내려받던 2~3초가 없다
+  corepack_cache="${COREPACK_HOME:-$HOME/.cache/node/corepack}"
+  mkdir -p "$corepack_cache"
   docker run --rm --init --network host --ipc host --user "$(id -u):$(id -g)" \
-    -v "$PWD:$PWD" -w "$PWD" -e HOME=/tmp -e COREPACK_HOME=/tmp/corepack -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    -v "$PWD:$PWD" -v "$corepack_cache:/tmp/corepack" -w "$PWD" -e HOME=/tmp -e COREPACK_HOME=/tmp/corepack -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -e COREPACK_ENABLE_NETWORK \
     "${envs[@]}" "$pw_image" \
     bash -c 'mkdir -p /tmp/bin && corepack enable --install-directory /tmp/bin && PATH=/tmp/bin:$PATH exec frontend/scripts/e2e-two-pass.sh "$@"' \
     _ "$1" ${CODEMIT_E2E_PATHS:-}

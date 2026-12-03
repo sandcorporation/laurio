@@ -7,10 +7,12 @@
 
 from __future__ import annotations
 
+import copy
 import json
 
 import pytest
 
+from tests.shared_world import built_once
 from tests.classroom_scenarios import (
     CLASSES_URL,
     add_co_instructor,
@@ -73,11 +75,7 @@ def _expel(client, owner: str, class_id: int, display_name: str) -> None:
     assert response.status_code == 200, response.content
 
 
-@pytest.mark.parametrize("archived", [False, True], ids=["진행", "보관"])
-@pytest.mark.parametrize("route", INSTRUCTOR_GETS, ids=lambda r: r or "클래스")
-def test_instructor_get_answers_instructors_only_and_hides_the_class_from_everyone_else(
-    client, route, archived
-):
+def _build_read_world(client, archived: bool) -> dict:
     owner = login(client, "ac-owner")["access"]
     class_id = create_class(client, owner, with_key=False)
     problem = create_open_problem(client, owner, class_id)
@@ -95,14 +93,59 @@ def test_instructor_get_answers_instructors_only_and_hides_the_class_from_everyo
     _expel(client, owner, class_id, "내보냄")
     if archived:
         archive_class(client, owner, class_id)
-    path = f"/{class_id}" + route.format(pid=problem.id, sid=submission["id"])
+    return {
+        "owner": owner,
+        "co": co,
+        "others": (current, expelled, former, stranger),
+        "class_id": class_id,
+        "problem_id": problem.id,
+        "submission_id": submission["id"],
+    }
 
-    for access in (owner, co):
+
+@pytest.fixture(scope="module")
+def archived(request) -> bool:
+    return request.param
+
+
+@pytest.fixture(scope="module")
+def _worlds_once(archived, django_db_setup, django_db_blocker):
+    # 진행·보관 세계 둘을 모듈에서 한 번씩만 만든다(tests/shared_world.py). 세계 둘(읽기·참여)을 한 번에 지어
+    # 바깥 트랜잭션이 하나뿐이다 — 모듈 픽스처 둘이 서로 다른 순서로 닫히지 않는다.
+    def build(client):
+        return {
+            "read": _build_read_world(client, archived),
+            "participation": _participation_world(client, archived=archived, tag="acp"),
+        }
+
+    with built_once(django_db_blocker, build) as worlds:
+        yield worlds
+
+
+@pytest.fixture
+def read_world(_worlds_once, db) -> dict:
+    return _worlds_once["read"]
+
+
+@pytest.fixture
+def participation_world(_worlds_once, db) -> dict:
+    return copy.deepcopy(_worlds_once["participation"])
+
+
+@pytest.mark.parametrize("archived", [False, True], ids=["진행", "보관"], indirect=True)
+@pytest.mark.parametrize("route", INSTRUCTOR_GETS, ids=lambda r: r or "클래스")
+def test_instructor_get_answers_instructors_only_and_hides_the_class_from_everyone_else(
+    client, read_world, route, archived
+):
+    w = read_world
+    path = f"/{w['class_id']}" + route.format(pid=w["problem_id"], sid=w["submission_id"])
+
+    for access in (w["owner"], w["co"]):
         response = _get(client, access, path)
         assert response.status_code == 200, response.content
 
     # 참여자 셋과 무관한 사람의 본문이 바이트까지 같다 — 갈리면 존재가 새는 것이다.
-    for access in (current, expelled, former, stranger):
+    for access in w["others"]:
         response = _get(client, access, path)
         assert (response.status_code, response.content) == (404, CLASS_NOT_FOUND)
 
@@ -119,10 +162,10 @@ def test_another_classs_problem_id_is_the_same_404_for_a_participant(client):
         assert (response.status_code, response.content) == (404, CLASS_NOT_FOUND)
 
 
-def _participation_world(client, *, archived: bool) -> dict:
+def _participation_world(client, *, archived: bool, tag: str = "ac") -> dict:
     """문제 넷 — 열림 · 낸 적 있는 숨김 · 낸 적 없는 숨김 · 초안. 참여자 둘(하나는 내보냄)."""
 
-    owner = login(client, "ac-owner")["access"]
+    owner = login(client, f"{tag}-owner")["access"]
     class_id = create_class(client, owner, with_key=False)
     problems = {
         "열림": create_open_problem(client, owner, class_id, title="열림").id,
@@ -131,7 +174,7 @@ def _participation_world(client, *, archived: bool) -> dict:
         "초안": create_open_problem(client, owner, class_id, title="초안", open=False).id,
     }
     people = {"강사": owner}
-    for name, uid in (("현재", "ac-current"), ("내보냄", "ac-expelled")):
+    for name, uid in (("현재", f"{tag}-current"), ("내보냄", f"{tag}-expelled")):
         people[name] = login(client, uid)["access"]
         join_class(client, people[name], class_id, instructor_access=owner, display_name=name)
         submit_repository(client, people[name], class_id, problems["낸 숨김"])
@@ -168,11 +211,12 @@ ROWS = [
     ("archived", "who", "key", "reason", "post_status"),
     ROWS,
     ids=[f"{'보관' if r[0] else '진행'}-{r[1]}-{r[2]}" for r in ROWS],
+    indirect=["archived"],
 )
 def test_my_problem_and_submit_answer_by_visibility_then_blocked_reason(
-    client, archived, who, key, reason, post_status
+    client, participation_world, archived, who, key, reason, post_status
 ):
-    world = _participation_world(client, archived=archived)
+    world = participation_world
     class_id, problem_id = world["class_id"], world["problems"][key]
     access = world["people"][who]
 
@@ -197,6 +241,7 @@ def test_my_problem_and_submit_answer_by_visibility_then_blocked_reason(
         assert len(instructor_submissions(client, owner, class_id, problem_id)) == before
 
 
+@pytest.mark.parametrize("archived", [False], indirect=True)
 @pytest.mark.parametrize(
     ("key", "detail"),
     [
@@ -206,8 +251,8 @@ def test_my_problem_and_submit_answer_by_visibility_then_blocked_reason(
         ("남의 클래스", "문제를 찾을 수 없습니다."),
     ],
 )
-def test_contest_entry_form_is_404_behind_the_same_visibility(client, key, detail):
-    world = _participation_world(client, archived=False)
+def test_contest_entry_form_is_404_behind_the_same_visibility(client, participation_world, key, detail):
+    world = participation_world
     if key == "남의 클래스":
         owner = world["people"]["강사"]
         other = create_class(client, owner, with_key=False)

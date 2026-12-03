@@ -7,6 +7,8 @@ import type { ReactNode } from "react";
 
 import { metricsSnippetSrc, publicConfigFromEnv, publicConfigScript } from "@/lib/public-config";
 import { MeProvider } from "@/lib/auth/me-context";
+import { hasSessionCookie } from "@/lib/auth/cookies";
+import { earlyFetchScript } from "@/lib/early-fetch/rules";
 import { EventStreamProvider } from "@/lib/events/stream-context";
 import { classroomAppOrigin } from "@/lib/seo/origin";
 import { THEME_COOKIE, parseThemePreference, themeAttribute } from "@/lib/theme/preference";
@@ -105,6 +107,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           id="codemit-public-config"
           dangerouslySetInnerHTML={{ __html: publicConfigScript(publicConfigFromEnv(process.env)) }}
         />
+        {/* 로그인한 사람의 첫 방문 — 화면 코드가 뜨기 전에 첫 화면의 `/api` 를 미리 보낸다(#1588,
+            lib/early-fetch/rules.ts). 쿠키가 없으면 보낼 일이 없어 싣지 않는다. */}
+        {hasSessionCookie(cookieStore) && <script id="codemit-early-fetch" dangerouslySetInnerHTML={{ __html: earlyFetchScript() }} />}
         {/* 방문 메트릭 스니펫(Sandcorp 공통, #785) — 실행 env 에 주소가 있을 때만 그린다. 쿠키 없이
             경로 변경마다 조회 한 건을 보내고, 운영자 앱에는 넣지 않는다. */}
         {metricsSrc && <script defer src={metricsSrc} data-site="codemit" />}

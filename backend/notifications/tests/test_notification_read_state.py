@@ -16,6 +16,7 @@ import pytest
 from django.conf import settings
 
 from notifications.models import Notification, NotificationType
+from tests import world_factory
 
 KST = ZoneInfo("Asia/Seoul")
 
@@ -37,13 +38,9 @@ def _internal_headers():
 
 
 def _login(client, uid: str):
-    response = client.post(
-        "/api/auth/social/kakao/login",
-        data={"access_token": f"{uid}:{uid}@example.com"},
-        content_type="application/json",
-    )
-    assert response.status_code == 200, response.content
-    return response.json()
+    """소셜 로그인(`POST /auth/social/kakao/login`)과 같은 결과 — 준비라 공장이 짓는다(`tests/world_factory.py`)."""
+
+    return {**world_factory.user(uid), "token_type": "bearer"}
 
 
 def _auth_header(pair: dict) -> dict:

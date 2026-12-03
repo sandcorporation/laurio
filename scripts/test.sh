@@ -30,9 +30,7 @@ else
 fi
 CPUS=$((NCPU / 3))
 [ "$CPUS" -ge 1 ] || CPUS=1
-# e2e 일꾼은 코어 둘에 하나(web-rpg 와 같은 비율) — 정하지 않으면 Playwright 가 호스트 코어를 보고
-# 여섯을 띄워 칸이 넘친다.
-E2E_WORKERS=$(((CPUS + 1) / 2))
+# 일꾼은 하나다(pytest 도 Playwright 도 vitest 도) — 시험을 일꾼으로 갈라 돌리지 않는다.
 LOCK_DIR="${CODEMIT_TEST_LOCK_DIR:-/tmp/codemit-test-slots}"
 
 usage() { sed -n '2,18p' "$0"; exit 2; }
@@ -103,7 +101,7 @@ if command -v taskset >/dev/null 2>&1; then
   PIN=(taskset -c "$CPUSET")
   echo "시험 칸 $slot — 코어 $CPUSET (호스트 ${NCPU}코어의 1/3)"
 else
-  echo "시험 칸 $slot — taskset 없음: CPU 고정 없이 돈다(일꾼 $CPUS)"
+  echo "시험 칸 $slot — taskset 없음: CPU 고정 없이 돈다"
 fi
 # conftest·playwright.config 가 이 표식이 없는 로컬 실행을 거절한다 — 칸을 건너뛴 실행을 막는다.
 export CODEMIT_TEST_ENTRY="scripts/test.sh 칸 $slot"
@@ -121,15 +119,15 @@ case "$kind" in
         export DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
       fi
       # (2) /usr/bin/git 은 Xcode 를 거치는 얇은 껍데기라 실행마다 CPU 8ms 가 든다(진짜 git 은 3ms) — git 을
-      #     150번 부르는 배포 계획 시험이 시험 하나 CPU 한도(1초)를 넘는다. 진짜 git 을 앞에 둔다.
+      #     백 번 가까이 부르는 배포 계획 시험이 시험 하나 CPU 한도(1초)를 넘는다. 진짜 git 을 앞에 둔다.
       real_git=$(xcrun -f git 2>/dev/null || true)
       [ -x "$real_git" ] && export PATH="$(dirname "$real_git"):$PATH"
     fi
     # tree-sitter 문법은 처음 쓸 때 인터넷에서 받는다 — 캐시가 빈 머신(새 mac)에서는 문법 검사 시험이 「AI 판정으로
     # 넘김」 길로 빠져 셋이 깨진다. 받아 둔다(이미 있으면 그대로, 못 받아도 시험은 계속 돈다).
     uv run python classroom/grammar_prefetch.py >/dev/null 2>&1 || echo "tree-sitter 문법을 받지 못했다 — 문법 검사 시험이 깨질 수 있다"
-    # pyproject 의 `-n auto` 를 칸 크기로 덮는다 — 뒤에 준 값이 이긴다.
-    exec ${PIN[@]+"${PIN[@]}"} uv run pytest -n "$CPUS" "$@"
+    # 시험을 프로세스로 가르지 않는다(xdist·`-n` 없음) — 칸의 코어에 고정한 한 프로세스다.
+    exec ${PIN[@]+"${PIN[@]}"} uv run pytest "$@"
     ;;
   e2e)
     # SIGKILL 이면 아래 trap 이 안 돈다 — 표식(`.owner`=이 pid)을 남겨 다음 `reap`·다음 e2e 시작이 고아를 판정하게
@@ -183,7 +181,7 @@ case "$kind" in
     # 건드리는 `@exclusive` 는 일꾼 하나로 따로 돈다. 뒤 패스의 출력은 `test-results/exclusive/` 다 — 같은
     # 폴더면 뒤 패스(시험 0개여도)가 앞 패스의 실패 trace 를 지운다(#699). 파일 하나로 좁히면 한쪽 패스가
     # 빌 수 있어 E2E_ALLOW_EMPTY 로 두 패스 모두 「시험 없음」을 통과로 친다.
-    PLAYWRIGHT_WORKERS="$E2E_WORKERS" E2E_ALLOW_EMPTY=1 \
+    PLAYWRIGHT_WORKERS=1 E2E_ALLOW_EMPTY=1 \
       ${PIN[@]+"${PIN[@]}"} frontend/scripts/e2e-two-pass.sh all "$@"
     ;;
 esac

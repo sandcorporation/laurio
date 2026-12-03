@@ -13,9 +13,11 @@ production. Jenkins 는 production 머리의 이미지를 받아 배포한다(Je
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -117,6 +119,37 @@ class ReleaseFlowTest(unittest.TestCase):
         # 캐시를 못 채워도 배포는 간다
         self.assertNotIn("cache", re.search(r"needs:\s*(\[[^\]]*\]|\S+)", promote).group(1))
 
+    def test_release_fills_the_pgtpl_key_the_pytest_shards_restore(self) -> None:
+        """시험 DB 템플릿 덤프(#1575) — PR 검사 pytest 조각 잡의 키와 main 에서 채우는 키가 글자까지 같다."""
+
+        pr = read(WORKFLOWS / "pr-check.yml")
+        release = read(WORKFLOWS / "release-cache.yml")
+        pr_keys = set(re.findall(r"(?m)^          key: (pgtpl-.+)$", pr))
+        self.assertEqual(len(pr_keys), 1, pr_keys)
+        block = job_block(release, "pgtpl")
+        self.assertIn("if: github.ref == 'refs/heads/main'", block)
+        self.assertEqual(set(re.findall(r"(?m)^          key: (pgtpl-.+)$", block)), pr_keys)
+        # 이미 있으면 굽지 않고, 덤프가 생긴 뒤에만 저장한다
+        self.assertIn("lookup-only: true", block)
+        self.assertLess(block.index("template.dump"), block.index("actions/cache/save"))
+
+    def test_pgtpl_job_builds_the_template_without_relying_on_a_test_file(self) -> None:
+        """#1609 — 시험 파일을 골라 돌려 템플릿이 생기기를 바라면, 그 파일이 DB 를 안 쓰는 순간 덤프가 없다(xdist 를 걷은 #1573 뒤).
+        pgtpl 잡은 템플릿을 직접 만드는 `sub-checks.sh pgtpl` 을 부르고, 그 묶음은 덤프를 되살리고 남기는 길을 pytest 와 같이 탄다."""
+
+        block = job_block(read(WORKFLOWS / "release-cache.yml"), "pgtpl")
+        self.assertEqual(re.findall(r"sub-checks\.sh (.+)", block), ["pgtpl"])
+        self.assertNotIn("CODEMIT_PYTEST_FILES", block)
+        outer = read(ROOT / "scripts/ci/sub-checks.sh")
+        self.assertIn('case "${1:-all}" in all|pytest|pgtpl) ;; *) pgtpl="" ;; esac', outer)
+        inside = read(ROOT / "scripts/ci/sub-checks-inside.sh")
+        self.assertRegex(inside, r'case "\$group" in all\|static\|pytest\|web\|pgtpl\)')
+        # all 에는 넣지 않는다 — pytest 묶음이 이미 템플릿을 만든다
+        self.assertRegex(
+            inside,
+            r'if \[ "\$group" = pgtpl \]; then\s+step "[^"]+" bash -c \'cd backend && uv run python \.\./scripts/ci/pgtpl_build\.py\'\s+fi',
+        )
+
     def test_release_saves_the_cache_keys_pr_check_restores(self) -> None:
         pr = read(WORKFLOWS / "pr-check.yml")
         self.assertNotIn("actions/cache/save", pr, "PR·대기열 ref 에서 저장한 캐시는 다른 PR 이 못 읽는다 — 저장은 release 에서만")
@@ -132,7 +165,7 @@ class ReleaseFlowTest(unittest.TestCase):
         node = job_block(release, "cache-node")
         for key in ("pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}",):
             with self.subTest(cache=key):
-                self.assertIn(f"key: {key}", pr)
+                self.assertIn(f"key: {key}", read(WORKFLOWS / "e2e-app.yml"))  # pnpm 저장소는 e2e 앱 잡(e2e-app.yml)이 복원한다
                 self.assertIn(f"key: {key}", node)
 
     def test_app_layer_cache_keys_come_from_one_script(self) -> None:
@@ -140,7 +173,7 @@ class ReleaseFlowTest(unittest.TestCase):
         cache = job_block(read(WORKFLOWS / "release-cache.yml"), "cache")
         self.assertIn('bash scripts/ci/bk-keys.sh "$NAME"', cache)
         self.assertRegex(re.search(r"(?ms)KEY: >-\n(.*?)\n        run:", cache).group(1), r"\|\| ''\s*\}\}$")
-        for workflow in ("pr-check.yml", "e2e.yml"):
+        for workflow in ("pr-check.yml", "e2e-app.yml"):
             code = read(WORKFLOWS / workflow)
             restores = app_restores(code)
             self.assertTrue(restores, workflow)
@@ -176,7 +209,7 @@ class ReleaseFlowTest(unittest.TestCase):
         cache_wf = read(WORKFLOWS / "release-cache.yml")
         on = re.search(r"(?ms)^on:\n(.*?)(?=^\S)", cache_wf)
         self.assertEqual(re.sub(r"\s+", " ", on.group(1)).strip(), "push: branches: [main] workflow_dispatch:")
-        self.assertEqual(re.findall(r"(?m)^  ([\w-]+):\n", cache_wf.split("\njobs:\n", 1)[1]), ["cache", "cache-node"])
+        self.assertEqual(re.findall(r"(?m)^  ([\w-]+):\n", cache_wf.split("\njobs:\n", 1)[1]), ["cache", "pgtpl", "cache-node"])
         # 같은 이름끼리는 여전히 한 줄로 선다(#1137) — 옛 커밋이 새 세대를 지우지 않게
         self.assertIn("group: release-cache-${{ matrix.name }}", cache_wf)
 
@@ -224,23 +257,23 @@ class ReleaseFlowTest(unittest.TestCase):
         plan = job_block(pr, "plan")
         self.assertIn("pull_request) e2e_plan=$(python3 scripts/ci/e2e_plan.py --base", plan)
         self.assertNotIn("merge_group) e2e_plan", plan)
-        self.assertIn('"e2e:$E2E:$want_e2e"', job_block(pr, "result"))
+        for app in ("public", "operator", "classroom"):
+            self.assertIn(f'"e2e-{app}:$E2E_{app.upper()}:$want_e2e_{app}"', job_block(pr, "result"))
+            # 시험을 쪼개 나누지 않는다 — 앱마다 잡 하나(e2e-app.yml)
+            self.assertIn("uses: ./.github/workflows/e2e-app.yml", job_block(pr, f"e2e-{app}"))
+            self.assertIn("uses: ./.github/workflows/e2e-app.yml", job_block(read(WORKFLOWS / "e2e.yml"), f"e2e-{app}"))
         hourly = read(WORKFLOWS / "e2e.yml")
         on = re.search(r"(?ms)^on:\n(.*?)(?=^\S)", hourly)
         assert on
         self.assertRegex(on.group(1), r"(?m)^  schedule:")
         self.assertRegex(on.group(1), r"(?m)^  workflow_dispatch:")
-        self.assertIn("e2e_plan.py --all", job_block(hourly, "gate"))
-        self.assertIn("CODEMIT_E2E_PLAYWRIGHT_IMAGE: 1", job_block(hourly, "e2e"))
+        self.assertIn("CODEMIT_E2E_PLAYWRIGHT_IMAGE: 1", read(WORKFLOWS / "e2e-app.yml"))
         # 조율자 점검(stall-check.sh)이 이 제목으로 찾는다 — 바꾸지 않는다
         self.assertIn('title="e2e 실패 — main 의 화면이 깨졌을 수 있다"', job_block(hourly, "notify"))
-        # 이미지 층·pnpm 캐시 저장은 release 에서만 — 매시 e2e 가 저장하는 것은 조각 시간 기록(#1112) 하나다
-        saves = re.findall(r"uses: actions/cache/save@\S+[^\n]*\n\s+with:\n((?:\s{10}\S[^\n]*\n)+)", hourly)
-        self.assertEqual(len(saves), hourly.count("actions/cache/save"))
-        for block in saves:
-            self.assertRegex(block, r"key: e2e-durations-\$\{\{ github.run_id \}\}", "매시 e2e 가 저장하는 캐시는 시간 기록뿐")
-        self.assertIn("e2e_plan.py --all --durations .e2e-durations/record.json", job_block(hourly, "gate"))
-        self.assertIn("e2e_plan.py --base \"$base\" --durations .e2e-durations/record.json", plan)
+        # 이미지 층·pnpm 저장소 캐시 저장은 release 에서만 — 매시 e2e 는 이들을 저장하지 않는다(시간 기록은 조각을 없애며 걷었다). pnpm 본체(corepack)
+        # 캐시만 예외다(#1606): 작고, PR 이 main 보다 먼저 자기 ref 에 채워야 해서 `actions/cache` 로 복원·저장한다
+        self.assertNotIn("actions/cache/save", hourly)
+        self.assertNotIn("actions/cache/save", read(WORKFLOWS / "e2e-app.yml"))
 
     def test_main_merge_calls_the_full_e2e_instead_of_trusting_the_schedule(self) -> None:
         # #1154: GitHub 예약이 29시간에 4번만 왔다 — main 병합 사건(release)이 e2e 를 부르고, 예약은 보조다.
@@ -299,13 +332,13 @@ class ReleaseFlowTest(unittest.TestCase):
         self.assertIn("name: 결과", result)
         needs = re.search(r"needs: \[([^\]]*)\]", result)
         assert needs
-        self.assertEqual([n.strip() for n in needs.group(1).split(",")], ["plan", "checks", "guard", "celery", "agent-grader", "e2e"])
+        self.assertEqual([n.strip() for n in needs.group(1).split(",")], ["plan", "repo-checks", "static", "pytest", "web", "guard", "celery", "agent-grader", "e2e-public", "e2e-operator", "e2e-classroom"])
         self.assertRegex(result, r"(?m)^    if: always\(\)$")
         steps = result.split("    steps:\n", 1)[1]
         self.assertEqual(len(re.findall(r"(?m)^      - ", steps)), len(re.findall(r"(?m)^        if: always\(\)$|^      - if: always\(\)$", steps)))
         self.assertNotIn("write", result)
         self.assertIn("fail_fast.py summary", result)
-        for name in ("plan", "checks", "guard", "celery", "agent-grader", "e2e"):
+        for name in ("plan", "repo-checks", "static", "pytest", "web", "guard", "celery", "agent-grader", "e2e-public", "e2e-operator", "e2e-classroom"):
             with self.subTest(job=name):
                 self.assertNotIn("write", job_block(code, name))
         script = (ROOT / "scripts" / "ci" / "fail_fast.py").read_text(encoding="utf-8")
@@ -390,16 +423,110 @@ def unpinned_external_froms(dockerfile_texts: dict[str, str], deferred: set[str]
         if name in deferred:
             continue
         stages: set[str] = set()
+        args: dict[str, str] = {}
         for lineno, line in enumerate(text.splitlines(), 1):
+            arg = re.match(r"^ARG\s+(\w+)=(\S+)\s*$", line)
+            if arg:
+                args[arg.group(1)] = arg.group(2)
             m = re.match(r"^FROM\s+(?:--\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?", line, re.I)
             if not m:
                 continue
             image, stage = m.groups()
+            # `FROM ${CI_DEPS}` — ARG 의 기본값이 앞 단계 이름이면 외부 이미지가 아니다(ci.Dockerfile, #1572)
+            ref = re.fullmatch(r"\$\{(\w+)\}", image)
+            if ref and args.get(ref.group(1)) in stages:
+                image = args[ref.group(1)]
             if image not in stages and not DIGEST.search(image + " "):
                 bad.append(f"{name}:{lineno}: {image}")
             if stage:
                 stages.add(stage)
     return bad
+
+
+COREPACK_KEY = "corepack-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json') }}"
+PNPM_READY = "bash scripts/ci/pnpm-ready.sh"
+# 캐시에 없고(1) 받기가 되는/멈추는 corepack 흉내 — 부른 것을 CALLS 에 적는다. 멈춤은 끝나지 않는 tail 이다.
+FAKE_COREPACK = """#!/bin/sh
+echo "$* network=${COREPACK_ENABLE_NETWORK-}" >>"$CALLS"
+[ "$1" = install ] || exit 0
+[ -e "$CACHED" ] && exit 0
+[ "${COREPACK_ENABLE_NETWORK-}" = 0 ] && exit 1
+[ "$FETCH" = hang ] && exec tail -f /dev/null
+: >"$CACHED"
+"""
+
+
+class PnpmFetchTest(unittest.TestCase):
+    """#1606 — pnpm 본체는 캐시에서 오고, 받아야 할 때는 시간 제한 안에 끝난다. 몸통이 멈춘 레지스트리가 잡을 5분 붙잡았다."""
+
+    def run_ready(self, *, cached: bool, fetch: str = "ok") -> tuple[subprocess.CompletedProcess[str], list[str], str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = Path(tmp)
+            for name, body in (("corepack", FAKE_COREPACK), ("pnpm", "#!/bin/sh\necho 0.0.0\n")):
+                (bin_dir / name).write_text(body)
+                (bin_dir / name).chmod(0o755)
+            if cached:
+                (bin_dir / "cached").touch()
+            env = {
+                "PATH": f"{tmp}:{os.environ['PATH']}",
+                "CALLS": str(bin_dir / "calls"),
+                "CACHED": str(bin_dir / "cached"),
+                "FETCH": fetch,
+                "GITHUB_ENV": str(bin_dir / "github_env"),
+                "CODEMIT_PNPM_FETCH_LIMIT": "1",
+            }
+            done = subprocess.run(
+                ["bash", str(ROOT / "scripts" / "ci" / "pnpm-ready.sh")], env=env, capture_output=True, text=True, timeout=10
+            )
+            calls = (bin_dir / "calls").read_text().splitlines()
+            github_env = (bin_dir / "github_env").read_text() if (bin_dir / "github_env").exists() else ""
+        return done, calls, github_env
+
+    def test_cached_pnpm_is_used_without_network(self) -> None:
+        done, calls, github_env = self.run_ready(cached=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([c for c in calls if c.startswith("install")], ["install network=0"])
+        self.assertIn("COREPACK_ENABLE_NETWORK=0", github_env)
+
+    def test_missing_pnpm_is_fetched_once_and_later_steps_are_offline(self) -> None:
+        done, calls, github_env = self.run_ready(cached=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([c for c in calls if c.startswith("install")], ["install network=0", "install network="])
+        self.assertIn("COREPACK_ENABLE_NETWORK=0", github_env)
+
+    def test_a_stalled_fetch_fails_within_the_limit(self) -> None:
+        done, _, github_env = self.run_ready(cached=False, fetch="hang")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("::error::", done.stdout)
+        self.assertEqual(github_env, "")
+
+    def test_workflows_get_pnpm_only_through_the_cached_script(self) -> None:
+        users = {}
+        for workflow in WORKFLOWS.glob("*.yml"):
+            code = read(workflow)
+            self.assertNotIn("corepack enable", code, f"{workflow.name}: {PNPM_READY} 를 쓴다")
+            if re.search(r"(?m)\bpnpm (store|install)\b", code):
+                users[workflow.name] = code
+        self.assertEqual(sorted(users), ["e2e-app.yml", "release-cache.yml"])
+        for name, code in users.items():
+            with self.subTest(workflow=name):
+                self.assertIn(f"key: {COREPACK_KEY}", code)
+                self.assertLess(code.index(COREPACK_KEY), code.index(PNPM_READY), "캐시를 먼저 되살린다")
+                self.assertLess(code.index(PNPM_READY), code.index("pnpm store path"))
+                # `echo "x=$(pnpm …)"` 는 pnpm 이 죽어도 초록이다 — 그 뒤 단계가 엉뚱한 오류로 끝났다
+                self.assertNotRegex(code, r'echo "[^"\n]*\$\(pnpm ')
+
+    def test_image_builds_fetch_pnpm_in_its_own_bounded_layer(self) -> None:
+        dockerfiles = [p for p in (ROOT / "docker").glob("*.Dockerfile") if "corepack enable" in read(p)]
+        self.assertEqual(sorted(p.name.split(".")[0] for p in dockerfiles), ["ci", "classroom", "frontend", "operator"])
+        for path in dockerfiles:
+            with self.subTest(dockerfile=path.name):
+                code = read(path)
+                fetch = re.search(r"(?m)^RUN timeout \d+ corepack install$", code)
+                assert fetch, "pnpm 본체는 시간 제한이 있는 자기 층에서 받는다"
+                self.assertLess(fetch.start(), code.index("pnpm install"))
+        # 시험이 도는 CI 이미지는 실행 중에 pnpm 을 받지 않는다
+        self.assertIn("ENV COREPACK_ENABLE_NETWORK=0", read(ROOT / "docker" / "ci.Dockerfile").split("FROM ${CI_DEPS}")[1])
 
 
 class BaseImagePinTest(unittest.TestCase):

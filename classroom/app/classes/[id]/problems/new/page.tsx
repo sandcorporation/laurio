@@ -4,6 +4,7 @@
 // 자리에서 적는다 — 만들기 요청 하나가 문제와 항목을 함께 만든다. 항목이
 // 준비됐으면(필수 항목이 하나 이상) 그 자리에서 바로 열 수도 있다. 마감을
 // 넣을 자리는 애초에 없다.
+import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -32,7 +33,6 @@ import { MarkdownEditor } from "@/app/components/MarkdownEditor";
 import { ProblemParticipantView } from "@/app/components/ProblemParticipantView";
 import { ProblemDueCard } from "@/app/components/ProblemDueCard";
 import { ProblemSettingsForm } from "@/app/components/ProblemSettingsForm";
-import { ProblemImportSheet } from "@/app/components/ProblemImportSheet";
 import { AccessNotice } from "@/app/components/AccessNotice";
 import { useClass } from "@/lib/classes/use-class";
 import { checkPublicTextForBannedWords } from "@/lib/moderation/public-text-check";
@@ -49,6 +49,11 @@ import { useScoringCost } from "@/lib/scoring/use-scoring-cost";
 import { useScoringModels } from "@/lib/scoring/use-scoring-models";
 import { OPEN_BLOCKED_REASON_ID, openBlockedReason } from "@/lib/problems/open-blocked-reason";
 import { useClassroomTabTitle } from "@/lib/rendering/use-tab-title";
+
+// 「가져오기」를 눌러야 열리는 시트 — 열릴 때 받는다(#1588).
+const ProblemImportSheet = dynamic(
+  () => import("@/app/components/ProblemImportSheet").then((module) => module.ProblemImportSheet),
+);
 
 type DraftChecklistItem = {
   key: number;

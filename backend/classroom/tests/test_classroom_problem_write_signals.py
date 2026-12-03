@@ -12,9 +12,12 @@
 
 from __future__ import annotations
 
+import copy
+
 import pytest
 
 from core.events import FakeEventBus
+from tests.shared_world import built_once
 from tests.classroom_scenarios import (
     CLASSES_URL,
     add_co_instructor,
@@ -65,8 +68,7 @@ def _send(client, method: str, access: str, path: str, data: dict | None = None)
     return response.json() if response.content else None
 
 
-@pytest.fixture
-def scene(client):
+def _build_scene(client):
     """소유자·공동 강사·참여자 앨리스가 있는 클래스(열린 문제 하나·초안 하나)와 바깥 클래스."""
 
     owner = login(client, uid="owner")
@@ -85,6 +87,18 @@ def scene(client):
     join_class(client, outsider["access"], other_class, instructor_access=outsider_owner["access"])
     FakeEventBus._queues.clear()
     return {"owner": owner["access"], "class_id": class_id, "open": opened, "draft": draft}
+
+
+@pytest.fixture(scope="module")
+def _scene_once(django_db_setup, django_db_blocker):
+    # 세계를 모듈에서 한 번만 만들고(tests/shared_world.py) 시험마다 savepoint 로 되감는다.
+    with built_once(django_db_blocker, _build_scene) as scene:
+        yield scene
+
+
+@pytest.fixture
+def scene(_scene_once, db):
+    return copy.deepcopy(_scene_once)
 
 
 def _run(django_capture_on_commit_callbacks, action):

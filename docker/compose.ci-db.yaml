@@ -1,0 +1,14 @@
+# CI 겹치기 — 마이그레이션이 이미 적용된 DB 로 e2e 스택을 띄운다(#1572, docs/ops/ci-speed.md).
+#
+# e2e 스택은 backend 가 뜨면서 `migrate`(마이그레이션 180여 개, 약 19초 — 스택 기동 46초의 대부분)를 돌았다. 마이그레이션 파일이 같은 한 DB 를 한 번 만들어 이미지로 두고
+# (`scripts/ci/e2e-images.sh build db`, 태그 = 마이그레이션 파일 내용 해시) 조각마다 그 이미지로 띄운다 — backend 의 `migrate` 는 「적용할 것 없음」만 확인한다.
+# 새 마이그레이션이 있으면 키가 달라져 이 이미지를 새로 만들고, 어긋나도 backend 의 `migrate` 가 남은 것을 적용하니 시험은 약해지지 않는다.
+#
+# `CODEMIT_E2E_DB_IMAGE` 가 없으면 보통 postgres 이미지다(이미지를 만드는 쪽: 빈 DB 에서 시작해 PGDATA 를 볼륨 밖에 둔다). `PGDATA` 를 볼륨 밖(/pgdata)에 두는 까닭 —
+# 공식 이미지의 `VOLUME` 경로에 있는 데이터는 `docker commit` 이 담지 않는다.
+services:
+  db:
+    image: ${CODEMIT_E2E_DB_IMAGE:-postgres:17-alpine}
+    environment:
+      PGDATA: /pgdata
+    volumes: !reset []

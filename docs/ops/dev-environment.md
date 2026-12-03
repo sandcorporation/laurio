@@ -64,7 +64,8 @@ pub/sub 위에 산다 — Celery 브로커(DB 0)·Operator 세션(DB 1)과 같�
 
 **강의실 채점은 `grader` 서비스가 한다**(#584, ADR-0059) — dev compose 의 기본 기동에 있고(`docker
 compose up -d` 에 들어간다), CI 의 e2e 스택도 띄운다. 제출·스캔은 「큐에 넣은 시각」만 찍고
-`python manage.py grader` 가 0.5초마다 큐를 읽어 흉내 어댑터로 채점하므로 제출 뒤 곧바로(e2e 시험
+`python manage.py grader` 가 0.5초마다(CI 의 e2e 스택은 `compose.ci.yaml` 이 0.1초로 줄인다 — 한 시험이 시도를 연달아
+채점해 기다리는 간격이 3초 한도를 넘나들었다, #1593; 운영 기본값은 그대로) 큐를 읽어 흉내 어댑터로 채점하므로 제출 뒤 곧바로(e2e 시험
 하나 3초 안에) 끝난다. 로그는 `docker compose logs grader`(시도마다 `grader: submission=… status=…`
 한 줄). grader 의 DB 연결은 정확히 1개(DB 스레드 하나)고, 소스 읽기 스레드·잠금 대기 상한·응답 상한·연결 타임아웃은 `CLASSROOM_GRADER_SOURCE_THREADS`(8)·`CLASSROOM_GRADER_LOCK_TIMEOUT_MS`(2000)·`SAFE_OUTBOUND_RESPONSE_MAX_BYTES`(2MB)·`SAFE_OUTBOUND_CONNECT_TIMEOUT_SECONDS`(10) 설정값이다. 마이그레이션보다 먼저 뜨면 큐를 읽다 실패해 간격을 늘려 다시 읽는다. **pytest 만**
 `CLASSROOM_GRADER_INLINE` 이다 — 상주 프로세스가 없으니 큐에 넣는 자리에서 한 시도를 동기로 채점한다
@@ -85,7 +86,14 @@ eager 로 돌리면 `scripts/ci/celery-broker.sh` 가 보는 beat → worker 경
 ```bash
 eval "$(sh docker/dev-env.sh)"
 docker compose -f docker/compose.dev.yaml up -d
+sh docker/dev-env.sh down            # 내리기 — 이 체크아웃의 프로젝트만 down -v
 ```
+
+**`compose.dev.yaml` 은 프로젝트 이름을 고정하지 않는다**(#1589). 이름은 `dev-env.sh` 가 내보내는 `COMPOSE_PROJECT_NAME`
+이나 `-p` 로만 받고, 둘 다 없으면 `docker compose` 가 「이름이 없다」며 멈춘다 — 이름 없는 `docker compose down -v` 가
+공용 스택(`codemit-dev`)의 볼륨을 지우던 길이 없다. 내릴 때는 위 `dev-env.sh down` 하나만 쓴다(자기 프로젝트만, 프로필
+서비스·고아 컨테이너까지). 주 워크트리의 오프셋 0 은 공용 프로젝트 `codemit-dev` 라 `sh docker/dev-env.sh down --shared`
+를 명시해야 내려가고, 없으면 거절한다. 오프셋 0 을 띄우는 길(`eval` 후 `up`)은 그대로다.
 
 `docker/dev-env.sh` 가 체크아웃 경로에서 compose 프로젝트 이름과 **모든 포트**를 파생한다 —
 DB·Redis·MinIO·이벤트 서비스·세 앱(#276부터 강의실이, #379부터 이벤트 서비스가 더해졌다)이
@@ -140,6 +148,18 @@ compose 프로젝트(`codemit-dev-N`)가 다른 체크아웃의 것이면(컨테
 `worktree-rm.sh` 는 **어느 체크아웃의 사본으로 불러도, 지울 워크트리 안에 선 채로도 돈다**(#1275) — 필요한 헬퍼를 임시 폴더로
 옮겨 쓰고 git 은 `git-common-dir` 의 주 워크트리에서 부르니, mac 의 main 체크아웃이 묵어 스크립트가 없어도 작업자 워크트리의
 사본(`scripts/worktree-rm.sh <그 워크트리>`)으로 끝낼 수 있다. 주 워크트리 자체는 지우지 않는다. 시험은 `python3 scripts/test_worktree_rm.py`.
+
+**dev 컨테이너의 의존성 설치는 기계 공용 store 하나와 스택당 node_modules 한 벌이다**(#1571). 공개·운영자·강의실 앱
+서비스가 `/pnpm/store` 에 외부 볼륨 `codemit-pnpm-store`(기계에 하나, `dev-env.sh` 가 없으면 만든다 — compose 를 직접
+부르면 `docker volume create codemit-pnpm-store` 를 먼저)를 같이 물리고, 워크스페이스 `node_modules` 볼륨(`codemit-dev-ws-*`
+아홉 — 루트·앱 셋·패키지 다섯)도 세 앱이 나눠 쓴다. 설치는 워크스페이스 전체를 한 번 하고(`flock` 으로 같은 스택의 세 서비스·다른
+스택이 차례로 — 동시에 설치하지 않는다) 나머지는 "Already up to date" 다. store 가 이미 차 있으면 두 번째 스택은
+레지스트리를 부르지 않는다. `--force` 는 첫 시도가 실패할 때만 쓴다(켜 두면 기동마다 모든 패키지를 다시 링크했다). **store 와
+`node_modules` 는 서로 다른 마운트라 하드링크가 안 된다**(리눅스 `link()` 는 마운트가 다르면 EXDEV — 같은 볼륨을 두 곳에 물려도
+같다). 그래서 `npm_config_package_import_method=copy` 로 가져오고, 스택마다 node_modules 가 실제 디스크를 쓴다. 옛 스택의 볼륨
+`codemit-dev*_codemit-dev-{web,operator,classroom}-node-modules`·`*-pnpm-store` 와 멤버별 옛 이름은 더 쓰지 않는다 —
+`docker volume rm` 으로 치운다. 호스트에서 `pnpm install`·`uv sync` 는 처음부터 홈의 기계 공용 store·캐시를 하드링크로 쓴다
+(워크트리와 같은 파일시스템일 때). 백엔드 컨테이너의 uv 는 이미지 빌드(`--mount=type=cache`)가 받고 기동 때는 깔지 않는다.
 
 **거절하면 뒤따르는 compose 도 돌지 않는다**(#1146). `eval "$(…)"` 는 명령 치환의 종료코드를 삼키므로,
 거절 때 스크립트는 stdout 으로 `docker` 를 실패하는 함수로 가리고 `false` 로 끝나는 조각을 내보낸다 —

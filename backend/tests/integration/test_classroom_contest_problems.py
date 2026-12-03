@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import timedelta
 
 import pytest
@@ -15,7 +16,8 @@ from tests import clock
 
 from classroom.models import ChecklistItem
 from core.events import FakeEventBus
-from contests.models import Contest
+from contests.models import Category, Contest, DeliverableType
+from tests.shared_world import built_once
 from tests.classroom_scenarios import (
     CLASSES_URL,
     auth_header,
@@ -70,13 +72,26 @@ def _patch_problem(client, access, class_id, problem_id, **fields):
     )
 
 
-@pytest.fixture
-def world(client, category, landing_type):
+def _build_world(client):
+    category = Category.objects.create(name="라이프스타일-세계")
+    landing_type = DeliverableType.objects.create(name="랜딩·원페이지-세계", minimum_prize=500_000)
     host = _host(client, "cp-host")
     contest = _free_contest(client, host, category, landing_type, title="할 일 웹앱")
     instructor = login(client, uid="cp-instructor")
     class_id = create_class(client, instructor["access"])
     return {"host": host, "contest": contest, "instructor": instructor, "class_id": class_id}
+
+
+@pytest.fixture(scope="module")
+def _world_once(django_db_setup, django_db_blocker):
+    # 세계를 모듈에서 한 번만 만들고(tests/shared_world.py) 시험마다 savepoint 로 되감는다.
+    with built_once(django_db_blocker, _build_world) as world:
+        yield world
+
+
+@pytest.fixture
+def world(_world_once, db):
+    return copy.deepcopy(_world_once)
 
 
 # --- 들여오기 ------------------------------------------------------------------

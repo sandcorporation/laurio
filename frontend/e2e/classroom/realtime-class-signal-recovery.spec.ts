@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { classroomApi, establishClassroomSession } from "./lib/cross-app-session";
+import { tapSignals, untilQuiet } from "./lib/stream-signals";
 
 // #1496 ③④ — 클래스 화면의 강사 쪽 신호 재조회가 번호를 모르는 상대(겹쳐 배포 중의 옛 서버)와 실패한 재조회 뒤에도
 // 끝난다. ③ 번호 없는 신호·`signal_rev` 없는 응답은 클래스를 한 번만 다시 읽는다(서버가 채울 수 없는 번호를 만들지
@@ -26,12 +27,11 @@ async function openClass(page: Page, classId: number) {
   await page.goto(`/classes/${classId}?tab=instructors`);
   await stream;
   await expect(page.getByTestId("co-instructor-invite-create")).toBeVisible();
-  // TEST-WAIT-EXCEPTION: 열릴 때의 재연결 재조회가 있을지 없을지 모르는 상태에서 조용해질 때까지 기다린다.
-  await page.waitForLoadState("networkidle");
+  await untilQuiet(page);
 }
 
-// 옛 서버 흉내 — 클래스 응답에서 `signal_rev` 를 뺀다. `signals: true` 면 신호 본문의 `rev` 도 뺀다.
-async function actLikeOldServer(page: Page, base: string, { signals }: { signals: boolean }) {
+// 옛 서버 흉내 — 클래스 응답에서 `signal_rev` 를 뺀다. 신호 본문의 `rev` 는 `tapSignals({ stripRev })` 가 뺀다.
+async function actLikeOldServer(page: Page, base: string) {
   await page.route(
     (url) => url.pathname === base,
     async (route) => {
@@ -42,21 +42,6 @@ async function actLikeOldServer(page: Page, base: string, { signals }: { signals
       await route.fulfill({ response, json: body });
     },
   );
-  if (!signals) return;
-  await page.addInitScript(() => {
-    const original = EventSource.prototype.addEventListener;
-    EventSource.prototype.addEventListener = function (this: EventSource, kind: string, listener: unknown, ...rest: unknown[]) {
-      if (kind === "instructors-changed" && typeof listener === "function") {
-        const stripped = (event: MessageEvent<string>) => {
-          const payload = JSON.parse(event.data) as Record<string, unknown>;
-          delete payload.rev;
-          (listener as (e: MessageEvent<string>) => void)(new MessageEvent(kind, { data: JSON.stringify(payload) }));
-        };
-        return (original as (...args: unknown[]) => void).call(this, kind, stripped, ...rest);
-      }
-      return (original as (...args: unknown[]) => void).call(this, kind, listener, ...rest);
-    } as typeof EventSource.prototype.addEventListener;
-  });
 }
 
 for (const mode of ["번호 없는 신호와 번호 없는 응답", "번호 있는 신호와 번호 없는 응답"] as const) {
@@ -64,7 +49,10 @@ for (const mode of ["번호 없는 신호와 번호 없는 응답", "번호 있�
     test.setTimeout(20_000);
     const seed = `rt-norev-${mode === "번호 없는 신호와 번호 없는 응답" ? "both" : "resp"}-${test.info().workerIndex}-${Date.now()}`;
     const { api, classId, base } = await setUpClass(page, seed);
-    await actLikeOldServer(page, base, { signals: mode === "번호 없는 신호와 번호 없는 응답" });
+    await actLikeOldServer(page, base);
+    const tap = await tapSignals(page, {
+      stripRev: mode === "번호 없는 신호와 번호 없는 응답" ? ["instructors-changed"] : [],
+    });
     let reads = 0;
     const isRead = isClassRead(base);
     page.on("request", (request) => {
@@ -78,10 +66,7 @@ for (const mode of ["번호 없는 신호와 번호 없는 응답", "번호 있�
     expect((await api.post(`${base}/co-instructor-invites`)).ok()).toBeTruthy();
     await reread;
     await expect(page.getByTestId("co-instructor-invite-row")).toHaveCount(1);
-    // TEST-WAIT-EXCEPTION: 「더 오는 요청이 없다」는 사건이 없는 부정 단언이라 한 박자 기다린 뒤 조용해질 때까지 본다.
-    await page.waitForTimeout(1500);
-    // TEST-WAIT-EXCEPTION: 위와 같은 부정 단언.
-    await page.waitForLoadState("networkidle");
+    await untilQuiet(page);
     expect(reads).toBe(1);
   });
 }
@@ -116,8 +101,7 @@ test("④ 클래스 재조회가 두 번 잇달아 실패해도 다음 신호가
 
   await changeAndAwaitRead(503);
   await expect(page.getByTestId("classroom-detail-error")).toBeVisible();
-  // TEST-WAIT-EXCEPTION: 실패 뒤 스스로 다시 읽지 않는다(실패를 되풀이해 두드리지 않는다) — 사건이 없는 부정 단언.
-  await page.waitForLoadState("networkidle");
+  await untilQuiet(page); // 실패 뒤 스스로 다시 읽지 않는다(실패를 되풀이해 두드리지 않는다)
   expect(reads).toBe(1);
 
   await changeAndAwaitRead(503);
@@ -132,32 +116,7 @@ test("④ 클래스 재조회가 두 번 잇달아 실패해도 다음 신호가
 // `instructors-changed` 를 같은 번호로 받는다)를 하나로 모으는 문제 목록이, 첫 조회가 실패해도 두 번째 신호로 다시 읽는다.
 // 번호는 성공한 조회까지만 읽은 것이다. 두 번째 신호는 스트림의 `instructors-changed` 를 같은 본문으로 한 번 더 넘겨
 // 흉내 낸다(번호가 같다).
-const SECOND_SIGNAL_MS = 1500;
-
-async function deliverEachSignalTwice(page: Page, { stripRev }: { stripRev: boolean }) {
-  await page.addInitScript(
-    ({ delay, strip }) => {
-      const original = EventSource.prototype.addEventListener;
-      EventSource.prototype.addEventListener = function (this: EventSource, kind: string, listener: unknown, ...rest: unknown[]) {
-        if (kind === "instructors-changed" && typeof listener === "function") {
-          const twice = (event: MessageEvent<string>) => {
-            const payload = JSON.parse(event.data) as Record<string, unknown>;
-            if (strip) delete payload.rev;
-            const data = JSON.stringify(payload);
-            const deliver = () => (listener as (e: MessageEvent<string>) => void)(new MessageEvent(kind, { data }));
-            deliver();
-            // TEST-WAIT-EXCEPTION: 같은 변경의 두 번째 신호를 일부러 벌려 닿게 한다.
-            window.setTimeout(deliver, delay);
-          };
-          return (original as (...args: unknown[]) => void).call(this, kind, twice, ...rest);
-        }
-        return (original as (...args: unknown[]) => void).call(this, kind, listener, ...rest);
-      } as typeof EventSource.prototype.addEventListener;
-    },
-    { delay: SECOND_SIGNAL_MS, strip: stripRev },
-  );
-}
-
+// 두 번째 신호는 시험이 정한 사건 뒤에 놓는다(`tapSignals` 의 `twice`·`release`) — 신호 간격이 아니라 순서가 보증이다.
 const SAME_CHANGE_MODES = [
   { name: "응답 먼저 — 첫 조회가 성공하면 두 번째 신호는 읽지 않는다", failures: 0, holdFailure: false, stripRev: false, reads: 1 },
   { name: "실패 사이 — 첫 조회가 실패한 뒤 온 두 번째 신호가 다시 읽는다", failures: 1, holdFailure: false, stripRev: false, reads: 2 },
@@ -170,7 +129,10 @@ for (const mode of SAME_CHANGE_MODES) {
     test.setTimeout(30_000);
     const seed = `rt-same-change-${SAME_CHANGE_MODES.indexOf(mode)}-${test.info().workerIndex}-${Date.now()}`;
     const { api, classId, base } = await setUpClass(page, seed);
-    await deliverEachSignalTwice(page, { stripRev: mode.stripRev });
+    const tap = await tapSignals(page, {
+      twice: ["instructors-changed"],
+      stripRev: mode.stripRev ? ["instructors-changed"] : [],
+    });
     const problemsPath = `${base}/problems`;
     let failuresLeft = 0;
     await page.route(
@@ -178,8 +140,8 @@ for (const mode of SAME_CHANGE_MODES) {
       async (route) => {
         if (route.request().method() !== "GET" || failuresLeft === 0) return route.continue();
         failuresLeft -= 1;
-        // TEST-WAIT-EXCEPTION: 두 번째 신호가 이 조회가 도는 사이에 닿도록 실패 응답을 붙잡는다.
-        if (mode.holdFailure) await new Promise((resolve) => setTimeout(resolve, SECOND_SIGNAL_MS + 1000));
+        // 조회가 도는 사이에 두 번째 신호를 놓는다 — 실패 응답은 그 신호가 앱에 닿은 뒤에 돌려준다.
+        if (mode.holdFailure) await tap.release();
         await route.fulfill({ status: 503, json: { detail: "잠시 뒤 다시" } });
       },
     );
@@ -193,8 +155,7 @@ for (const mode of SAME_CHANGE_MODES) {
     await page.goto(`/classes/${classId}`);
     await stream;
     await expect(page.getByTestId("problems-empty-state")).toBeVisible();
-    // TEST-WAIT-EXCEPTION: 열릴 때의 재연결 재조회가 있을지 없을지 모르는 상태에서 조용해질 때까지 기다린다.
-    await page.waitForLoadState("networkidle");
+    await untilQuiet(page);
     failuresLeft = mode.failures;
     reads = 0;
 
@@ -212,13 +173,18 @@ for (const mode of SAME_CHANGE_MODES) {
       await failed;
       if (!mode.holdFailure) await expect(page.getByTestId("problems-error")).toBeVisible();
     }
+    if (mode.failures > 0 && !mode.holdFailure) {
+      // 첫 조회가 실패로 끝난 뒤에 두 번째 신호가 닿는다.
+      await tap.release();
+    }
     await recovered;
     await expect(page.getByTestId("problems-error")).toHaveCount(0);
     await expect(page.getByTestId("problems-empty-state")).toBeVisible();
-    // TEST-WAIT-EXCEPTION: 「더 오는 요청이 없다」는 사건이 없는 부정 단언이라 두 번째 신호가 닿은 뒤까지 기다린다.
-    await page.waitForTimeout(SECOND_SIGNAL_MS + 1000);
-    // TEST-WAIT-EXCEPTION: 위와 같은 부정 단언.
-    await page.waitForLoadState("networkidle");
+    if (mode.failures === 0) {
+      // 첫 조회가 성공한 뒤에 두 번째 신호가 닿는다 — 같은 번호라 읽지 않는다.
+      await tap.release();
+    }
+    await untilQuiet(page);
     expect(reads).toBe(mode.reads);
   });
 }
