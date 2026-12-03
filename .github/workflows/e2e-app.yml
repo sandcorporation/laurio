@@ -115,11 +115,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+      # pnpm 본체(corepack 캐시, #1606) — 없으면 pnpm-ready.sh 가 30초 한도로 받고 이 잡이 성공하면 저장된다. main 의 같은 키는 release-cache.yml 의 cache-node 잡이 채운다.
+      - name: corepack 캐시(pnpm 본체)
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/node/corepack
+          key: corepack-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json') }}
       - id: pnpm-store
-        name: pnpm 저장소 경로
+        name: pnpm 갖추기·저장소 경로
         run: |
-          corepack enable
-          echo "path=$(pnpm store path --silent)" >>"$GITHUB_OUTPUT"
+          bash scripts/ci/pnpm-ready.sh
+          path=$(pnpm store path --silent)
+          echo "path=$path" >>"$GITHUB_OUTPUT"
       - id: bk-pnpm
         name: pnpm 저장소 복원
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
