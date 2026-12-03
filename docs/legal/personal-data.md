@@ -49,9 +49,9 @@ Fernet(`backend/core/crypto.py`)이 **정본**이고 키트 암호화 칸에도 
 운영 설정·강사가 등록한 인공지능 서비스 키·주민등록번호는 아직 Fernet 뿐이다 — 주민등록번호는 같은 방식으로
 암호화하되 **Verification 과 다른 테이블**에 둔다(용도: 신원 확인 vs 세무 신고).
 
-**이중 저장(진행 중, 스펙 #1553 T12c, 1단계 — #1619).** 지급용 전화번호(`Seller.phone_number_encrypted`)와 보관 신원의 실명·생년월일
-(`RetainedIdentity.{real_name,birth_date}_encrypted`)은 아직 Fernet 칸이 정본이고 읽기도 거기서 한다. 같은 값을 공용 키트의 암호화 칸
-(`phone_number_sealed`·`real_name_sealed`·`birth_date_sealed`, AES-256-GCM)에도 **더** 저장한다 — 읽기를 옮기고 Fernet 칸을 지우는 것은 이후 배포들이다.
+**이중 저장(진행 중, 스펙 #1553 T12c, 1·2단계 — #1619).** 지급용 전화번호(`Seller.phone_number_encrypted`)와 보관 신원의 실명·생년월일
+(`RetainedIdentity.{real_name,birth_date}_encrypted`)은 아직 Fernet 칸이 정본이다. 읽기는 스위치 `CODEMIT_KIT_PAYOUT_IDENTITY_READ`(기본 `legacy`)가 고른다 — `kit` 이면 새 칸에서 읽고 옛 칸과 견주어 어긋남을 센다(값은 로그에 남기지 않는다). 같은 값을 공용 키트의 암호화 칸
+(`phone_number_sealed`·`real_name_sealed`·`birth_date_sealed`, AES-256-GCM)에도 **더** 저장한다 — Fernet 칸을 지우는 것은 이후 배포다.
 그 동안 같은 개인정보의 암호문이 두 칸에 있으므로 **파기는 두 칸을 함께 비운다**: 탈퇴가 `Seller.erase_contact()` 로 전화번호의 두 칸을 비우고,
 보관 신원은 값을 지우는 경로가 없이 5년 보존 만료 스캔이 **행을 지운다**(두 칸이 함께 사라진다). 신원을 지웠는데 암호문이 새 칸에 남으면 개인정보
 보호법 21조 위반이라 시험으로 못 박았다. 보관 항목·기간은 늘지 않았고 처리방침(8항)의 「암호화하여 저장」 서술도 그대로 맞다.

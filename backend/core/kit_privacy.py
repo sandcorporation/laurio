@@ -5,9 +5,11 @@
 **마이그레이션 시점의 모델**로 부른다(새 DB 를 처음부터 올릴 때).
 
 **지급 연락처(`payouts.Seller.phone_number_sealed`)·보관 신원(`verification.RetainedIdentity.{real_name,birth_date}_sealed`, T12c #1619)** 은
-**1단계(이중 쓰기)** 다 — 옛 Fernet 칸이 정본이고 새 칸은 같은 값을 더 쓴 사본이다(`sealed_value`). 읽기는 옛 칸이다. 백필 명령
+**1·2단계(이중 쓰기·읽기 전환)** 다 — 옛 Fernet 칸이 정본이고 새 칸은 같은 값을 더 쓴 사본이다(`sealed_value`). 읽기는 스위치
+`KIT_PAYOUT_IDENTITY_READ`(`CODEMIT_KIT_PAYOUT_IDENTITY_READ`)가 고른다(`read_payout_identity`) — `legacy`(기본)는 옛 칸, `kit` 은 새 칸을
+읽고 옛 칸과 견주어 어긋남을 센다. 쓰기는 두 모드 모두 두 칸이라 되돌리기는 `legacy` + 재시작이다. 백필 명령
 (`manage.py backfill_kit_sealed`, `payouts` 앱)이 `backfill_sealed` 로 채우고 `check_sealed` 로 두 칸을 견준다(읽기 전용).
-읽기 전환·옛 칸 삭제는 다음 배포들이다(`docs/ops/kit.md`).
+옛 칸 삭제는 다음 배포다(`docs/ops/kit.md`).
 
 `ci_hash`(HMAC)·Fernet 키(`VERIFICATION_ENCRYPTION_KEY`)는 건드리지 않는다. 새 칸은 별개의 키 묶음
 (`KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`)을 쓰고, 운영은 그 묶음 없이 부팅하지 못한다(`config/settings.py`).
@@ -23,12 +25,31 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from django.db.models.functions import Length
+from prometheus_client import Counter
 
 from core.crypto import DecryptionError, decrypt
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_BATCH = 500
+
+LEGACY = "legacy"
+KIT = "kit"
+
+mismatch_logger = logging.getLogger("core.kit_payout_identity_mismatch")
+
+#: `kit` 읽기가 옛 칸과 견준 횟수 — 「불일치 0」은 이 값이 늘고 있어야 증거다.
+PAYOUT_IDENTITY_READ_COMPARED = Counter(
+    "codemit_kit_payout_identity_read_compared_total",
+    "지급 전화번호·보관 신원 새 칸을 읽으며 옛 칸과 견준 횟수",
+    ["column"],
+)
+#: 두 칸이 어긋난 횟수. `kind` 는 `sealed_missing`·`old_missing`·`differs`·`old_undecryptable`.
+PAYOUT_IDENTITY_READ_MISMATCH = Counter(
+    "codemit_kit_payout_identity_read_mismatch_total",
+    "지급 전화번호·보관 신원 새 칸과 옛 칸이 어긋난 횟수",
+    ["column", "kind"],
+)
 
 
 def sealing_enabled() -> bool:
@@ -41,6 +62,49 @@ def sealed_value(plain: str) -> str:
     """새 칸에 쓸 값. 봉인은 필드가 저장할 때 하므로 여기서는 평문 그대로 또는 빈 문자열이다."""
 
     return plain if plain and sealing_enabled() else ""
+
+
+def read_payout_identity(instance, name: str) -> str:
+    """`Seller`·`RetainedIdentity` 속성 `name` 의 평문 — 옛 칸 `<name>_encrypted`, 새 칸 `<name>_sealed`.
+
+    `legacy` 는 옛 칸만 본다. `kit` 은 새 칸을 돌려주되 옛 칸과 견주어 어긋나면 세고 로그를 남긴다(칸·pk·종류만, 값은 없다).
+    **두 칸의 「비었음」이 어긋나면 옛 칸을 따른다** — 새 칸이 빈데 옛 값이 있으면 그 옛 값을 돌려주고, 옛 칸이 비었으면 새 칸에
+    남은 값이 있어도 빈 문자열이다(옛 칸만 아는 코드가 지운 신원을 새 칸에서 되살리지 않는다).
+    """
+
+    old_token = getattr(instance, f"{name}_encrypted")
+    if getattr(settings, "KIT_PAYOUT_IDENTITY_READ", LEGACY) != KIT:
+        return decrypt(old_token) if old_token else ""
+
+    sealed = getattr(instance, f"{name}_sealed")
+    column = f"{instance._meta.label_lower}.{name}"
+    PAYOUT_IDENTITY_READ_COMPARED.labels(column=column).inc()
+
+    def mismatch(kind: str) -> None:
+        PAYOUT_IDENTITY_READ_MISMATCH.labels(column=column, kind=kind).inc()
+        mismatch_logger.warning(
+            "core.kit_payout_identity_mismatch model=%s column=%s pk=%s kind=%s",
+            instance._meta.label,
+            name,
+            instance.pk,
+            kind,
+        )
+
+    if not old_token:
+        if sealed:
+            mismatch("old_missing")
+        return ""
+    if not sealed:
+        mismatch("sealed_missing")
+        return decrypt(old_token)
+    try:
+        old = decrypt(old_token)
+    except (DecryptionError, ValueError):
+        mismatch("old_undecryptable")
+        return sealed
+    if old != sealed:
+        mismatch("differs")
+    return sealed
 
 
 @dataclass(frozen=True)
