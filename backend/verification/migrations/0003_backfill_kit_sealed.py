@@ -1,7 +1,7 @@
 """키트 암호화 새 칸 백필(스펙 #1553 T12, 1단계) — `Verification` 네 칸(실명·생년월일·CI·DI)을 옛 칸에서 채운다.
 
 `accounts/0007_backfill_kit_sealed.py` 와 같은 규칙이다: 스키마와 따로, 500개씩 일괄, 키 묶음이 없는 운영에서는 건너뛴다
-(`manage.py backfill_kit_sealed` 가 나중에 같은 일을 한다), 되돌림은 noop.
+(명령 `backfill_kit_sealed` 는 B2a 에서 걷었다), 되돌림은 noop.
 """
 
 from django.db import migrations
