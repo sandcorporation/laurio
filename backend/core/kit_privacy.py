@@ -1,9 +1,13 @@
-"""키트 암호화 칸 — 옛 마이그레이션이 부르는 백필 (스펙 #1553 T12, 배포 B2a 이후).
+"""키트 암호화 칸 — 이중 쓰기 값·백필·점검 (스펙 #1553 T12).
 
-신원 칸(`Verification` 실명·생년월일·CI·DI, `PhoneContact` 전화번호)은 키트 칸(`*_sealed`, 키트 `EncryptedField`, AES-256-GCM)에서만
-읽고 쓴다. 옛 Fernet 칸(`*_encrypted`)은 B2a 가 모델에서 지웠고(DB 칸도 B2b 가 DROP 했다), 이 모듈에서 옛 칸을 아는 것은 `backfill_sealed` 하나다 —
-`verification 0003`·`accounts 0007` 이 **마이그레이션 시점의 모델**로 부른다(새 DB·개발 DB 를 처음부터 올릴 때). 옛 칸과 견주는 점검 도구
-(`check_sealed`)와 `backfill_kit_sealed` 명령은 옛 칸이 모델에 없어 B2a 에서 걷었다. 새 코드는 이 모듈로 옛 칸을 읽지 않는다.
+**신원 칸(`Verification`·`PhoneContact`)** 은 키트 칸(`*_sealed`, 키트 `EncryptedField`, AES-256-GCM)에서만 읽고 쓴다 — 옛 Fernet 칸은
+코드·모델·DB 에서 지웠다(B2a·B2b). 이 모듈에서 그 옛 칸을 아는 것은 `backfill_sealed` 하나다 — `verification 0003`·`accounts 0007` 이
+**마이그레이션 시점의 모델**로 부른다(새 DB 를 처음부터 올릴 때).
+
+**지급 연락처(`payouts.Seller.phone_number_sealed`)·보관 신원(`verification.RetainedIdentity.{real_name,birth_date}_sealed`, T12c #1619)** 은
+**1단계(이중 쓰기)** 다 — 옛 Fernet 칸이 정본이고 새 칸은 같은 값을 더 쓴 사본이다(`sealed_value`). 읽기는 옛 칸이다. 백필 명령
+(`manage.py backfill_kit_sealed`, `payouts` 앱)이 `backfill_sealed` 로 채우고 `check_sealed` 로 두 칸을 견준다(읽기 전용).
+읽기 전환·옛 칸 삭제는 다음 배포들이다(`docs/ops/kit.md`).
 
 `ci_hash`(HMAC)·Fernet 키(`VERIFICATION_ENCRYPTION_KEY`)는 건드리지 않는다. 새 칸은 별개의 키 묶음
 (`KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`)을 쓰고, 운영은 그 묶음 없이 부팅하지 못한다(`config/settings.py`).
@@ -31,6 +35,12 @@ def sealing_enabled() -> bool:
     """키 묶음이 있는가 — 운영은 주입된 키 묶음이 있어야 부팅하고, 그 밖의 환경은 개발 키로 늘 켠다(`config/settings.py`)."""
 
     return bool(getattr(settings, "KIT_PRIVACY_SEALING", False))
+
+
+def sealed_value(plain: str) -> str:
+    """새 칸에 쓸 값. 봉인은 필드가 저장할 때 하므로 여기서는 평문 그대로 또는 빈 문자열이다."""
+
+    return plain if plain and sealing_enabled() else ""
 
 
 @dataclass(frozen=True)
@@ -114,3 +124,61 @@ def backfill_sealed(
                 if touched:
                     result.filled += 1
     return result
+
+
+@dataclass
+class ColumnCheck:
+    column: SealedColumn
+    missing: int = 0  # 옛 칸에 값, 새 칸 빔
+    leftover: int = 0  # 옛 칸 빔, 새 칸에 값(지운 신원이 남았다)
+    differs: int = 0
+    undecryptable: int = 0
+
+    @property
+    def clean(self) -> bool:
+        return not (self.missing or self.leftover or self.differs or self.undecryptable)
+
+
+def check_sealed(
+    model,
+    columns: Sequence[SealedColumn],
+    *,
+    batch_size: int = DEFAULT_BATCH,
+    using: str = "default",
+) -> list[ColumnCheck]:
+    """모든 행의 옛 칸과 새 칸을 견주어 칸마다 센다 — **읽기만** 한다.
+
+    읽기를 새 칸으로 옮겨도 되는지, 옛 칸을 지워도 되는지는 이 전수 대조가 말한다. 키 묶음이 있어야 한다(새 칸은 행을 읽는 순간 풀린다).
+    """
+
+    checks = [ColumnCheck(column) for column in columns]
+    manager = model._default_manager.using(using)
+    last_pk = 0
+    while True:
+        rows = list(manager.filter(pk__gt=last_pk).order_by("pk")[:batch_size])
+        if not rows:
+            return checks
+        last_pk = rows[-1].pk
+        for row in rows:
+            for check in checks:
+                old_token = getattr(row, check.column.old)
+                sealed = getattr(row, check.column.new)
+                if not old_token:
+                    kind = "leftover" if sealed else None
+                elif not sealed:
+                    kind = "missing"
+                else:
+                    try:
+                        kind = "differs" if check.column.read(old_token) != sealed else None
+                    except (DecryptionError, ValueError):
+                        kind = "undecryptable"
+                if kind is None:
+                    continue
+                setattr(check, kind, getattr(check, kind) + 1)
+                logger.warning(
+                    "core.kit_privacy_check model=%s column=%s pk=%s kind=%s",
+                    model._meta.label,
+                    check.column.new,
+                    row.pk,
+                    kind,
+                )

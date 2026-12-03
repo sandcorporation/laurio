@@ -54,6 +54,9 @@ fail-closed 라 구멍은 아니지만 원인을 찾기 어렵다.
 (키트 `EncryptedField`, AES-256-GCM). 옛 Fernet 칸(`*_encrypted`)은 모델에서 지웠다 — DB 칸도 B2b 가 DROP 했다. 읽기 스위치
 `CODEMIT_KIT_IDENTITY_READ` 는 걷었다. 키 묶음(`KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`)이 없으면 운영은 **부팅하지 않는다**. 동일인 조회는 그대로 `ci_hash`다.
 파기(탈퇴·휴면·미성년 판정)는 키트 칸과 `ci_hash` 를 비운다.
+**지급 전화번호(`Seller`)와 보관 신원(`RetainedIdentity` 실명·생년월일)은 아직 옛 Fernet 칸이 정본이다**(스펙 #1553 T12c, 1단계 — #1619) — 키트 새 칸
+(`Seller.phone_number_sealed`·`RetainedIdentity.{real_name,birth_date}_sealed`)에 같은 값을 **더 쓰고**(이중 쓰기) 읽기는 옛 칸이다. 파기는 두 칸을 함께
+비운다(`Seller.erase_contact`, 보관 만료는 행 삭제). 백필·점검은 `manage.py backfill_kit_sealed [--check]`.
 운영 절차·되돌리기는 [키트](../ops/kit.md) 「개인정보 암호화」.
 
 **내부 표면과 운영자 표면은 다른 것이다.** 내부는 사람이 판단하지 않는 자동 스캔 전용이고,

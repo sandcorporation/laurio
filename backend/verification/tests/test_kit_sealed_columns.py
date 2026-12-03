@@ -201,6 +201,7 @@ def test_the_sealed_column_migrations_roll_back_and_forward_without_touching_the
     steps = [(loader.graph.nodes[node], loader.project_state(before, at_end=True)) for node, before in _SCHEMA_STEPS]
     sealed_columns = (
         "SELECT count(*) FROM information_schema.columns WHERE column_name IN ('ci_sealed', 'phone_number_sealed')"
+        " AND table_name IN ('verification_verification', 'accounts_phonecontact')"
     )
 
     def apply_each(backwards: bool) -> None:

@@ -15,6 +15,7 @@ from django.db import models
 from sandcorp_kit.core.encfields import EncryptedField
 
 from core.crypto import ci_hash, decrypt, encrypt
+from core.kit_privacy import sealed_value
 
 # 전자상거래법 시행령의 "대금결제 및 재화등의 공급에 관한 기록" 보존 기간(5년)을
 # 따른다 — RetainedIdentity가 실명을 남기는 이유가 결제·지급이 실제로 있었던
@@ -220,6 +221,10 @@ class RetainedIdentity(models.Model):
 
     real_name_encrypted = models.CharField(max_length=500)
     birth_date_encrypted = models.CharField(max_length=500)
+    # 키트 암호화 새 칸(스펙 #1553 T12c, 1단계) — 위 두 칸과 같은 값을 더 쓴다. 읽기는 아직 옛 칸이다(`core.kit_privacy`).
+    # 이 행의 파기는 행 삭제(보존 만료 스캔)뿐이라 두 칸이 함께 사라진다.
+    real_name_sealed = EncryptedField(blank=True, default="", db_default="")
+    birth_date_sealed = EncryptedField(blank=True, default="", db_default="")
 
     reason = models.CharField(max_length=32, choices=Reason.choices)
     # `reason`이 가리키는 거래(Contest 또는 Payout)의 PK. FK로 두지 않는다 —
@@ -246,6 +251,7 @@ class RetainedIdentity(models.Model):
     @real_name.setter
     def real_name(self, value: str) -> None:
         self.real_name_encrypted = encrypt(value)
+        self.real_name_sealed = sealed_value(value)
 
     @property
     def birth_date(self) -> date:
@@ -254,6 +260,7 @@ class RetainedIdentity(models.Model):
     @birth_date.setter
     def birth_date(self, value: date) -> None:
         self.birth_date_encrypted = encrypt(value.isoformat())
+        self.birth_date_sealed = sealed_value(value.isoformat())
 
     def __str__(self) -> str:  # pragma: no cover
         return f"RetainedIdentity<{self.user_id}:{self.reason}>"

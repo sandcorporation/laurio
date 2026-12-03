@@ -28,7 +28,10 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
+from sandcorp_kit.core.encfields import EncryptedField
+
 from core.classification import Classification
+from core.kit_privacy import sealed_value
 
 
 class PayoutQuerySet(models.QuerySet):
@@ -424,6 +427,9 @@ class Seller(models.Model):
     # 않고 PENDING에 머문다(register()가 스스로 판단한다) — Fake 어댑터는 이
     # 값을 쓰지 않는다(기존 시나리오 동작을 바꾸지 않는다).
     phone_number_encrypted = models.CharField(max_length=500, blank=True)
+    # 키트 암호화 새 칸(스펙 #1553 T12c, 1단계) — 옛 칸과 같은 값을 더 쓴다. 읽기는 아직 옛 칸이다(`core.kit_privacy`).
+    # 옛 칸을 비우는 곳(`erase_contact`)은 이 칸도 같이 비운다.
+    phone_number_sealed = EncryptedField(blank=True, default="", db_default="")
     # 지급용 이메일(#168) — 로그인 계정의 이메일과 별개의 값이다. 소셜 로그인이
     # 이메일 동의를 주지 않으면(#49 유저스토리 12) 계정 이메일이 빈 문자열일 수
     # 있는데, 토스 셀러 등록은 이메일을 필수로 요구한다. 화면은 계정 이메일을
@@ -464,6 +470,7 @@ class Seller(models.Model):
         from core.crypto import encrypt
 
         self.phone_number_encrypted = encrypt(value) if value else ""
+        self.phone_number_sealed = sealed_value(value)
 
     def erase_contact(self) -> None:
         """연락처(전화번호·이메일)를 비운다(#171, Withdrawal) — 등록 식별자
@@ -479,8 +486,9 @@ class Seller(models.Model):
         `updated_at`에 남지 않는다."""
 
         self.phone_number_encrypted = ""
+        self.phone_number_sealed = ""
         self.email = ""
-        self.save(update_fields=["phone_number_encrypted", "email", "updated_at"])
+        self.save(update_fields=["phone_number_encrypted", "phone_number_sealed", "email", "updated_at"])
 
 
 class OperatorPayoutAction(models.Model):
