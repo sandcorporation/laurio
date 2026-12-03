@@ -117,13 +117,10 @@ x-backend-env: &backend-env
   # 5회/15분 잠금이 생긴다. 켜는 것은 운영 담당 몫이고 되돌리기는 이 줄을 지우고 재시작이다(이미 만든 세션은 그대로 산다).
   CODEMIT_KIT_OPERATOR_LOGIN: ${CODEMIT_KIT_OPERATOR_LOGIN:-legacy}
 
-  # 개인정보 암호화 새 칸의 키 묶음(스펙 #1553 T12, 1단계) — 선택값. **둘 다** 있어야 새 칸을 채운다(`kit_core.E173`·`core.kit_privacy`).
-  # 비어 있어도 운영은 뜬다(새 칸을 비워 두고 옛 칸이 정본이다). 값 모양·보관·회전은 docs/ops/kit.md 「개인정보 암호화」 — 이 파일에 값을 쓰지 않는다.
+  # 개인정보 암호화 키 묶음(스펙 #1553 T12, 배포 B1) — **필수**. 신원(실명·생년월일·CI·DI·전화번호)을 이 키로 봉인한 새 칸에서만 읽고 쓰므로
+  # 둘 중 하나라도 비면 앱이 부팅을 거부한다(`config/settings.py`). 값 모양·보관·회전은 docs/ops/kit.md 「개인정보 암호화」 — 이 파일에 값을 쓰지 않는다.
   KIT_ENCRYPTION_KEYS: ${KIT_ENCRYPTION_KEYS:-}
   KIT_BLIND_INDEX_KEY: ${KIT_BLIND_INDEX_KEY:-}
-  # 신원 읽기 전환 스위치(스펙 #1553 T12 2단계) — `legacy`(기본)는 옛 Fernet 칸을, `kit` 은 위 키로 봉인한 새 칸을 읽는다. `kit` 인데 위 두 키가
-  # 없으면 부팅을 거부한다. 켜는 것은 운영 담당 몫이고(백필·점검 뒤, docs/ops/kit.md), 되돌리기는 이 줄을 지우고 컨테이너를 다시 만든다(키는 둔다).
-  CODEMIT_KIT_IDENTITY_READ: ${CODEMIT_KIT_IDENTITY_READ:-legacy}
 
   POSTGRES_DB: ${POSTGRES_DB:?prod POSTGRES_DB 를 .env.prod 에 설정하라}
   POSTGRES_USER: ${POSTGRES_USER:?prod POSTGRES_USER 를 .env.prod 에 설정하라}

@@ -1,8 +1,9 @@
-"""키트 암호화 새 칸 — 이중 쓰기·파기·백필·되돌림 (스펙 #1553 T12, 1단계).
+"""키트 암호화 새 칸 — 봉인·파기·백필·마이그레이션·키 분실 (스펙 #1553 T12, 배포 B1 이후).
 
-옛 칸(Fernet `*_encrypted`)이 정본이고 새 칸(`*_sealed`, 키트 `EncryptedField`)은 같은 값을 더 쓴 사본이다. 이 시험은
-(1) 새 칸이 옛 칸과 같은 값으로 봉인돼 채워지는가, (2) 읽기는 옛 칸뿐이라 새 칸이 비어도 동작이 같은가(되돌림),
-(3) 신원을 지우면 새 칸도 지워지는가, (4) 키 묶음이 없는 운영에서 쓰기가 죽지 않는가, (5) 백필이 일괄·멱등인가를 지킨다.
+새 칸(`*_sealed`, 키트 `EncryptedField`)이 정본이다. 옛 칸(Fernet `*_encrypted`)은 B2 가 지울 때까지 칸으로만 남고 새로 쓰이지 않는다.
+이 시험은 (1) 새 칸이 봉인돼 채워지는가, (2) 두 칸을 더한 마이그레이션이 옛 칸을 건드리지 않고 되돌려지는가, (3) 신원을 지우면
+새 칸이 지워지는가, (4) 키 묶음이 없으면 백필이 건너뛰는가, (5) 백필이 일괄·멱등인가를 지킨다. 읽기·쓰기가 새 칸뿐이라는 것과
+옛 칸 값이 남은 행의 파기는 `test_kit_identity_sealed_only.py` 가 지킨다.
 """
 
 from datetime import date
@@ -79,9 +80,11 @@ def no_keys_in_production(monkeypatch):
 
 
 @pytest.mark.django_db
-def test_verification_writes_the_same_values_into_the_sealed_columns():
+def test_verification_seals_the_values_into_the_sealed_columns_only():
     verification = _verified(_user())
 
+    for column in ["real_name_encrypted", "birth_date_encrypted", "ci_encrypted", "di_encrypted"]:
+        assert _raw_verification(column, verification.pk) == "", f"{column} 에 더 쓰면 안 된다"
     for column in _SEALED_COLUMNS:
         stored = _raw_verification(column, verification.pk)
         assert stored.startswith("enc1:"), f"{column} 는 키트 봉인 모양이어야 한다: {stored!r}"
@@ -92,7 +95,7 @@ def test_verification_writes_the_same_values_into_the_sealed_columns():
     assert reloaded.birth_date_sealed == _BIRTH.isoformat()
     assert reloaded.ci_sealed == _CI
     assert reloaded.di_sealed == _DI
-    # 새 칸의 값은 옛 칸이 풀어 낸 값과 같다.
+    # 읽기는 새 칸이다.
     assert (reloaded.real_name, reloaded.birth_date.isoformat(), reloaded.ci, reloaded.di) == (
         reloaded.real_name_sealed,
         reloaded.birth_date_sealed,
@@ -102,10 +105,12 @@ def test_verification_writes_the_same_values_into_the_sealed_columns():
 
 
 @pytest.mark.django_db
-def test_phone_contact_writes_the_same_value_into_the_sealed_column():
+def test_phone_contact_seals_the_normalized_value_into_the_sealed_column_only():
     contact = PhoneContact(user=_user())
-    contact.phone_number = "010-1234-5678"  # 정규화를 거쳐 옛 칸·새 칸에 같은 값이 들어간다
+    contact.phone_number = "010-1234-5678"  # 정규화를 거친 값이 새 칸에만 들어간다
     contact.save()
+
+    assert _raw("accounts_phonecontact", "phone_number_encrypted", contact.pk) == ""
 
     stored = _raw("accounts_phonecontact", "phone_number_sealed", contact.pk)
     assert stored.startswith("enc1:") and _PHONE not in stored
@@ -130,28 +135,7 @@ def test_sealing_is_bound_to_the_column_so_a_moved_ciphertext_does_not_open():
         Verification.objects.get(pk=verification.pk)
 
 
-# --- (2) 되돌림: 읽기는 옛 칸뿐이다 ---------------------------------------------------
-
-
-@pytest.mark.django_db
-def test_reads_come_from_the_old_columns_so_blank_sealed_columns_change_nothing():
-    """새 칸을 비워도(옛 코드·열을 지운 뒤와 같다) 앱의 읽기 값은 그대로다 — 1단계의 되돌림 약속."""
-    verification = _verified(_user())
-    contact = PhoneContact(user=verification.user)
-    contact.phone_number = _PHONE
-    contact.save()
-
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "UPDATE verification_verification SET real_name_sealed = '', birth_date_sealed = '',"
-            " ci_sealed = '', di_sealed = ''"
-        )
-        cursor.execute("UPDATE accounts_phonecontact SET phone_number_sealed = ''")
-
-    reloaded = Verification.objects.get(pk=verification.pk)
-    assert (reloaded.real_name, reloaded.birth_date, reloaded.ci, reloaded.di) == (_NAME, _BIRTH, _CI, _DI)
-    assert Verification.find_by_ci(_CI).get() == reloaded
-    assert PhoneContact.objects.get(pk=contact.pk).phone_number == _PHONE
+# --- (2) 마이그레이션 되돌림 -----------------------------------------------------------------
 
 
 _SCHEMA_STEPS = [
@@ -166,11 +150,11 @@ def test_the_sealed_column_migrations_roll_back_and_forward_without_touching_the
 
     실행 기록은 건드리지 않고 마이그레이션 하나씩 직접 적용·되돌린다(`classroom` 의 같은 꼴 시험과 같은 까닭). 백필 마이그레이션은
     되돌림이 noop 이라 따로 되돌리지 않는다."""
-    verification = _verified(_user())
-    contact = PhoneContact(user=verification.user)
-    contact.phone_number = _PHONE
-    contact.save()
+    user = _user()
+    verification = _legacy_only_verification(user)
+    contact = PhoneContact.objects.create(user=user, phone_number_encrypted=encrypt(_PHONE))
     old_ci, old_phone = verification.ci_encrypted, contact.phone_number_encrypted
+    assert old_ci and old_phone
 
     loader = MigrationExecutor(connection).loader
     steps = [(loader.graph.nodes[node], loader.project_state(before, at_end=True)) for node, before in _SCHEMA_STEPS]
@@ -249,26 +233,12 @@ def test_deleting_the_phone_contact_row_takes_the_sealed_copy_with_it():
         assert cursor.fetchone()[0] == 0
 
 
-# --- (4) 키 묶음이 없는 운영 -----------------------------------------------------------
-
-
-@pytest.mark.django_db
-def test_without_keys_in_production_writes_leave_the_sealed_columns_blank_and_do_not_fail(no_keys_in_production):
-    verification = _verified(_user())  # 키가 없어도 저장이 죽지 않는다
-    contact = PhoneContact(user=verification.user)
-    contact.phone_number = _PHONE
-    contact.save()
-
-    for column in _SEALED_COLUMNS:
-        assert _raw_verification(column, verification.pk) == ""
-    assert _raw("accounts_phonecontact", "phone_number_sealed", contact.pk) == ""
-    reloaded = Verification.objects.get(pk=verification.pk)
-    assert (reloaded.real_name, reloaded.ci) == (_NAME, _CI)  # 옛 칸이 정본이라 동작이 같다
+# --- (4) 키 묶음이 없는 환경(운영은 부팅이 거부한다 — `tests/test_kit_privacy_settings.py`) -----------------------------------------------------------
 
 
 @pytest.mark.django_db
 def test_backfill_is_skipped_without_keys_and_the_command_says_why(no_keys_in_production):
-    verification = _verified(_user())
+    verification = _legacy_only_verification(_user())  # 빈 새 칸은 봉인하지 않아 키 없이도 저장된다
 
     result = backfill_sealed(Verification, _VERIFICATION_PAIRS)
 
@@ -401,12 +371,12 @@ def test_backfill_does_not_write_ci_di_back_after_an_underage_reassessment_but_f
     assert reloaded.real_name_sealed == _NAME and reloaded.birth_date_sealed == _BIRTH.isoformat()
 
 
-# --- (7) 키를 넣은 뒤 빼면 새 칸이 든 행을 읽지 못한다 --------------------------------------
+# --- (7) 키를 잃으면 새 칸이 든 행을 읽지 못한다 -------------------------------------------------
 
 
 @pytest.mark.django_db
-def test_removing_the_keys_after_sealed_columns_were_written_breaks_reads_until_the_sealed_columns_are_emptied(monkeypatch):
-    """`docs/ops/kit.md` 「되돌리기」 — 한 번 넣은 키는 빼지 않는다. 빼면 조회가 실패하고, 새 칸을 비워야 다시 읽힌다."""
+def test_removing_the_keys_breaks_reads_of_rows_with_sealed_columns_so_the_keys_are_never_removed(monkeypatch):
+    """`docs/ops/kit.md` — B1 부터 새 칸이 정본이라 키를 잃으면 신원을 읽을 수 없다. 새 칸을 비워 복구하는 길도 없다(옛 칸이 없다)."""
     verification = _verified(_user("keyless"))
     assert _raw_verification("ci_sealed", verification.pk).startswith("enc1:")
 
@@ -417,11 +387,3 @@ def test_removing_the_keys_after_sealed_columns_were_written_breaks_reads_until_
     ):
         with pytest.raises(Exception, match=r"(?i)key|키"):
             Verification.objects.get(pk=verification.pk)
-
-        # 문서의 복구 순서 — 쓰기를 멈춘 상태에서 새 칸을 비우면 옛 칸이 정본이라 다시 읽힌다.
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "UPDATE verification_verification SET real_name_sealed = '', birth_date_sealed = '', ci_sealed = '', di_sealed = '' WHERE id = %s",
-                [verification.pk],
-            )
-        assert Verification.objects.get(pk=verification.pk).ci == _CI

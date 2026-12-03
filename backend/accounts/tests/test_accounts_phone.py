@@ -59,8 +59,13 @@ def test_phone_contact_stores_ciphertext_not_plaintext():
     user = get_user_model().objects.create_user(username="phone-owner", password="pw-12345678")
     contact = PhoneContact.objects.create(user=user, phone_number="010-1234-5678")
 
-    assert contact.phone_number_encrypted != "01012345678"
-    assert "1234" not in contact.phone_number_encrypted
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT phone_number_sealed, phone_number_encrypted FROM accounts_phonecontact WHERE id = %s", [contact.pk])
+        sealed, old = cursor.fetchone()
+    assert sealed.startswith("enc1:") and "1234" not in sealed  # 새 칸에만, 봉인돼 들어간다
+    assert old == ""
 
     contact.refresh_from_db()
     assert contact.phone_number == "01012345678"

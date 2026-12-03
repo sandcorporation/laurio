@@ -18,8 +18,6 @@ from django.db import models
 
 from sandcorp_kit.core.encfields import EncryptedField
 
-from core.crypto import encrypt
-from core.kit_privacy import read_identity, sealed_value
 
 from .phone import normalize_phone_number
 
@@ -153,21 +151,23 @@ class PhoneContact(models.Model):
     정한다(`notifications.adapters_aligo`).
 
     같은 DB의 다른 신원 정보(Verification의 실명·생년월일·CI/DI)와 같은 규율로
-    평문 저장하지 않는다(#51 코드리뷰 지적 3) — `core.crypto`의 Fernet
-    암호화를 그대로 재사용한다(같은 VERIFICATION_ENCRYPTION_KEY).
+    평문 저장하지 않는다(#51 코드리뷰 지적 3) — 키트 `EncryptedField`
+    (AES-256-GCM, 키 묶음 `KIT_ENCRYPTION_KEYS`)로 `phone_number_sealed` 에
+    봉인한다(스펙 #1553 T12). 옛 Fernet 칸은 읽지도 쓰지도 않는다.
     """
 
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL, related_name="phone_contact", on_delete=models.CASCADE
     )
     phone_number_encrypted = models.CharField(max_length=500)
-    # 키트 암호화 새 칸(스펙 #1553 T12) — 옛 칸과 같은 값을 더 쓴다. 읽기는 스위치 `KIT_IDENTITY_READ` 가 고른다(`core.kit_privacy`).
+    # 위 옛 칸(Fernet)은 더 이상 읽지도 쓰지도 않는다(스펙 #1553 T12, 배포 B1) — 칸 정의만 남았고 다음 배포(B2)가 지운다.
+    # 전화번호는 아래 키트 암호화 새 칸이 정본이다.
     phone_number_sealed = EncryptedField(blank=True, default="", db_default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     @property
     def phone_number(self) -> str:
-        return read_identity(self, "phone_number")
+        return self.phone_number_sealed
 
     @phone_number.setter
     def phone_number(self, value: str) -> None:
@@ -176,8 +176,8 @@ class PhoneContact(models.Model):
         파라미터로 오인될 수 있는 값은 `InvalidPhoneNumberError`로 거부한다."""
 
         normalized = normalize_phone_number(value)
-        self.phone_number_encrypted = encrypt(normalized)
-        self.phone_number_sealed = sealed_value(normalized)
+        self.phone_number_sealed = normalized
+        self.phone_number_encrypted = ""  # 옛 칸에 낡은 값이 남아 새 값과 갈라지지 않게 한다
 
     def __str__(self) -> str:  # pragma: no cover
         return f"PhoneContact<{self.user_id}>"

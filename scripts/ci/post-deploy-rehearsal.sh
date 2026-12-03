@@ -148,6 +148,8 @@ hook_pid=$!
 
 rand() { head -c 96 /dev/urandom | base64 | tr -d "/+=\n" | cut -c1-64; }
 fernet=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_')
+# 개인정보 암호화 키 묶음(운영 부팅이 요구한다, 스펙 #1553 T12) — 리허설이 그때그때 만드는 1회용 값이다(base64url 32바이트, 패딩 없음).
+kit_key() { head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n'; }
 web=$((53000 + offset * 100 + 10))
 # 운영 설정은 fake 어댑터를 거부한다(CODEMIT_DEPLOYMENT_TARGET=production) — 예시 파일의 실제 어댑터 경로를 쓴다.
 # 키는 닿지 않는 값이고, 어댑터는 부를 때만 바깥에 닿는다(리허설은 부르지 않는다).
@@ -175,6 +177,8 @@ KAKAO_SECRET_KEY=rehearsal
 KAKAO_REDIRECT_URI=http://localhost:$web/auth/kakao
 VERIFICATION_ADAPTER_MODE=$(adapter VERIFICATION_ADAPTER_MODE)
 VERIFICATION_ENCRYPTION_KEY=$fernet
+KIT_ENCRYPTION_KEYS=rh1:$(kit_key)
+KIT_BLIND_INDEX_KEY=rh1:$(kit_key)
 PORT_ONE_V2_STORE_ID=rehearsal
 PORT_ONE_V2_SECRET_KEY=rehearsal
 KG_INICIS_CHANNEL_KEY=rehearsal

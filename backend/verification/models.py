@@ -15,7 +15,6 @@ from django.db import models
 from sandcorp_kit.core.encfields import EncryptedField
 
 from core.crypto import ci_hash, decrypt, encrypt
-from core.kit_privacy import read_identity, sealed_value
 
 # 전자상거래법 시행령의 "대금결제 및 재화등의 공급에 관한 기록" 보존 기간(5년)을
 # 따른다 — RetainedIdentity가 실명을 남기는 이유가 결제·지급이 실제로 있었던
@@ -56,8 +55,9 @@ class Verification(models.Model):
     ci_hash = models.CharField(max_length=64, blank=True, db_index=True)
     di_encrypted = models.CharField(max_length=500, blank=True)
 
-    # 키트 암호화 새 칸(스펙 #1553 T12) — 위 네 칸과 같은 값을 더 쓴다. 읽기는 스위치 `KIT_IDENTITY_READ` 가 고른다(`core.kit_privacy`).
-    # 옛 칸을 비우는 모든 곳은 이 칸도 같이 비운다(`erase_identity_columns`·`erase_ci_di`).
+    # 위 네 칸(`*_encrypted`, Fernet)은 **더 이상 읽지도 쓰지도 않는다**(스펙 #1553 T12, 배포 B1) — 칸 정의만 남았고 다음 배포(B2)가
+    # 지운다. 신원은 아래 키트 암호화 새 칸(`*_sealed`)이 정본이다. 파기는 두 세대를 모두 비운다(`erase_identity_columns`·`erase_ci_di`
+    # — 운영 데이터에는 옛 칸 값이 아직 남아 있다). `ci_hash` 는 동일인 조회용 HMAC 이라 그대로다.
     real_name_sealed = EncryptedField(blank=True, default="", db_default="")
     birth_date_sealed = EncryptedField(blank=True, default="", db_default="")
     ci_sealed = EncryptedField(blank=True, default="", db_default="")
@@ -71,7 +71,7 @@ class Verification(models.Model):
         return f"Verification<{self.user_id}:{self.status}>"
 
     def erase_ci_di(self) -> None:
-        """CI·DI(와 조회용 해시)를 옛 칸·새 칸 모두 비운다. 저장은 호출자가 한다."""
+        """CI·DI(와 조회용 해시)를 옛 칸·새 칸 모두 비운다 — 옛 칸에 값이 남은 행도 지운다. 저장은 호출자가 한다."""
         self.ci_encrypted = ""
         self.ci_sealed = ""
         self.ci_hash = ""
@@ -89,28 +89,28 @@ class Verification(models.Model):
     # --- 암호화된 필드 접근자 -------------------------------------------------
     @property
     def real_name(self) -> str:
-        return read_identity(self, "real_name")
+        return self.real_name_sealed
 
     @real_name.setter
     def real_name(self, value: str) -> None:
-        self.real_name_encrypted = encrypt(value)
-        self.real_name_sealed = sealed_value(value)
+        self.real_name_sealed = value
+        self.real_name_encrypted = ""  # 옛 칸에 낡은 값이 남아 새 값과 갈라지지 않게 한다
 
     @property
     def birth_date(self) -> date:
-        return date.fromisoformat(read_identity(self, "birth_date"))
+        return date.fromisoformat(self.birth_date_sealed)
 
     @birth_date.setter
     def birth_date(self, value: date) -> None:
-        self.birth_date_encrypted = encrypt(value.isoformat())
-        self.birth_date_sealed = sealed_value(value.isoformat())
+        self.birth_date_sealed = value.isoformat()
+        self.birth_date_encrypted = ""
 
     @property
     def ci(self) -> str:
-        return read_identity(self, "ci")
+        return self.ci_sealed
 
     def set_ci(self, value: str) -> None:
-        """CI를 암호화해 저장하고 조회용 해시를 같이 남긴다.
+        """CI를 새 칸에 봉인해 저장하고 조회용 해시를 같이 남긴다.
 
         빈 문자열은 거부한다(#84) — `ci_hash("")`는 빈 해시가 아니라
         `HMAC(key, "")`라는 정상적인 64자 hex라서, 이 가드가 없으면 CI 없는
@@ -125,18 +125,18 @@ class Verification(models.Model):
                 "CI 없이 본인확인을 완료 처리할 수 없다 — 빈 CI는 HMAC(key, '')라는 "
                 "정상 해시를 만들어 서로 다른 사용자를 동일인으로 오판시킨다."
             )
-        self.ci_encrypted = encrypt(value)
-        self.ci_sealed = sealed_value(value)
+        self.ci_sealed = value
+        self.ci_encrypted = ""
         self.ci_hash = ci_hash(value)
 
     @property
     def di(self) -> str:
-        return read_identity(self, "di")
+        return self.di_sealed
 
     @di.setter
     def di(self, value: str) -> None:
-        self.di_encrypted = encrypt(value)
-        self.di_sealed = sealed_value(value)
+        self.di_sealed = value
+        self.di_encrypted = ""
 
     @property
     def is_verified(self) -> bool:

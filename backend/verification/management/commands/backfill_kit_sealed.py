@@ -1,11 +1,11 @@
-"""키트 암호화 새 칸(`*_sealed`)을 옛 칸(Fernet)에서 채우고, `--check` 로 두 칸을 견준다 — 스펙 #1553 T12.
+"""B2(옛 칸 삭제) 직전 점검 — 키트 암호화 새 칸(`*_sealed`)을 옛 칸(Fernet)에서 채우고, `--check` 로 두 칸을 견준다 — 스펙 #1553 T12.
 
-마이그레이션 `accounts 0007`·`verification 0003` 과 같은 일이다. 운영에서 키 묶음(`KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`)을
-마이그레이션보다 **나중에** 넣었을 때 쓴다 — 그때 마이그레이션은 키가 없어 건너뛰었다. 멱등이고 중간에 끊겨도 다시 돌리면
-이어진다(옛 칸은 차 있고 새 칸이 빈 행만 건드린다). 옛 칸을 풀 수 없는 행은 건너뛰고 세어 알린다.
+B1 부터 신원은 새 칸에서만 읽고 쓴다. 이 명령은 **옛 칸에 값이 남은 행**(B1 이전에 쓴 행)을 새 칸으로 옮겨 두는 백필과, 옛 칸을 지워도 잃는
+것이 없는지 보는 점검이다. 멱등이고 중간에 끊겨도 다시 돌리면 이어진다(옛 칸은 차 있고 새 칸이 빈 행만 건드린다). 옛 칸을 풀 수 없는 행은
+건너뛰고 세어 알린다. B1 이후 쓴 행은 옛 칸이 비어 있어 건드리지 않는다.
 
-`--check` 는 읽기 전용이다 — 모든 행의 두 칸을 견주어 칸마다 어긋남을 세고, 하나라도 있으면 종료 코드 1. 읽기 전환
-(`CODEMIT_KIT_IDENTITY_READ=kit`) 전과 옛 칸 삭제를 시작하기 전에 돌린다(`docs/ops/kit.md`).
+`--check` 는 읽기 전용이다 — 모든 행의 두 칸을 견주어 칸마다 「새 칸 빔(옛 값을 잃는다)·옛 칸만 빔(B1 이후 쓴 행, 점검을 막지 않는다)·값 다름·옛
+칸 못 풂」을 세고, 앞의 셋 중 하나라도 있으면 종료 코드 1. B2 를 시작하기 전에 돌려 0 인 것을 확인한다(`docs/ops/kit.md`).
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser) -> None:
         parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH)
-        parser.add_argument("--check", action="store_true", help="채우지 않고 어긋남만 센다")
+        parser.add_argument("--check", action="store_true", help="채우지 않고 두 칸의 어긋남만 센다(읽기 전용)")
 
     def handle(self, *args, **options) -> None:
         if not sealing_enabled():

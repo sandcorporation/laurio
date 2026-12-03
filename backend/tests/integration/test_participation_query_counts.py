@@ -48,7 +48,7 @@ def _auth(access: str) -> dict[str, str]:
 
 def _developer(user) -> DeveloperProfile:
     Verification.objects.create(
-        user=user, status=Verification.Status.VERIFIED, real_name_encrypted="x", birth_date_encrypted="x"
+        user=user, status=Verification.Status.VERIFIED, real_name_sealed="x", birth_date_sealed="x"
     )
     return DeveloperProfile.objects.create(user=user)
 
