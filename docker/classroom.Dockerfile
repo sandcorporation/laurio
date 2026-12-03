@@ -14,6 +14,10 @@ RUN corepack enable
 
 WORKDIR /app
 
+# pnpm 본체는 package.json 의 packageManager 판만 보는 자기 층에서 받는다(#1606) — 층 캐시에 남고, 레지스트리가 멈추면 30초에 실패한다.
+COPY package.json ./
+RUN timeout 30 corepack install
+
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY classroom/package.json ./classroom/package.json
 # 금칙어(사칭·욕설) 판정 순수 함수 + 백엔드에서 생성된 목록(spec #474, #476,

@@ -13,9 +13,11 @@ production. Jenkins 는 production 머리의 이미지를 받아 배포한다(Je
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -251,7 +253,8 @@ class ReleaseFlowTest(unittest.TestCase):
         self.assertIn("CODEMIT_E2E_PLAYWRIGHT_IMAGE: 1", read(WORKFLOWS / "e2e-app.yml"))
         # 조율자 점검(stall-check.sh)이 이 제목으로 찾는다 — 바꾸지 않는다
         self.assertIn('title="e2e 실패 — main 의 화면이 깨졌을 수 있다"', job_block(hourly, "notify"))
-        # 이미지 층·pnpm 캐시 저장은 release 에서만 — 매시 e2e 는 아무것도 저장하지 않는다(시간 기록은 조각을 없애며 걷었다)
+        # 이미지 층·pnpm 저장소 캐시 저장은 release 에서만 — 매시 e2e 는 이들을 저장하지 않는다(시간 기록은 조각을 없애며 걷었다). pnpm 본체(corepack)
+        # 캐시만 예외다(#1606): 작고, PR 이 main 보다 먼저 자기 ref 에 채워야 해서 `actions/cache` 로 복원·저장한다
         self.assertNotIn("actions/cache/save", hourly)
         self.assertNotIn("actions/cache/save", read(WORKFLOWS / "e2e-app.yml"))
 
@@ -421,6 +424,92 @@ def unpinned_external_froms(dockerfile_texts: dict[str, str], deferred: set[str]
             if stage:
                 stages.add(stage)
     return bad
+
+
+COREPACK_KEY = "corepack-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json') }}"
+PNPM_READY = "bash scripts/ci/pnpm-ready.sh"
+# 캐시에 없고(1) 받기가 되는/멈추는 corepack 흉내 — 부른 것을 CALLS 에 적는다. 멈춤은 끝나지 않는 tail 이다.
+FAKE_COREPACK = """#!/bin/sh
+echo "$* network=${COREPACK_ENABLE_NETWORK-}" >>"$CALLS"
+[ "$1" = install ] || exit 0
+[ -e "$CACHED" ] && exit 0
+[ "${COREPACK_ENABLE_NETWORK-}" = 0 ] && exit 1
+[ "$FETCH" = hang ] && exec tail -f /dev/null
+: >"$CACHED"
+"""
+
+
+class PnpmFetchTest(unittest.TestCase):
+    """#1606 — pnpm 본체는 캐시에서 오고, 받아야 할 때는 시간 제한 안에 끝난다. 몸통이 멈춘 레지스트리가 잡을 5분 붙잡았다."""
+
+    def run_ready(self, *, cached: bool, fetch: str = "ok") -> tuple[subprocess.CompletedProcess[str], list[str], str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = Path(tmp)
+            for name, body in (("corepack", FAKE_COREPACK), ("pnpm", "#!/bin/sh\necho 0.0.0\n")):
+                (bin_dir / name).write_text(body)
+                (bin_dir / name).chmod(0o755)
+            if cached:
+                (bin_dir / "cached").touch()
+            env = {
+                "PATH": f"{tmp}:{os.environ['PATH']}",
+                "CALLS": str(bin_dir / "calls"),
+                "CACHED": str(bin_dir / "cached"),
+                "FETCH": fetch,
+                "GITHUB_ENV": str(bin_dir / "github_env"),
+                "CODEMIT_PNPM_FETCH_LIMIT": "1",
+            }
+            done = subprocess.run(
+                ["bash", str(ROOT / "scripts" / "ci" / "pnpm-ready.sh")], env=env, capture_output=True, text=True, timeout=10
+            )
+            calls = (bin_dir / "calls").read_text().splitlines()
+            github_env = (bin_dir / "github_env").read_text() if (bin_dir / "github_env").exists() else ""
+        return done, calls, github_env
+
+    def test_cached_pnpm_is_used_without_network(self) -> None:
+        done, calls, github_env = self.run_ready(cached=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([c for c in calls if c.startswith("install")], ["install network=0"])
+        self.assertIn("COREPACK_ENABLE_NETWORK=0", github_env)
+
+    def test_missing_pnpm_is_fetched_once_and_later_steps_are_offline(self) -> None:
+        done, calls, github_env = self.run_ready(cached=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([c for c in calls if c.startswith("install")], ["install network=0", "install network="])
+        self.assertIn("COREPACK_ENABLE_NETWORK=0", github_env)
+
+    def test_a_stalled_fetch_fails_within_the_limit(self) -> None:
+        done, _, github_env = self.run_ready(cached=False, fetch="hang")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("::error::", done.stdout)
+        self.assertEqual(github_env, "")
+
+    def test_workflows_get_pnpm_only_through_the_cached_script(self) -> None:
+        users = {}
+        for workflow in WORKFLOWS.glob("*.yml"):
+            code = read(workflow)
+            self.assertNotIn("corepack enable", code, f"{workflow.name}: {PNPM_READY} 를 쓴다")
+            if re.search(r"(?m)\bpnpm (store|install)\b", code):
+                users[workflow.name] = code
+        self.assertEqual(sorted(users), ["e2e-app.yml", "release-cache.yml"])
+        for name, code in users.items():
+            with self.subTest(workflow=name):
+                self.assertIn(f"key: {COREPACK_KEY}", code)
+                self.assertLess(code.index(COREPACK_KEY), code.index(PNPM_READY), "캐시를 먼저 되살린다")
+                self.assertLess(code.index(PNPM_READY), code.index("pnpm store path"))
+                # `echo "x=$(pnpm …)"` 는 pnpm 이 죽어도 초록이다 — 그 뒤 단계가 엉뚱한 오류로 끝났다
+                self.assertNotRegex(code, r'echo "[^"\n]*\$\(pnpm ')
+
+    def test_image_builds_fetch_pnpm_in_its_own_bounded_layer(self) -> None:
+        dockerfiles = [p for p in (ROOT / "docker").glob("*.Dockerfile") if "corepack enable" in read(p)]
+        self.assertEqual(sorted(p.name.split(".")[0] for p in dockerfiles), ["ci", "classroom", "frontend", "operator"])
+        for path in dockerfiles:
+            with self.subTest(dockerfile=path.name):
+                code = read(path)
+                fetch = re.search(r"(?m)^RUN timeout \d+ corepack install$", code)
+                assert fetch, "pnpm 본체는 시간 제한이 있는 자기 층에서 받는다"
+                self.assertLess(fetch.start(), code.index("pnpm install"))
+        # 시험이 도는 CI 이미지는 실행 중에 pnpm 을 받지 않는다
+        self.assertIn("ENV COREPACK_ENABLE_NETWORK=0", read(ROOT / "docker" / "ci.Dockerfile").split("FROM ${CI_DEPS}")[1])
 
 
 class BaseImagePinTest(unittest.TestCase):

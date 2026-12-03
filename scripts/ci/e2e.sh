@@ -239,7 +239,7 @@ run_target() {
     return
   fi
   # 이미지 안: 호스트 사용자로(남는 파일이 root 것이 되지 않게), 시험이 읽는 환경만 넘긴다 — PLAYWRIGHT_BROWSERS_PATH 는
-  # 이미지의 것(/ms-playwright)을 쓴다. pnpm 은 corepack 이 packageManager 판을 /tmp 에 깐다(apt 아님).
+  # 이미지의 것(/ms-playwright)을 쓴다. pnpm 본체는 아래에서 마운트하는 호스트의 corepack 캐시를 쓴다 — CI 는 COREPACK_ENABLE_NETWORK=0 이라 컨테이너가 받지 않는다(#1606).
   local envs=() name
   while IFS= read -r name; do envs+=(-e "$name"); done < <(compgen -e | grep -E '^(CODEMIT_|E2E_|INTERNAL_API_TOKEN$|PLAYWRIGHT_WORKERS$|CI$|GITHUB_ACTIONS$)')
   # 작은따옴표 안은 안쪽 셸이 펼친다, CODEMIT_E2E_PATHS 는 공백으로 나눈 경로 목록이다
@@ -248,7 +248,7 @@ run_target() {
   corepack_cache="${COREPACK_HOME:-$HOME/.cache/node/corepack}"
   mkdir -p "$corepack_cache"
   docker run --rm --init --network host --ipc host --user "$(id -u):$(id -g)" \
-    -v "$PWD:$PWD" -v "$corepack_cache:/tmp/corepack" -w "$PWD" -e HOME=/tmp -e COREPACK_HOME=/tmp/corepack -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    -v "$PWD:$PWD" -v "$corepack_cache:/tmp/corepack" -w "$PWD" -e HOME=/tmp -e COREPACK_HOME=/tmp/corepack -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -e COREPACK_ENABLE_NETWORK \
     "${envs[@]}" "$pw_image" \
     bash -c 'mkdir -p /tmp/bin && corepack enable --install-directory /tmp/bin && PATH=/tmp/bin:$PATH exec frontend/scripts/e2e-two-pass.sh "$@"' \
     _ "$1" ${CODEMIT_E2E_PATHS:-}

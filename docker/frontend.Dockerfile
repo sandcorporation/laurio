@@ -10,6 +10,10 @@ RUN corepack enable
 # 루트에 하나뿐이고, frontend/가 그 워크스페이스 멤버 중 하나로 설치된다.
 WORKDIR /app
 
+# pnpm 본체는 package.json 의 packageManager 판만 보는 자기 층에서 받는다(#1606) — 층 캐시에 남고, 레지스트리가 멈추면 30초에 실패한다.
+COPY package.json ./
+RUN timeout 30 corepack install
+
 # 워크스페이스 정의·루트 락파일·각 멤버의 package.json만 먼저 복사해 의존성
 # 레이어를 캐시한다. 소스가 바뀌어도 재설치하지 않는다. operator/의
 # package.json은 운영자 앱 05(#63)가 그 디렉터리를 만들 때 여기 추가한다.

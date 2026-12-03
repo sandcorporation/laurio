@@ -34,6 +34,10 @@ RUN ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack 
 
 WORKDIR /repo
 
+# pnpm 본체는 package.json 의 packageManager 판만 보는 자기 층에서 받는다(#1606) — 층 캐시에 남고, 레지스트리가 멈추면 30초에 실패한다.
+COPY package.json ./
+RUN timeout 30 corepack install
+
 # 의존이 같으면 이 두 층은 캐시에서 온다. 공용 키트 휠(#1553)은 backend/pyproject.toml 의 `../vendor/python/…` 자리다.
 COPY vendor/python/sandcorp_kit-0.4.0-py3-none-any.whl vendor/python/
 COPY backend/pyproject.toml backend/uv.lock backend/
@@ -55,4 +59,6 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile
 
 FROM ${CI_DEPS}
+# 시험이 도는 컨테이너는 pnpm 본체를 받지 않는다(#1606) — 위 층의 것이 없거나 판이 어긋나면 곧바로 실패한다.
+ENV COREPACK_ENABLE_NETWORK=0
 COPY . .
