@@ -47,17 +47,10 @@ class Verification(models.Model):
     status = models.CharField(max_length=16, choices=Status.choices)
     reason = models.CharField(max_length=200, blank=True)
 
-    real_name_encrypted = models.CharField(max_length=500)
-    birth_date_encrypted = models.CharField(max_length=500)
-
-    # 성인일 때만 채운다 — 미성년자는 플랫폼 신원(CI/DI)을 남길 이유가 없다.
-    ci_encrypted = models.CharField(max_length=500, blank=True)
+    # 실명·생년월일·CI·DI 는 키트 암호화 칸(`*_sealed`, AES-256-GCM)이 정본이다(스펙 #1553 T12). 옛 Fernet 칸(`*_encrypted`)은 B2a 가 모델에서
+    # 지웠다 — DB 에는 기본값을 단 채 남아 있고(`0004`) B2b 가 DROP 한다. `ci_hash` 는 동일인 조회용 HMAC 이라 그대로다.
+    # CI·DI 는 성인일 때만 채운다 — 미성년자는 플랫폼 신원(CI/DI)을 남길 이유가 없다.
     ci_hash = models.CharField(max_length=64, blank=True, db_index=True)
-    di_encrypted = models.CharField(max_length=500, blank=True)
-
-    # 위 네 칸(`*_encrypted`, Fernet)은 **더 이상 읽지도 쓰지도 않는다**(스펙 #1553 T12, 배포 B1) — 칸 정의만 남았고 다음 배포(B2)가
-    # 지운다. 신원은 아래 키트 암호화 새 칸(`*_sealed`)이 정본이다. 파기는 두 세대를 모두 비운다(`erase_identity_columns`·`erase_ci_di`
-    # — 운영 데이터에는 옛 칸 값이 아직 남아 있다). `ci_hash` 는 동일인 조회용 HMAC 이라 그대로다.
     real_name_sealed = EncryptedField(blank=True, default="", db_default="")
     birth_date_sealed = EncryptedField(blank=True, default="", db_default="")
     ci_sealed = EncryptedField(blank=True, default="", db_default="")
@@ -71,18 +64,14 @@ class Verification(models.Model):
         return f"Verification<{self.user_id}:{self.status}>"
 
     def erase_ci_di(self) -> None:
-        """CI·DI(와 조회용 해시)를 옛 칸·새 칸 모두 비운다 — 옛 칸에 값이 남은 행도 지운다. 저장은 호출자가 한다."""
-        self.ci_encrypted = ""
+        """CI·DI(와 조회용 해시)를 비운다. 저장은 호출자가 한다."""
         self.ci_sealed = ""
         self.ci_hash = ""
-        self.di_encrypted = ""
         self.di_sealed = ""
 
     def erase_identity_columns(self) -> None:
-        """실명·생년월일·CI·DI 를 옛 칸·새 칸 모두 비운다(파기). 저장은 호출자가 한다."""
-        self.real_name_encrypted = ""
+        """실명·생년월일·CI·DI 를 비운다(파기). 저장은 호출자가 한다."""
         self.real_name_sealed = ""
-        self.birth_date_encrypted = ""
         self.birth_date_sealed = ""
         self.erase_ci_di()
 
@@ -94,7 +83,6 @@ class Verification(models.Model):
     @real_name.setter
     def real_name(self, value: str) -> None:
         self.real_name_sealed = value
-        self.real_name_encrypted = ""  # 옛 칸에 낡은 값이 남아 새 값과 갈라지지 않게 한다
 
     @property
     def birth_date(self) -> date:
@@ -103,7 +91,6 @@ class Verification(models.Model):
     @birth_date.setter
     def birth_date(self, value: date) -> None:
         self.birth_date_sealed = value.isoformat()
-        self.birth_date_encrypted = ""
 
     @property
     def ci(self) -> str:
@@ -126,7 +113,6 @@ class Verification(models.Model):
                 "정상 해시를 만들어 서로 다른 사용자를 동일인으로 오판시킨다."
             )
         self.ci_sealed = value
-        self.ci_encrypted = ""
         self.ci_hash = ci_hash(value)
 
     @property
@@ -136,7 +122,6 @@ class Verification(models.Model):
     @di.setter
     def di(self, value: str) -> None:
         self.di_sealed = value
-        self.di_encrypted = ""
 
     @property
     def is_verified(self) -> bool:

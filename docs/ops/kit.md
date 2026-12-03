@@ -112,66 +112,59 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
 스위치가 `legacy` 면 `kit_*` 행 유무와 무관하게 응답이 같다는 것을 지킨다. 리허설을 다시 하려면 판을 만든 뒤 스크립트를 부른다. 끝나면 `sh docker/dev-env.sh down` 으로 dev 스택을 내린다(주 워크트리면 `--shared`).
 
 
-## 개인정보 암호화 — 키트 `EncryptedField`(스펙 #1553 T12, 배포 A → B1 → B2)
+## 개인정보 암호화 — 키트 `EncryptedField`(스펙 #1553 T12, 배포 A → B1 → B2a → B2b)
 
-옛 칸(Fernet `*_encrypted`)에서 키트 `EncryptedField`(AES-256-GCM, 값 모양 `enc1:<kid>:…`, AAD = `앱.모델.열`) 새 칸(`*_sealed`)으로 신원을 옮긴다. **세 번의 배포**다 — 한 배포에서 읽기를 바꾸고 칸을 지우지 않는다(expand → migrate reads → contract, [마이그레이션](migrations.md)).
+옛 칸(Fernet `*_encrypted`)에서 키트 `EncryptedField`(AES-256-GCM, 값 모양 `enc1:<kid>:…`, AAD = `앱.모델.열`) 새 칸(`*_sealed`)으로 신원을 옮긴다. **네 번의 배포**다 — 한 배포에서 읽기를 바꾸고 칸을 지우지 않는다(expand → migrate reads → contract, [마이그레이션](migrations.md)).
 
 | 배포 | 무엇 | 상태 |
 | --- | --- | --- |
 | A (#1621) | 새 칸을 더하고 두 칸에 쓴다. 읽기 스위치 `CODEMIT_KIT_IDENTITY_READ`(`legacy`\|`kit`)와 그림자 불일치 지표 | 나갔다. 운영은 키 묶음이 들어 있고 스위치는 `kit` 이었으며 백필 점검은 0 이었다 |
-| **B1** (#1569) | 읽기·쓰기에서 옛 칸을 뺀다 — 새 칸에서만 읽고 쓴다. 스위치·불일치 지표를 걷고, 키 없이는 부팅하지 않는다. **칸은 그대로 둔다** | 이 문서가 말하는 「지금」 |
-| B2 | 옛 칸을 지우는 마이그레이션 | B1 이 운영에 나가고 아래 점검이 0 인 뒤 **다른 배포**로 한다 |
+| B1 (#1569, #1623) | 읽기·쓰기에서 옛 칸을 뺀다 — 새 칸에서만 읽고 쓴다. 스위치·불일치 지표를 걷고, 키 없이는 부팅하지 않는다. 칸은 그대로 둔다 | 나갔다. 백필 점검은 다섯 칸 모두 0 이었다 |
+| **B2a** (#1569) | 옛 칸을 코드·모델 상태에서 지운다(`accounts 0008`·`verification 0004` — `SeparateDatabaseAndState`: DB 는 칸에 기본값 `''` 만 달고 남기고 상태에서만 `RemoveField`). 점검 명령 `backfill_kit_sealed --check` 와 백필 명령도 걷는다. **DB 칸은 남는다** | 이 문서가 말하는 「지금」 |
+| B2b | DB 에서 칸을 DROP 한다(`RunSQL ALTER TABLE … DROP COLUMN IF EXISTS`) | B2a 가 운영에 나간 뒤 **다른 배포**로 한다 — 병합 대기열에서 B2a 와 같은 PR 에 넣지 않는다 |
 
-| 모델 | 옛 칸(B2 까지 남는다, 읽지도 쓰지도 않는다) | 새 칸(정본) | 마이그레이션 |
+| 모델 | 옛 칸(DB 에만 남는다 — 모델에 없다, B2b 가 DROP) | 새 칸(정본) | 마이그레이션 |
 | --- | --- | --- | --- |
-| `accounts.PhoneContact` | `phone_number_encrypted` | `phone_number_sealed` | `accounts 0006`(칸) · `0007`(백필) |
-| `verification.Verification` | `real_name_encrypted` · `birth_date_encrypted` · `ci_encrypted` · `di_encrypted` | `real_name_sealed` · `birth_date_sealed` · `ci_sealed` · `di_sealed` | `verification 0002`(칸) · `0003`(백필) |
+| `accounts.PhoneContact` | `phone_number_encrypted` | `phone_number_sealed` | `accounts 0006`(칸) · `0007`(백필) · `0008`(옛 칸을 상태에서 지움) |
+| `verification.Verification` | `real_name_encrypted` · `birth_date_encrypted` · `ci_encrypted` · `di_encrypted` | `real_name_sealed` · `birth_date_sealed` · `ci_sealed` · `di_sealed` | `verification 0002`(칸) · `0003`(백필) · `0004`(옛 칸을 상태에서 지움) |
 
-- **읽기·쓰기는 새 칸 하나다.** 모델의 속성(`phone_number`·`real_name`·`birth_date`·`ci`·`di`)이 새 칸을 읽고, setter(`phone_number`·`real_name`·`birth_date`·`set_ci`·`di`)가 새 칸에 쓴다. 값은 정규화·검증을 거친 문자열이다(생년월일은 ISO 문자열). **setter 는 같은 행의 옛 칸을 빈 문자열로 만든다** — 값을 다시 쓴 행에 낡은 옛 값이 남아 새 값과 갈라지지 않게 한다(옛 칸을 새 값으로 채우지는 않는다). 새 행의 옛 칸도 빈 문자열이다.
-- **옛 칸에 값이 있는 행은 B1 이전에 쓴 행이다.** 그 행의 새 칸에 같은 값이 이미 있다는 것이 B1 을 내보내는 조건이었다(아래 순서). 새 칸이 빈 행은 B1 에서 빈 값으로 읽힌다 — 옛 칸으로 되돌아가 읽지 않는다(`birth_date` 는 `ValueError`).
-- **파기는 새 칸과 옛 칸을 함께 비운다.** `Verification.erase_identity_columns()`(`purge_identity` 가 부른다 — 탈퇴·휴면)·`erase_ci_di()`(미성년 판정)가 두 세대를 모두 비운다 — **운영 데이터에는 옛 칸 값이 아직 있다**. `PhoneContact` 는 행 삭제라 두 칸이 함께 간다. 신원을 지웠는데 암호문이 남으면 개인정보 보호법 21조 위반이라 시험이 못 박는다(`verification/tests/test_kit_identity_sealed_only.py`). `purge_identity` 는 키트 파기 훅에 걸지 않는다(아래).
-- **`ci_hash`(HMAC) 키와 Fernet 키(`VERIFICATION_ENCRYPTION_KEY`)는 바꾸지 않았다.** `ci_hash` 는 동일인 조회(`find_by_ci`)를 그대로 한다. Fernet 키는 `Seller`(지급 전화번호)·`RetainedIdentity`(보관 실명·생년월일, #1619)·`RuntimeSetting` 이 쓰므로 B2 뒤에도 남는다. 키트 블라인드 인덱스(`BlindIndexField`)는 더하지 않았다.
+- **읽기·쓰기는 새 칸 하나다.** 모델의 속성(`phone_number`·`real_name`·`birth_date`·`ci`·`di`)이 새 칸을 읽고, setter(`phone_number`·`real_name`·`birth_date`·`set_ci`·`di`)가 새 칸에 쓴다. 값은 정규화·검증을 거친 문자열이다(생년월일은 ISO 문자열). 옛 칸은 모델에 없어 ORM 이 읽지도 쓰지도 건드리지도 못한다.
+- **옛 칸은 DB 에만 남고 기본값이 달려 있다.** 새 코드의 INSERT 는 옛 칸을 싣지 않는다 — DB 기본값(`''`)이 NOT NULL 을 채운다(시험: `verification/tests/test_kit_identity_sealed_only.py`). 그래서 **B2a 는 이전 이미지(B1 판)로 되돌려도 돈다**(코드만 되돌린다, [마이그레이션](migrations.md)) — B1 판은 옛 칸에 `''` 를 쓰고 읽지 않는다. 옛 칸 값이 든 행(B1 이전에 쓴 행)의 암호문은 B2b 의 DROP 이 지울 때까지 DB 에 있다.
+- **파기는 새 칸을 비운다.** `Verification.erase_identity_columns()`(`purge_identity` 가 부른다 — 탈퇴·휴면)·`erase_ci_di()`(미성년 판정)가 키트 칸과 `ci_hash` 를 비운다. `PhoneContact` 는 행 삭제다. **B2a 와 B2b 사이에 파기된 행의 옛 칸 값은 ORM 이 못 지운다** — B2b 의 DROP 이 지우므로 B2b 를 미루지 않는다([개인정보](../legal/personal-data.md) 「저장」). 신원을 지웠는데 암호문이 남으면 개인정보 보호법 21조 위반이라 시험이 키트 칸에서 못 박는다(`verification/tests/test_kit_identity_sealed_only.py`·`verification/tests/test_kit_sealed_columns.py`). `purge_identity` 는 키트 파기 훅에 걸지 않는다(아래).
+- **`ci_hash`(HMAC) 키와 Fernet 키(`VERIFICATION_ENCRYPTION_KEY`)는 바꾸지 않았다.** `ci_hash` 는 동일인 조회(`find_by_ci`)를 그대로 한다. Fernet 키는 `Seller`(지급 전화번호)·`RetainedIdentity`(보관 실명·생년월일, #1619)·`RuntimeSetting`·주민등록번호가 쓰므로 B2 뒤에도 남는다. 키트 블라인드 인덱스(`BlindIndexField`)는 더하지 않았다.
 
 ### 키 묶음 — 필수다
 
 환경변수 둘 — `KIT_ENCRYPTION_KEYS`(`kid:키[,kid:키…]`, 첫 키가 쓰기 키)·`KIT_BLIND_INDEX_KEY`(`id:키`). 키는 base64url 로 쓴 32바이트다. `docker/compose.prod.yaml` 의 backend env 가 통과시키고 `docker/prod.env.example` 에 모양이 있다. **값은 저장소에 두지 않는다.** 키트가 봉인할 때 두 키를 다 요구한다(블라인드 인덱스를 안 써도 `crypto.keys()` 가 둘 다 본다).
 
 - **키 없이는 뜨지 않는다.** B1 부터 신원은 새 칸에만 있어 키가 없으면 읽지도 쓰지도 못한다. 운영(`CODEMIT_DEPLOYMENT_TARGET=production`, `DEBUG` 꺼짐)에서 둘 중 하나라도 비면 `config/settings.py` 가 부팅을 거부한다(`ImproperlyConfigured` — gunicorn·celery 도 뜨지 않는다. 시스템 검사가 아니라 설정 모듈에서 막는 것은 둘이 검사를 돌리지 않아서다). 키가 **있는데 틀렸으면** 키트의 `kit_core.E173` 이 점검을 막는다. 개발·CI·시험은 키트의 개발 키(`ALLOW_FAKE`)로 늘 뜬다 — `SECRET_KEY` 에서 만든 키라 운영 값과 무관하다.
-- **키를 잃거나 틀리게 바꾸면 모델을 조회하는 순간 `DecryptionFailed`·`KitConfigError` 가 난다**(필드가 행을 읽을 때 새 칸을 푼다). 그래서 키 묶음에서 쓰던 키를 빼지 않는다(회전은 새 키를 앞에 두고 옛 키를 남긴다). **B1 부터는 키를 잃으면 복구할 길이 없다** — 새 칸이 정본이라 비워서 옛 칸으로 돌아갈 수 없다(A 까지는 `UPDATE … SET *_sealed = ''` 가 복구였다). 키는 백업과 따로 안전한 곳에 보관한다.
+- **키를 잃거나 틀리게 바꾸면 모델을 조회하는 순간 `DecryptionFailed`·`KitConfigError` 가 난다**(필드가 행을 읽을 때 새 칸을 푼다). 그래서 키 묶음에서 쓰던 키를 빼지 않는다(회전은 새 키를 앞에 두고 옛 키를 남긴다). **B1 부터는 키를 잃으면 복구할 길이 없다** — 새 칸이 정본이라 비워서 옛 칸으로 돌아갈 수 없다(A 까지는 `UPDATE … SET *_sealed = ''` 가 복구였다). B2a 뒤로는 모델에 옛 칸이 없어 ORM 으로도 돌아갈 수 없다. 키는 백업과 따로 안전한 곳에 보관한다.
 - 이 키들은 `check --deploy` 의 CI 값(`scripts/ci/deploy-check.env`, 가짜)으로 모양을 점검한다.
 
-### 운영 순서 — B1 → 배포 → 점검 0 → B2
+### 운영 순서 — B1 → 배포 → 점검 0 → B2a → 배포 → B2b
 
-켜는 것은 운영 담당 몫이다. B1 이 나가기 **전에** 운영이 이미 이 상태여야 한다(A 가 만든 상태): 키 묶음이 `.env.prod` 에 있고, 백필이 끝났고, 점검이 0 이다.
+켜는 것은 운영 담당 몫이다. B1 은 나갔고(`backfill_kit_sealed --check` 가 다섯 칸 모두 0 이었다), 운영에는 키 묶음이 `.env.prod` 에 있다. B2a 이후 이 점검 명령은 없다 — 옛 칸이 모델에 없어 견줄 것이 사라졌다.
 
-1. **병합 전 점검(읽기 전용).** `docker compose -f docker/compose.prod.yaml exec backend python manage.py backfill_kit_sealed --check`. 모든 행의 두 칸을 견주어 칸마다 「새 칸 빔 · 옛 칸만 빔 · 값 다름 · 옛 칸 못 풂」을 센다. **「새 칸 빔」·「값 다름」·「옛 칸 못 풂」이 0 이어야 한다** — 하나라도 있으면 종료 코드 1(행은 로그 `core.kit_privacy_check` 의 pk). 새 칸이 빈 행이 있으면 `… exec backend python manage.py backfill_kit_sealed`(멱등 — 옛 칸이 차 있고 새 칸이 빈 행만 채운다)를 돌리고 다시 점검한다. 「옛 칸만 빔」은 B1 이후에 쓴(또는 다시 쓴) 행의 수이고 점검을 막지 않는다 — A 까지는 지운 신원이 새 칸에 남은 것이라 바로 비웠지만, B1 부터는 정상이다. 이 수는 아래 되돌리기의 위험 크기이기도 하다.
-2. **B1 병합·배포.** 키 묶음이 `.env.prod` 에 있으므로 새 컨테이너가 뜬다(없으면 부팅이 실패해 교체가 멈춘다). `.env.prod` 에 `CODEMIT_KIT_IDENTITY_READ` 줄이 남아 있어도 무시한다 — 지워도 되고 두어도 된다.
-3. **배포 뒤 확인.** `/api/health` 200 · 본인확인 한 번(실명·생년월일·전화번호가 새 칸에 들어가고 읽힌다) · 오류 수집에 `DecryptionFailed`·`KitConfigError` 0. 한 번이라도 나면 B2 로 가지 않는다.
-4. **점검 0.** 1 을 다시 돌려 「새 칸 빔 · 값 다름 · 옛 칸 못 풂」이 0 인 것을 본다. 그리고 B1 이 도는 동안 신원 읽기 오류가 없었는지 본다(오류 수집·로그).
-5. **B2.** 옛 칸을 지우는 마이그레이션을 **다른 배포**로 낸다(칸 정의와 읽기·쓰기가 이미 빠져 있어 [마이그레이션](migrations.md) 의 호환 검사를 통과한다). B2 가 나간 뒤에는 이 문서의 되돌리기가 없다 — 옛 칸의 암호문은 DB 백업에만 있다. `backfill_kit_sealed` 는 칸이 사라지면 못 쓰므로 B2 에서 함께 지운다.
+1. **B2a 병합·배포.** 마이그레이션 `accounts 0008`·`verification 0004` 는 `ALTER COLUMN … SET DEFAULT ''` 만 한다(잠금이 짧다, 칸·값은 그대로). 겹쳐 바꾸는 동안 옛 컨테이너(B1)도 새 스키마에서 돈다 — 호환 검사(`scripts/ci/migration_compat.py`)가 지킨다. `.env.prod` 에 `CODEMIT_KIT_IDENTITY_READ` 줄이 남아 있어도 무시한다.
+2. **배포 뒤 확인.** `/api/health` 200 · 본인확인 한 번(실명·생년월일·전화번호가 키트 칸에 들어가고 읽힌다) · 오류 수집에 `DecryptionFailed`·`KitConfigError` 0. 한 번이라도 나면 B2b 로 가지 않는다.
+3. **B2b — 다른 배포.** B2a 가 운영에 나가고 2 가 깨끗한 뒤, DB 에서 다섯 칸(`accounts_phonecontact.phone_number_encrypted`·`verification_verification.{real_name,birth_date,ci,di}_encrypted`)을 `DROP COLUMN IF EXISTS` 한다. **B2a 와 B2b 사이에 옛 칸에 남은 값은 ORM 이 못 지우므로 B2b 가 DROP 으로 지운다** — 이 사이에 파기된 신원의 옛 암호문도 같다. 되돌리기용 `reverse_sql` 은 칸을 되살릴 뿐 값은 못 되살린다.
 
-`--check` 가 어긋남을 낼 때. 「새 칸 빔」은 `backfill_kit_sealed` 가 채운다. 「값 다름」은 백필이 건드리지 않는다 — 로그의 pk 행에서 어느 쪽이 맞는지 보고(새 칸이 정본이다. 옛 칸이 맞고 새 칸이 틀렸다면 B1 이전의 사고다) 새 칸을 비운 뒤(`UPDATE <표> SET <칸>_sealed = '' WHERE id IN (…)`) 백필을 다시 돌린다. 「옛 칸 못 풂」은 Fernet 키·값 문제라 원인을 먼저 본다.
+### 되돌리기
 
-### 되돌리기 — 이 배포(B1) 뒤의 위험
-
-B1 이 운영에 나간 뒤 되돌리려면 **이전 이미지(배포 A 판, `ROLLBACK_SHA` — [배포](deploy.md))로 돌리고 읽기 스위치를 `legacy` 로 둔다**(`.env.prod` 에 `CODEMIT_KIT_IDENTITY_READ=legacy`, 컨테이너를 다시 만든다 — A 판은 이 스위치를 읽는다). **키는 뺀다 해도 새 칸이 든 행이 있으니 빼지 않는다**(A 판도 새 칸을 풀어 읽는다).
-
-**위험: B1 이후에 쓰인 신원은 옛 칸에 없다.** B1 이 도는 동안 새로 본인확인한 사람·재확인한 사람·전화번호를 바꾼 사람의 실명·생년월일·CI·DI·전화번호는 새 칸에만 있고 옛 칸은 비어 있다. A 판은 옛 칸이 비면(`legacy` 든 `kit` 든) **빈 값**으로 읽는다 — 그 사람들은 실명·전화번호가 비어 보이고(문자 발송 건너뜀), 생년월일을 읽는 곳은 `ValueError` 로 실패한다. `ci_hash` 는 그대로라 동일인 조회(자전거래 차단)는 산다. 그 수는 `--check` 의 「옛 칸만 빔」과 같다 — B1 배포 직후에는 작고 시간이 갈수록 는다. 되돌릴 일이 있으면 **빨리 판단할수록 싸다**. 겹쳐 바꾸는 동안([배포](deploy.md)) 옛 컨테이너가 새 행을 잠깐 빈 값으로 읽는 것도 같은 까닭이다.
-
-**백필을 거꾸로 돌리는 방법은 없다.** `backfill_kit_sealed` 는 옛 칸 → 새 칸 한 방향뿐이고, 새 칸 → 옛 칸을 채우는 명령·시험은 만들지 않았다. 되돌려야 하면 이전 이미지로 돌리기 **전에** 같은 일을 하는 일회성 스크립트가 필요하다(옛 칸이 빈 행의 새 칸을 풀어 `core.crypto.encrypt` 로 옛 칸에 쓴다 — `--check` 로그의 「옛 칸만 빔」이 그 행이다). 스크립트 없이 되돌리면 위의 빈 값이 그대로 남는다. 새 칸이 정본이 되었으므로 A 때의 「새 칸을 비워 옛 칸으로 돌아간다」는 더 이상 복구가 아니다 — 하면 B1 이후 신원이 사라진다.
-
-되돌리지 않고 고치는 것이 보통 낫다: 새 칸은 멀쩡하므로 코드 결함이면 B1 위에 고친 배포가 길이다. 이전 이미지로의 되돌림은 키·부팅 실패처럼 B1 의 구성 자체가 안 서는 때만이다.
+- **B2a 뒤, B2b 전**: 이전 이미지(B1 판, `ROLLBACK_SHA` — [배포](deploy.md))로 돌리면 된다. 스키마는 그대로 두고(되돌리기는 코드만, [마이그레이션](migrations.md)) B1 판은 옛 칸에 `''` 를 쓰고 읽지 않으므로 돈다. 키는 빼지 않는다. 옛 칸의 값은 그대로 있다.
+- **B2b 뒤**: 이 문서의 이미지 되돌리기가 없다 — 칸이 DB 에서 사라졌다. 옛 칸의 암호문은 **DB 덤프 복원**으로만 되돌린다(복원한 DB 에 B2b 이전 이미지가 맞다). 되돌릴 일이 생기기 전에 B2b 직전에 덤프를 받아 둔다.
+- **A 판까지 돌아가는 것**(B1 이후에 쓴 신원이 옛 칸에 없다)은 A 의 되돌리기와 같은 위험이 있다 — B1 이후 새로 본인확인한 사람·재확인한 사람·전화번호를 바꾼 사람의 값은 키트 칸에만 있다. A 판은 옛 칸이 비면 **빈 값**으로 읽어 실명·전화번호가 비고 생년월일을 읽는 곳은 `ValueError` 다(`ci_hash` 는 살아 동일인 조회는 된다). **백필을 거꾸로 돌리는 방법은 없다** — 키트 칸 → 옛 칸을 채우는 명령·시험은 만들지 않았고 B2a 에서 백필 명령도 걷었다. 되돌려야 하면 이전 이미지로 돌리기 **전에** 일회성 스크립트가 필요하다. 보통은 되돌리지 않고 B2a 위에 고친 배포가 길이다 — 키트 칸은 멀쩡하다.
 
 ### `purge_identity` 를 키트 파기 훅에 거는가 — 걸지 않는다
 
 키트 `kit_privacy` 의 보관 정책·파기(`RetentionPolicy`·`PurgedSubject`·원장)는 `kit_privacy`·`kit_jobs` 설치와 정보주체 모델(테넌트 소속)을 전제한다. 이 앱의 파기는 **두 길이 하나의 함수**(`verification.purge.purge_identity` — 탈퇴·휴면)로 모이고, 거기서 `RetainedIdentity`(거래가 있었던 사람의 실명·생년월일 5년 분리 보관)로 옮기는 판단이 같은 트랜잭션에 있다.
-키트 훅에 걸면 법정 보관 분리를 키트의 `LegalHold`/`HeldRecord` 로 다시 짜야 한다. B1 에서도 걸지 않는다(대장 결정) — `purge_identity` 가 새 칸과 옛 칸을 함께 비우는 것으로 충분하다.
+키트 훅에 걸면 법정 보관 분리를 키트의 `LegalHold`/`HeldRecord` 로 다시 짜야 한다. B1 에서도 걸지 않는다(대장 결정) — `purge_identity` 가 키트 칸을 비우는 것으로 충분하다.
 
 ### 남은 일
 
-B2(옛 칸 삭제) · 지급 `Seller.phone_number_encrypted`·`RetainedIdentity` 두 칸은 이 단계의 범위 밖이다(#1619).
+B2b(DB 에서 옛 칸 DROP) · 지급 `Seller.phone_number_encrypted`·`RetainedIdentity` 두 칸은 이 단계의 범위 밖이다(#1619).
 
-시험: `verification/tests/test_kit_identity_sealed_only.py`(새 칸에서만 읽고 쓰기·옛 값이 남은 행의 파기·`--check`) · `verification/tests/test_kit_sealed_columns.py`(봉인·마이그레이션·백필·키 분실) · `tests/test_kit_privacy_settings.py`(키 없는 운영 부팅 거부·남은 스위치 값 무시).
+시험: `verification/tests/test_kit_identity_sealed_only.py`(모델에서 지워짐·DB 기본값·키트 칸에서만 읽고 쓰기·파기) · `verification/tests/test_kit_sealed_columns.py`(봉인·마이그레이션·마이그레이션 시점 모델의 백필·키 분실) · `tests/test_kit_privacy_settings.py`(키 없는 운영 부팅 거부·남은 스위치 값 무시).
 
 ## 결제 어댑터·웹훅 대조 — 키트 `payments`(0.4.0) ↔ 앱 `TossPGAdapter`
 

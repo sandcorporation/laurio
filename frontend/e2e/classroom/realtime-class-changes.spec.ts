@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 
 import { classroomApi, establishClassroomSession } from "./lib/cross-app-session";
 import { createClassScene, expectScenesIsolated, okJson, registerScenes, sceneSession } from "./lib/scene";
@@ -26,11 +26,17 @@ async function createClass(page: Page, seed: string) {
 // 화면을 열고 실시간 스트림이 이어질 때까지 기다린다. 이어지는 순간 화면이 한 번 다시 읽는데
 // (`decideStreamRefresh`), 그 전에 상대가 움직이면 그 재조회가 바뀐 상태를 주워 신호 없이도 통과한다 —
 // 그 재조회(`settledBy`)까지 끝난 뒤에 상대를 움직인다.
-async function openWithStream(page: Page, url: string, settledBy?: string) {
+//
+// 응답 머리가 닿은 것(`settledBy`)은 화면이 그 응답을 **그렸다**는 뜻이 아니다 — 본문 처리·렌더가 남아 있다. 그 사이에 상대가
+// 움직이면 신호가 먼저 닿아 앞 읽기는 버려지고(`useBackendQuery` 의 `cancelled`), 화면은 열린 모습을 한 번도 그리지 못한 채
+// 바뀐 모습으로 처음 그려진다. 「열려 있던 화면이 막혔다」는 안내·초점 이동(`hadForm`, #1431)은 열린 모습을 그린 화면만 받으므로
+// 그 시험은 다른 안내를 보고 붉다(#1622). **상대가 움직이기 전에 있어야 할 모습**을 `drawn` 으로 이름 붙여 그릴 때까지 기다린다.
+async function openWithStream(page: Page, url: string, settledBy?: string, drawn?: Locator) {
   const stream = page.waitForResponse((r) => r.url().includes("/api/backend/classroom/events/stream"));
   await page.goto(url);
   await stream;
   if (settledBy) await page.waitForResponse((r) => r.url().endsWith(settledBy));
+  if (drawn) await expect(drawn).toBeVisible();
 }
 
 // 탭을 숨겼다가 다시 보인다 — 숨긴 동안 스트림이 닫혀 신호를 놓친다(stream-context).
@@ -105,6 +111,7 @@ const SUBMIT_SCENES: Record<string, { name: string; formats: string[] }> = {
   "reopen-arch-focus-1280": { name: "실시간 재개", formats: ["repository", "source"] },
   "reopen-arch-focus-390": { name: "실시간 재개", formats: ["repository", "source"] },
   "reopen-submit": { name: "실시간 재개", formats: ["repository", "source"] },
+  "reopen-slow-first-read": { name: "실시간 재개", formats: ["repository", "source"] },
 };
 
 async function buildSubmitScene(seed: string, spec: { name: string; formats: string[] }): Promise<SubmitScene> {
@@ -741,12 +748,31 @@ for (const view of [
   });
 }
 
+// 느린 화면 — 앞의 두 읽기(미리 받은 첫 읽기·스트림이 열린 뒤의 다시 읽기)의 **본문 처리**를 늦춘다. 응답 머리는 제때 오므로
+// 시험의 `waitForResponse` 는 돌아오지만 화면은 아직 그 상태를 그리지 못한 채다 — 느린 CI 에서 가끔 생기는 순서를 일부러 만든다(#1622).
+// 고장 주입의 늦은 서버·느린 화면이라 시간으로 만든다.
+async function slowFirstReads(page: Page, pathEnd: RegExp, ms: number) {
+  await page.addInitScript(
+    ({ source, delay }) => {
+      const pattern = new RegExp(source);
+      let delayed = 0;
+      const realText = Response.prototype.text;
+      Response.prototype.text = function (this: Response) {
+        if (!pattern.test(this.url) || delayed++ >= 2) return realText.call(this);
+        // TEST-WAIT-EXCEPTION: 느린 화면 주입 — 응답 머리가 온 뒤 본문 처리가 늦는 순서를 만든다(시험이 기다리는 시간이 아니다).
+        return new Promise((resolve) => setTimeout(resolve, delay)).then(() => realText.call(this));
+      };
+    },
+    { source: pathEnd.source, delay: ms },
+  );
+}
+
 // #1528 B — 숨긴 문제를 강사가 다시 열면 제출 화면이 돌아왔다고 알리고, 입력하던 형식·주소가 펼쳐진 채 초점이 간다.
 async function openSubmitWithBothFormats(page: Page, sceneKey: string) {
   const { seed, classId, base, problemId } = submitScene(sceneKey);
   const instructor = await sceneSession(seed);
   await establishClassroomSession(page, `${seed}-participant`);
-  await openWithStream(page, `/classes/${classId}/problems/${problemId}/submit`, `${base}/problems/${problemId}/mine`);
+  await openWithStream(page, `/classes/${classId}/problems/${problemId}/submit`, `${base}/problems/${problemId}/mine`, page.getByTestId("my-problem-title"));
   return { instructor, base, problemId };
 }
 
@@ -869,6 +895,17 @@ for (const view of [
   });
 }
 
+test("첫 읽기의 본문이 늦게 처리돼도 숨김 안내가 오고 초점이 간다 — 신호가 첫 화면보다 먼저 닿는 느린 화면", async ({ page }) => {
+  test.setTimeout(50_000);
+  await slowFirstReads(page, /\/problems\/\d+\/mine$/, 600);
+  const { instructor, base, problemId } = await openSubmitWithBothFormats(page, "reopen-slow-first-read");
+  expect((await instructor.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
+  await instructor.dispose();
+  const heading = page.getByRole("heading", { name: "강사가 이 문제를 숨기거나 삭제했습니다" });
+  await expect(heading).toBeVisible({ timeout: 10_000 });
+  await expect(heading).toBeFocused();
+});
+
 test("다시 연 뒤 제출하면 다시 엶 안내가 걷히고, 다시 숨겨도 낡은 안내가 되살지 않는다", async ({ page }) => {
   test.setTimeout(50_000);
   const { instructor, base, problemId } = await openSubmitWithBothFormats(page, `reopen-submit`);
@@ -895,7 +932,7 @@ test("보관이 풀릴 때 초점이 안내 밖에 있으면 초점을 빼앗지
   const { seed, classId, base, problemId } = submitScene("unarchived-keep");
   const instructor = await sceneSession(seed);
   await establishClassroomSession(page, `${seed}-participant`);
-  await openWithStream(page, `/classes/${classId}/problems/${problemId}/submit`, `${base}/problems/${problemId}/mine`);
+  await openWithStream(page, `/classes/${classId}/problems/${problemId}/submit`, `${base}/problems/${problemId}/mine`, page.getByTestId("my-problem-title"));
   expect((await instructor.post(`${base}/archive`)).ok()).toBeTruthy();
   await expect(page.getByTestId("class-archived-note")).toBeFocused({ timeout: 10_000 });
   // 낭독 중 초점을 다른 곳(머리말 링크 아닌 문서 위 제목)으로 옮겨 둔다.
@@ -923,7 +960,7 @@ for (const view of [
     const { seed, classId, base, problemId } = submitScene(`archived-expelled-${view.size.width}`);
     const instructor = await sceneSession(seed);
     await establishClassroomSession(page, `${seed}-participant`);
-    await openWithStream(page, `/classes/${classId}/problems/${problemId}/submit`, `${base}/problems/${problemId}/mine`);
+    await openWithStream(page, `/classes/${classId}/problems/${problemId}/submit`, `${base}/problems/${problemId}/mine`, page.getByTestId("my-problem-title"));
 
     // 보관 중 내보내지고 보관이 풀리면 — 보관 → 내보냄. 내보내진 참여자는 신호를 못 받으니 탭을 다시 보일 때 읽는다.
     expect((await instructor.post(`${base}/archive`)).ok()).toBeTruthy();
