@@ -37,6 +37,8 @@ Payout 확정 시점에 남아 있다.
 
 from __future__ import annotations
 
+from django.db.models.functions import Length
+
 from core.contest_switch import paid_contest_product_enabled
 from core.scans import ScanSpec, scan_params
 
@@ -50,13 +52,15 @@ def _unaccepted_seller_registrations(as_of, ctx):
     못한 채 머문 것들. 오류 횟수가 상한 미만인 것만 후보다(위 모듈 독스트링의
     멈추는 조건)."""
 
+    # 전화번호 칸은 봉인한 열이라 `exact` 조회가 안 된다 — 저장된 글자 수로 「제출됐는가」를 묻는다.
     return (
-        Seller.objects.filter(
+        Seller.objects.annotate(_phone_length=Length("phone_number_sealed"))
+        .filter(
             status=Seller.Status.PENDING,
             seller_id="",
             registration_error_count__lt=MAX_AUTO_SELLER_REGISTRATION_ATTEMPTS,
+            _phone_length__gt=0,
         )
-        .exclude(phone_number_encrypted="")
         .exclude(email="")
         .select_related("developer")
     )

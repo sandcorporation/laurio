@@ -121,10 +121,6 @@ x-backend-env: &backend-env
   # 둘 중 하나라도 비면 앱이 부팅을 거부한다(`config/settings.py`). 값 모양·보관·회전은 docs/ops/kit.md 「개인정보 암호화」 — 이 파일에 값을 쓰지 않는다.
   KIT_ENCRYPTION_KEYS: ${KIT_ENCRYPTION_KEYS:-}
   KIT_BLIND_INDEX_KEY: ${KIT_BLIND_INDEX_KEY:-}
-  # 지급 전화번호(`Seller`)·보관 신원(`RetainedIdentity` 실명·생년월일) 읽기 전환 스위치(스펙 #1553 T12c 2단계, #1619) — `legacy`(기본)는 옛 Fernet 칸을,
-  # `kit` 은 위 키로 봉인한 새 칸을 읽고 옛 칸과 견주어 어긋남을 센다. `kit` 인데 위 두 키가 없으면 부팅을 거부한다. 켜는 것은 운영 담당 몫이고
-  # (백필·점검 뒤, docs/ops/kit.md), 되돌리기는 이 줄을 지우고 컨테이너를 다시 만든다(키는 둔다).
-  CODEMIT_KIT_PAYOUT_IDENTITY_READ: ${CODEMIT_KIT_PAYOUT_IDENTITY_READ:-legacy}
 
   POSTGRES_DB: ${POSTGRES_DB:?prod POSTGRES_DB 를 .env.prod 에 설정하라}
   POSTGRES_USER: ${POSTGRES_USER:?prod POSTGRES_USER 를 .env.prod 에 설정하라}

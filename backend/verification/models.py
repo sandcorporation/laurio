@@ -14,8 +14,7 @@ from django.db import models
 
 from sandcorp_kit.core.encfields import EncryptedField
 
-from core.crypto import ci_hash, encrypt
-from core.kit_privacy import read_payout_identity, sealed_value
+from core.crypto import ci_hash
 
 # 전자상거래법 시행령의 "대금결제 및 재화등의 공급에 관한 기록" 보존 기간(5년)을
 # 따른다 — RetainedIdentity가 실명을 남기는 이유가 결제·지급이 실제로 있었던
@@ -193,7 +192,7 @@ class RetainedIdentity(models.Model):
     아니라 별도 테이블인 이유는, 법이 파기 의무와 보존 의무의 충돌에 요구하는
     답이 "다른 개인정보와 분리하여 저장·관리"이고, CI 고시가 논리적 분리를
     명시적으로 인정하기 때문이다. 암호화는 `Verification`과 같은 방식
-    (`core.crypto`의 Fernet)을 그대로 쓴다.
+    (키트 `EncryptedField`, `real_name_sealed`·`birth_date_sealed`)을 쓴다.
 
     **CI·DI·전화번호가 들어올 칼럼 자체가 없다.** 그 값들은 동일인 판별과
     통지를 위한 것이라 목적이 탈퇴로 끝난다 — 자리를 아예 두지 않아야 나중에
@@ -219,10 +218,8 @@ class RetainedIdentity(models.Model):
         settings.AUTH_USER_MODEL, related_name="retained_identity", on_delete=models.PROTECT
     )
 
-    real_name_encrypted = models.CharField(max_length=500)
-    birth_date_encrypted = models.CharField(max_length=500)
-    # 키트 암호화 새 칸(스펙 #1553 T12c) — 위 두 칸과 같은 값을 더 쓴다. 읽기는 스위치 `KIT_PAYOUT_IDENTITY_READ` 가 고른다(`core.kit_privacy`).
-    # 이 행의 파기는 행 삭제(보존 만료 스캔)뿐이라 두 칸이 함께 사라진다.
+    # 실명·생년월일은 키트 암호화 칸(`*_sealed`, AES-256-GCM)이 정본이다(스펙 #1553 T12c, #1619). 옛 Fernet 칸(`*_encrypted`)은 3a 가 모델에서
+    # 지웠다 — DB 에는 기본값을 단 채 남아 있고(`verification 0008`) 다음 배포(3b)가 DROP 한다. 이 행의 파기는 행 삭제(보존 만료 스캔)뿐이다.
     real_name_sealed = EncryptedField(blank=True, default="", db_default="")
     birth_date_sealed = EncryptedField(blank=True, default="", db_default="")
 
@@ -246,21 +243,19 @@ class RetainedIdentity(models.Model):
     # --- 암호화된 필드 접근자 (Verification과 같은 모양) -----------------------
     @property
     def real_name(self) -> str:
-        return read_payout_identity(self, "real_name")
+        return self.real_name_sealed
 
     @real_name.setter
     def real_name(self, value: str) -> None:
-        self.real_name_encrypted = encrypt(value)
-        self.real_name_sealed = sealed_value(value)
+        self.real_name_sealed = value
 
     @property
     def birth_date(self) -> date:
-        return date.fromisoformat(read_payout_identity(self, "birth_date"))
+        return date.fromisoformat(self.birth_date_sealed)
 
     @birth_date.setter
     def birth_date(self, value: date) -> None:
-        self.birth_date_encrypted = encrypt(value.isoformat())
-        self.birth_date_sealed = sealed_value(value.isoformat())
+        self.birth_date_sealed = value.isoformat()
 
     def __str__(self) -> str:  # pragma: no cover
         return f"RetainedIdentity<{self.user_id}:{self.reason}>"

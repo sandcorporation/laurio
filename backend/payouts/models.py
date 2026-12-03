@@ -31,7 +31,6 @@ from django.db.models import Q
 from sandcorp_kit.core.encfields import EncryptedField
 
 from core.classification import Classification
-from core.kit_privacy import read_payout_identity, sealed_value
 
 
 class PayoutQuerySet(models.QuerySet):
@@ -426,9 +425,8 @@ class Seller(models.Model):
     # 아직 제출되지 않았으면 빈 문자열이고, 그동안 실물 어댑터는 벤더를 부르지
     # 않고 PENDING에 머문다(register()가 스스로 판단한다) — Fake 어댑터는 이
     # 값을 쓰지 않는다(기존 시나리오 동작을 바꾸지 않는다).
-    phone_number_encrypted = models.CharField(max_length=500, blank=True)
-    # 키트 암호화 새 칸(스펙 #1553 T12c) — 옛 칸과 같은 값을 더 쓴다. 읽기는 스위치 `KIT_PAYOUT_IDENTITY_READ` 가 고른다(`core.kit_privacy`).
-    # 옛 칸을 비우는 곳(`erase_contact`)은 이 칸도 같이 비운다.
+    # 키트 암호화 칸(`EncryptedField`, AES-256-GCM)이 정본이다(스펙 #1553 T12c, #1619). 옛 Fernet 칸(`phone_number_encrypted`)은 3a 가 모델에서
+    # 지웠다 — DB 에는 기본값을 단 채 남아 있고(`payouts 0004`) 다음 배포(3b)가 DROP 한다.
     phone_number_sealed = EncryptedField(blank=True, default="", db_default="")
     # 지급용 이메일(#168) — 로그인 계정의 이메일과 별개의 값이다. 소셜 로그인이
     # 이메일 동의를 주지 않으면(#49 유저스토리 12) 계정 이메일이 빈 문자열일 수
@@ -459,14 +457,11 @@ class Seller(models.Model):
     # --- 암호화된 필드 접근자 (verification.models.Verification과 같은 패턴) ----
     @property
     def phone_number(self) -> str:
-        return read_payout_identity(self, "phone_number")
+        return self.phone_number_sealed
 
     @phone_number.setter
     def phone_number(self, value: str) -> None:
-        from core.crypto import encrypt
-
-        self.phone_number_encrypted = encrypt(value) if value else ""
-        self.phone_number_sealed = sealed_value(value)
+        self.phone_number_sealed = value
 
     def erase_contact(self) -> None:
         """연락처(전화번호·이메일)를 비운다(#171, Withdrawal) — 등록 식별자
@@ -481,10 +476,9 @@ class Seller(models.Model):
         필드는 갱신하지 않으므로, 여기서 빠뜨리면 연락처가 지워진 사실이
         `updated_at`에 남지 않는다."""
 
-        self.phone_number_encrypted = ""
         self.phone_number_sealed = ""
         self.email = ""
-        self.save(update_fields=["phone_number_encrypted", "phone_number_sealed", "email", "updated_at"])
+        self.save(update_fields=["phone_number_sealed", "email", "updated_at"])
 
 
 class OperatorPayoutAction(models.Model):
