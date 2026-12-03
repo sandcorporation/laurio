@@ -15,7 +15,7 @@
 import { MyQualityCard } from "@/app/components/MyQualityCard";
 import type { MyQuality } from "@/lib/quality/api";
 import Link from "next/link";
-import { createElement, useEffect, useRef, useState } from "react";
+import { createElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, MouseEvent, ReactNode, Ref } from "react";
 
 import { checkGithubRepositoryUrl, commitUrl, shortSha } from "@codemit/bff-client/repository-url";
@@ -1069,8 +1069,10 @@ function InteractiveSubmissionFormBody(
   // 폼이 보이던 중에 제출이 막히면(403 뒤 다시 읽기, #1423) 폼과 함께 초점도 사라져 `body` 로 빠진다 —
   // 안내로 초점을 옮겨 스크린리더가 읽게 한다. 처음부터 막힌 채 열린 화면은 초점을 뺏지 않는다.
   const blockedNoteRef = useRef<HTMLParagraphElement>(null);
+  // `useLayoutEffect` 인 이유: 안내가 DOM 에 붙는 같은 커밋 안에서 초점을 옮긴다. passive effect 는 커밋 뒤
+  // 따로 도는 작업이라, 그 틈에 안내를 읽는 쪽(낭독기·MutationObserver·waitFor)이 초점 없는 안내를 먼저 본다(#1632).
   const previousBlockedReason = useRef(submitBlockedReason);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const before = previousBlockedReason.current;
     previousBlockedReason.current = submitBlockedReason;
     const focus = blockedChange(before, submitBlockedReason).focus;
