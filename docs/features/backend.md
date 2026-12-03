@@ -51,8 +51,9 @@ fail-closed 라 구멍은 아니지만 원인을 찾기 어렵다.
 `/kit/auth/…` 는 쓰지 않는다. `kit_auth.W001`(보안 쿠키 꺼짐)은 키트 0.4.0 부터 `check --deploy` 에서만 나서 가릴 것이 없다.
 
 **실명·생년월일·CI·DI 와 전화번호는 키트 암호화 칸에도 같이 저장된다**(#1566, 스펙 #1553 1단계) — `Verification.*_sealed`·`PhoneContact.phone_number_sealed`
-(키트 `EncryptedField`). 읽기는 아직 옛 칸(Fernet)이고 새 칸은 사본이다. 키 묶음(`KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`)이 없는 운영에서는 새 칸이
-비어 있다. 파기(탈퇴·휴면·미성년 판정)는 두 칸을 함께 비운다. 운영 절차·되돌리기는 [키트](../ops/kit.md) 「개인정보 암호화」.
+(키트 `EncryptedField`). 읽기는 스위치 `CODEMIT_KIT_IDENTITY_READ`(#1569)가 고른다 — 기본 `legacy` 는 옛 칸(Fernet), `kit` 은 새 칸을 읽으며 옛 칸과 견주어
+어긋남을 지표·로그로 센다. 키 묶음(`KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`)이 없는 운영에서는 새 칸이 비어 있고 `kit` 이면 부팅이 실패한다.
+`manage.py backfill_kit_sealed --check` 가 두 칸을 전수 대조한다(읽기 전용). 파기(탈퇴·휴면·미성년 판정)는 두 칸을 함께 비운다. 운영 절차·되돌리기는 [키트](../ops/kit.md) 「개인정보 암호화」.
 
 **내부 표면과 운영자 표면은 다른 것이다.** 내부는 사람이 판단하지 않는 자동 스캔 전용이고,
 사람이 판단하는 행위는 전부 운영자 표면에서 신원과 함께 이루어진다(ADR-0019).

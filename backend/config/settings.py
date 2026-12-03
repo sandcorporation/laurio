@@ -1393,6 +1393,16 @@ CSRF_COOKIE_SECURE = IS_PRODUCTION_DEPLOYMENT
 KIT_PRIVACY_SEALING = bool(_env("KIT_ENCRYPTION_KEYS", "") and _env("KIT_BLIND_INDEX_KEY", "")) or not IS_PRODUCTION_DEPLOYMENT
 SANDCORP_KIT["ALLOW_FAKE"] = not IS_PRODUCTION_DEPLOYMENT
 SILENCED_SYSTEM_CHECKS = [] if KIT_PRIVACY_SEALING else ["kit_core.E173"]
+# 신원 읽기 전환 스위치(2단계, #1569). `legacy`(기본)는 옛 Fernet 칸을 읽고, `kit` 은 새 칸을 읽으며 옛 칸과 견주어 어긋남을 센다
+# (`core.kit_privacy.read_identity`). 쓰기는 두 모드 모두 두 칸이라 되돌리기는 `legacy` + 재시작이다. `kit` 인데 키 묶음이 없으면
+# 부팅을 거부한다 — 조용히 `legacy` 로 내려가지 않는다. 시스템 검사가 아니라 여기서 막는 것은 gunicorn·celery 가 검사를 돌리지 않아서다.
+KIT_IDENTITY_READ = _env("CODEMIT_KIT_IDENTITY_READ", "legacy")
+if KIT_IDENTITY_READ not in {"legacy", "kit"}:
+    raise ImproperlyConfigured(f"CODEMIT_KIT_IDENTITY_READ 는 legacy 또는 kit 이다: {KIT_IDENTITY_READ!r}")
+if KIT_IDENTITY_READ == "kit" and not KIT_PRIVACY_SEALING:
+    raise ImproperlyConfigured(
+        "CODEMIT_KIT_IDENTITY_READ=kit 은 키 묶음(KIT_ENCRYPTION_KEYS·KIT_BLIND_INDEX_KEY)이 있어야 한다 — 키를 넣거나 legacy 로 둔다."
+    )
 if IS_PRODUCTION_DEPLOYMENT:
     # AWS/OCI 배포는 로드밸런서가 TLS를 종단하고 백엔드까지는 평문 HTTP로 붙는다 —
     # 그 앞단이 원본 스킴을 이 헤더로 넘겨준다는 전제다. 이 헤더를 신뢰하는 로드밸런서를

@@ -55,6 +55,8 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
 **하루 동안 0** 인 것을 보고 켠다(`codemit_kit_shadow_compared_total` 이 늘고 있어야 비교가 돌고 있는 것이다). ② 그다음 `CODEMIT_KIT_OPERATOR_LOGIN`. 되돌리기는 줄을 지우거나
 `legacy` 로 두고 **재시작**만 한다(재배포 없음) — 이미 만든 운영자 세션은 어느 쪽에서도 산다(세션에는 `ModelBackend` 경로만 박힌다).
 
+개인정보 읽기 스위치 `CODEMIT_KIT_IDENTITY_READ` 는 따로 아래 「개인정보 암호화」에 있다.
+
 ## 롤백
 
 단계마다 따로 되돌린다. 어느 것도 운영자 재로그인을 요구하지 않는다(「롤백 리허설」에서 확인).
@@ -110,12 +112,12 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
 스위치가 `legacy` 면 `kit_*` 행 유무와 무관하게 응답이 같다는 것을 지킨다. 리허설을 다시 하려면 판을 만든 뒤 스크립트를 부른다. 끝나면 `sh docker/dev-env.sh down` 으로 dev 스택을 내린다(주 워크트리면 `--shared`).
 
 
-## 개인정보 암호화 — 키트 `EncryptedField` 새 칸(스펙 #1553 T12, 1단계)
+## 개인정보 암호화 — 키트 `EncryptedField` 새 칸(스펙 #1553 T12, 1·2단계)
 
-옛 칸(Fernet `*_encrypted`)이 **정본**이고, 같은 값을 키트 `EncryptedField`(AES-256-GCM, 값 모양 `enc1:<kid>:…`, AAD = `앱.모델.열`) 새 칸에 **더 쓴다**. 읽기는 아직 옛 칸이다 — 스위치 기본값이 지금 동작이다.
-읽기 전환과 옛 칸 삭제는 이후 배포의 몫이다(스펙 #1553 아래 #1569, 아래 「다음 단계」).
+옛 칸(Fernet `*_encrypted`)과 키트 `EncryptedField`(AES-256-GCM, 값 모양 `enc1:<kid>:…`, AAD = `앱.모델.열`) 새 칸에 **같은 값을 쓴다**.
+어느 칸을 읽는지는 `CODEMIT_KIT_IDENTITY_READ` 가 고른다 — 기본 `legacy`(옛 칸). 옛 칸 삭제는 이후 배포의 몫이다(#1569 배포 B, 아래 「다음 단계」).
 
-| 모델 | 옛 칸(정본) | 새 칸 | 마이그레이션 |
+| 모델 | 옛 칸 | 새 칸 | 마이그레이션 |
 | --- | --- | --- | --- |
 | `accounts.PhoneContact` | `phone_number_encrypted` | `phone_number_sealed` | `accounts 0006`(칸) · `0007`(백필) |
 | `verification.Verification` | `real_name_encrypted` · `birth_date_encrypted` · `ci_encrypted` · `di_encrypted` | `real_name_sealed` · `birth_date_sealed` · `ci_sealed` · `di_sealed` | `verification 0002`(칸) · `0003`(백필) |
@@ -137,9 +139,38 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
 - **키를 잃거나 틀리게 바꾸면 새 칸이 든 행을 읽을 때 `DecryptionFailed` 가 난다** — 필드가 행을 읽는 순간 새 칸을 풀기 때문이다(옛 칸을 읽기 전에도). 그래서 키 묶음에서 쓰던 키를 빼지 않는다(회전은 새 키를 앞에 두고 옛 키를 남긴다). 키가 사라지면(되돌릴 수 없는 분실) 새 칸만 비우고(`UPDATE … SET *_sealed = ''`) 키를 새로 넣은 뒤 백필하는 것이 복구다 — 옛 칸이 정본이라 잃는 것이 없다.
 - 이 키들은 `check --deploy` 의 CI 값(`scripts/ci/deploy-check.env`, 가짜)으로 모양을 점검한다.
 
+### 읽기 전환 — `CODEMIT_KIT_IDENTITY_READ`
+
+| 값 | 읽기 | 쓰기 |
+| --- | --- | --- |
+| `legacy`(기본) | 옛 칸. 견주지 않는다 | 두 칸 |
+| `kit` | 새 칸. 옛 칸과 견주어 어긋나면 센다 | 두 칸 |
+
+- 잘못된 값, 또는 `kit` 인데 키 묶음이 하나라도 비면 **부팅이 실패한다**(설정 모듈에서 — gunicorn·celery 도 뜨지 않는다). 조용히 `legacy` 로 내려가지 않는다.
+- `kit` 에서 두 칸의 「비었음」이 어긋나면 **옛 칸을 따른다** — 새 칸이 비었는데 옛 값이 있으면 옛 값(파기가 실명·생년월일을 읽어 법정 보관으로 옮긴 뒤 두 칸을 지우므로 빈 값을 돌려주면 영영 사라진다), 옛 칸이 비었으면 빈 값(지운 신원을 되살리지 않는다). 둘 다 값이 있고 다르면 새 칸 값이다.
+- 어긋남은 지표 `codemit_kit_identity_read_mismatch_total{column,kind}` 와 로그 `core.kit_identity_mismatch model=… column=… pk=… kind=…`(값은 없다)로 남는다. `kind` 는 `sealed_missing`·`old_missing`·`differs`·`old_undecryptable`.
+  `codemit_kit_identity_read_compared_total{column}` 이 늘고 있어야 비교가 돈 것이다. **지표는 `/metrics` 를 내는 backend 것만 모인다** — celery 워커의 읽기(문자 발송의 전화번호, 휴면 파기)는 로그로 본다.
+  `ci`·`di` 는 운영에서 읽는 코드가 없어 지표가 늘지 않는다 — 이 두 칸의 증거는 아래 `--check` 다.
+
+**운영 순서.** 켜는 것은 운영 담당 몫이다.
+
+1. 키 넣기 — `.env.prod` 에 `KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`(위 「운영에 새로 필요한 것」).
+2. 재시작 — backend env 를 쓰는 서비스(backend·celery-worker·grader·events·llm-proxy)의 **컨테이너를 다시 만든다**(`up -d`). `docker compose restart` 는 바뀐 환경변수를 읽지 않는다.
+3. `docker compose -f docker/compose.prod.yaml exec backend python manage.py backfill_kit_sealed`
+4. 점검 0 — `… exec backend python manage.py backfill_kit_sealed --check`. 읽기 전용이고 모든 행을 견주어 칸마다 「새 칸 빔 · 옛 칸만 빔 · 값 다름 · 옛 칸 못 풂」을 센다. 하나라도 있으면 종료 코드 1(행은 로그 `core.kit_privacy_check` 의 pk).
+5. 스위치 — `.env.prod` 에 `CODEMIT_KIT_IDENTITY_READ=kit`, 2 처럼 다시 만든다.
+6. 불일치 0 확인 — 불일치 지표와 로그가 일정 기간 0 이고 4 가 여전히 통과한다. 그 뒤에야 배포 B(옛 칸 삭제)를 시작한다.
+
+**되돌리기** — 그 줄을 지우고(`legacy`) 컨테이너를 다시 만든다. 재배포가 없다. 쓰기가 두 칸이라 `kit` 동안의 값도 옛 칸에 있다. **키는 빼지 않는다**(아래 「되돌리기」).
+
+**`--check` 가 어긋남을 낼 때.** 「새 칸 빔」은 3 이 채운다. 「값 다름」·「옛 칸만 빔」은 백필이 건드리지 않는다(옛 칸만 쓰는 판으로 코드를 되돌렸던 동안의 쓰기·파기에서 생긴다) — 로그의 pk 행에서 그 새 칸을 비우고(`UPDATE <표> SET <칸>_sealed = '' WHERE id IN (…)`) 3 을 다시 돌린다.
+「옛 칸만 빔」은 지운 신원이 새 칸에 남은 것이라 스위치와 무관하게 바로 비운다. 「옛 칸 못 풂」은 Fernet 키·값 문제라 원인을 먼저 본다.
+
+시험: `verification/tests/test_kit_identity_read.py`(두 모드의 읽기·불일치·되돌림·파기·점검) · `tests/test_kit_privacy_settings.py`(스위치별 운영 부팅).
+
 ### 되돌리기
 
-읽기 경로는 아직 옛 칸이지만, **새 칸이 한 행이라도 채워진 운영에서는 키를 빼면 안 된다** — `EncryptedField` 가 모델을 조회하는 순간 새 칸을 풀어서, 키가 없으면 옛 칸만 읽으려 해도 `KitConfigError` 가 난다(요청 전체가 죽는다). 되돌리는 길은 아래 셋이다.
+**새 칸이 한 행이라도 채워진 운영에서는 키를 빼면 안 된다** — `EncryptedField` 가 모델을 조회하는 순간 새 칸을 풀어서, 키가 없으면 옛 칸만 읽으려 해도 `KitConfigError` 가 난다(요청 전체가 죽는다). 되돌리는 길은 아래 셋이다. 어느 길이든 읽기 스위치를 먼저 `legacy` 로 둔다(`kit` 인 채 키를 빼면 부팅이 실패한다).
 
 - **(a) 키를 둔 채 코드를 되돌린다(권장).** 코드 revert(옛 코드는 새 칸을 모른 채 지나간다 — 칸에는 DB 기본값이 있어 옛 INSERT 가 깨지지 않는다). 키는 그대로 두므로 새 칸이 남아 있어도 읽기가 멀쩡하다.
 - **(b) 키를 빼야 한다면 순서가 있다.** ① 쓰기를 멈춘다(코드를 먼저 되돌리거나 점검 상태) → ② 키를 **둔 채** 새 칸을 비운다(`UPDATE verification_verification SET real_name_sealed='', birth_date_sealed='', ci_sealed='', di_sealed=''` · `UPDATE accounts_phonecontact SET phone_number_sealed=''` — 옛 칸이 정본이라 잃는 것이 없다) → ③ 그 뒤에 키를 빼고 재시작. 키를 먼저 빼면 ②를 하기 전에 조회가 죽는다.
@@ -150,11 +181,11 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
 ### `purge_identity` 를 키트 파기 훅에 거는가 — 1단계에서는 걸지 않는다
 
 키트 `kit_privacy` 의 보관 정책·파기(`RetentionPolicy`·`PurgedSubject`·원장)는 `kit_privacy`·`kit_jobs` 설치와 정보주체 모델(테넌트 소속)을 전제한다. 이 앱의 파기는 **두 길이 하나의 함수**(`verification.purge.purge_identity` — 탈퇴·휴면)로 모이고, 거기서 `RetainedIdentity`(거래가 있었던 사람의 실명·생년월일 5년 분리 보관)로 옮기는 판단이 같은 트랜잭션에 있다.
-키트 훅에 걸면 법정 보관 분리를 키트의 `LegalHold`/`HeldRecord` 로 다시 짜야 하고 그동안 두 파기 길이 공존한다. 1단계는 새 칸이 사본일 뿐이라 `purge_identity` 가 두 칸을 같이 비우는 것으로 충분하다. 훅 연결은 읽기 전환·옛 칸 삭제가 끝난 뒤(정본이 새 칸 하나일 때) 다시 판단한다.
+키트 훅에 걸면 법정 보관 분리를 키트의 `LegalHold`/`HeldRecord` 로 다시 짜야 하고 그동안 두 파기 길이 공존한다. 두 칸을 같이 쓰는 동안은 `purge_identity` 가 두 칸을 같이 비우는 것으로 충분하다. 훅 연결은 읽기 전환·옛 칸 삭제가 끝난 뒤(정본이 새 칸 하나일 때) 다시 판단한다.
 
 ### 다음 단계(별도 배포)
 
-2단계 읽기 전환(스위치 `legacy`→`kit`, 새 칸을 읽고 옛 칸과 견주어 세기) → 3단계 옛 칸 삭제(expand-contract, 별도 배포) · 지급 `Seller.phone_number_encrypted`·`RetainedIdentity` 두 칸은 이 단계의 범위 밖이다.
+배포 B — 옛 칸 삭제(읽기·쓰기에서 옛 칸을 빼는 배포, 그다음 배포에서 칸 삭제). 위 운영 순서 6 이 끝나야 시작한다 · 지급 `Seller.phone_number_encrypted`·`RetainedIdentity` 두 칸은 이 단계의 범위 밖이다.
 
 ## 결제 어댑터·웹훅 대조 — 키트 `payments`(0.4.0) ↔ 앱 `TossPGAdapter`
 
