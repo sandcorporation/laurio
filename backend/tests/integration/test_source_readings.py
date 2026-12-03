@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import copy
 import io
 import uuid
 import zipfile
@@ -32,8 +33,10 @@ from django.core.management import call_command
 from tests import clock, world_factory
 
 from appeals.models import SourceReading
-from contests.models import Category, Contest, DeliverableType
+from contests.models import Category, Contest, ContestSubmission, DeliverableType
+from core.models import ClockOverride
 from storage.adapters.fake import FakeStorageAdapter
+from tests.shared_world import built_once
 
 CONTESTS_URL = "/api/contests"
 PAYMENTS_URL = "/api/payments"
@@ -289,6 +292,42 @@ def SOURCE_READINGS_URL(submission_id: int) -> str:
     return f"/api/submissions/{submission_id}/source-readings"
 
 
+def _build_appeal_world(client):
+    category = Category.objects.create(name="게임-세계")
+    landing_type = DeliverableType.objects.create(name="웹 서비스-세계", minimum_prize=500_000)
+    world = _appeal_ready_full(client, category, landing_type)
+    # 세계가 시계를 마감 뒤에 멈춘 채 두면 같은 모듈의 다른 시험이 그 시계에서 시작한다 — 멈춤은 픽스처가 시험마다 건다.
+    ClockOverride.objects.all().delete()
+    return world
+
+
+@pytest.fixture(scope="module")
+def _appeal_once(django_db_setup, django_db_blocker):
+    # 채점까지 끝난 제출에 이의가 걸린 세계를 모듈에서 한 번만 짓고(tests/shared_world.py) 시험마다 savepoint 로 되감는다.
+    # 시험마다 켜는 스위치(conftest 의 `_contest_ai_scoring_on`)는 함수 범위라 모듈 픽스처에서는 직접 켠다.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("CONTEST_AI_SCORING", "on")
+        patch.setenv("CONTEST_AI_QUALITY_REVIEW", "on")
+        with built_once(django_db_blocker, _build_appeal_world) as world:
+            yield world
+
+
+@pytest.fixture
+def appeal_ready_full(_appeal_once, db):
+    """`_appeal_ready_full(...)` 이 시험 안에서 하던 것과 같은 자리 — (appeal_id, submission_id, dev), 시계는 마감 1분 뒤에 멈춘 채다."""
+
+    appeal_id, submission_id, dev = _appeal_once
+    deadline = ContestSubmission.objects.get(pk=submission_id).contest.deadline_at
+    ClockOverride.objects.update_or_create(pk=1, defaults={"overridden_at": deadline + timedelta(minutes=1)})
+    return appeal_id, submission_id, copy.deepcopy(dev)
+
+
+@pytest.fixture
+def appeal_ready(appeal_ready_full):
+    appeal_id, submission_id, _dev = appeal_ready_full
+    return appeal_id, submission_id
+
+
 @pytest.fixture
 def category(db):
     return Category.objects.create(name="게임")
@@ -303,10 +342,10 @@ def landing_type(db):
 
 
 @pytest.mark.django_db
-def test_revealing_source_returns_the_scored_prompt(client, category, landing_type):
+def test_revealing_source_returns_the_scored_prompt(client, appeal_ready):
     from scoring.models import Score
 
-    appeal_id, submission_id = _appeal_ready(client, category, landing_type)
+    appeal_id, submission_id = appeal_ready
     operator = _operator_client()
     score = Score.objects.get(submission_id=submission_id)
 
@@ -317,10 +356,10 @@ def test_revealing_source_returns_the_scored_prompt(client, category, landing_ty
 
 
 @pytest.mark.django_db
-def test_revealing_source_creates_exactly_one_source_reading(client, category, landing_type):
+def test_revealing_source_creates_exactly_one_source_reading(client, appeal_ready):
     from django.contrib.auth import get_user_model
 
-    appeal_id, submission_id = _appeal_ready(client, category, landing_type)
+    appeal_id, submission_id = appeal_ready
     operator = _operator_client("op-reveal")
 
     assert SourceReading.objects.count() == 0
@@ -336,10 +375,10 @@ def test_revealing_source_creates_exactly_one_source_reading(client, category, l
 
 
 @pytest.mark.django_db
-def test_the_same_operator_revealing_twice_creates_two_rows(client, category, landing_type):
+def test_the_same_operator_revealing_twice_creates_two_rows(client, appeal_ready):
     """열람은 상태가 아니라 사건이다 — 중복 제거하지 않는다."""
 
-    appeal_id, _submission_id = _appeal_ready(client, category, landing_type)
+    appeal_id, _submission_id = appeal_ready
     operator = _operator_client("op-repeat")
 
     assert _reveal_source(operator, appeal_id).status_code == 200
@@ -349,10 +388,10 @@ def test_the_same_operator_revealing_twice_creates_two_rows(client, category, la
 
 
 @pytest.mark.django_db
-def test_different_operators_are_recorded_under_their_own_names(client, category, landing_type):
+def test_different_operators_are_recorded_under_their_own_names(client, appeal_ready):
     from django.contrib.auth import get_user_model
 
-    appeal_id, _submission_id = _appeal_ready(client, category, landing_type)
+    appeal_id, _submission_id = appeal_ready
     op_a = _operator_client("op-a")
     op_b = _operator_client("op-b")
 
@@ -369,8 +408,8 @@ def test_different_operators_are_recorded_under_their_own_names(client, category
 
 
 @pytest.mark.django_db
-def test_revealing_source_without_a_session_is_401(client, category, landing_type):
-    appeal_id, _submission_id = _appeal_ready(client, category, landing_type)
+def test_revealing_source_without_a_session_is_401(client, appeal_ready):
+    appeal_id, _submission_id = appeal_ready
 
     response = client.post(
         f"{OPERATOR_APPEALS_URL}/{appeal_id}/source",
@@ -383,7 +422,7 @@ def test_revealing_source_without_a_session_is_401(client, category, landing_typ
 
 
 @pytest.mark.django_db
-def test_revealing_source_with_a_non_operator_session_is_403(client, category, landing_type):
+def test_revealing_source_with_a_non_operator_session_is_403(client, appeal_ready):
     """세션은 있지만 Operator(is_staff)가 아닌 계정 — 로그인은 됐지만 권한이 없다.
 
     `/operator/login`은 is_staff가 아니면 애초에 세션을 내주지 않으므로(401), 그
@@ -395,7 +434,7 @@ def test_revealing_source_with_a_non_operator_session_is_403(client, category, l
     from django.contrib.auth import get_user_model
     from django.test import Client
 
-    appeal_id, _submission_id = _appeal_ready(client, category, landing_type)
+    appeal_id, _submission_id = appeal_ready
 
     participant = get_user_model().objects.create_user(username="plain-user")
     plain = Client()
@@ -408,8 +447,8 @@ def test_revealing_source_with_a_non_operator_session_is_403(client, category, l
 
 
 @pytest.mark.django_db
-def test_revealing_source_without_origin_is_403(client, category, landing_type):
-    appeal_id, _submission_id = _appeal_ready(client, category, landing_type)
+def test_revealing_source_without_origin_is_403(client, appeal_ready):
+    appeal_id, _submission_id = appeal_ready
     operator = _operator_client("op-no-origin")
 
     response = _reveal_source(operator, appeal_id, origin=None)
@@ -419,8 +458,8 @@ def test_revealing_source_without_origin_is_403(client, category, landing_type):
 
 
 @pytest.mark.django_db
-def test_revealing_source_with_wrong_origin_is_403(client, category, landing_type):
-    appeal_id, _submission_id = _appeal_ready(client, category, landing_type)
+def test_revealing_source_with_wrong_origin_is_403(client, appeal_ready):
+    appeal_id, _submission_id = appeal_ready
     operator = _operator_client("op-wrong-origin")
 
     response = _reveal_source(operator, appeal_id, origin="http://evil.example.com")
@@ -443,14 +482,14 @@ def test_revealing_source_for_a_nonexistent_appeal_is_404_and_records_nothing(cl
 
 
 @pytest.mark.django_db
-def test_no_other_operator_surface_returns_source_text(client, category, landing_type):
+def test_no_other_operator_surface_returns_source_text(client, appeal_ready):
     """운영자 표면 전체에서 소스를 돌려주는 것은 펼침 엔드포인트뿐이다.
 
     #59 가 상세 응답에서 프롬프트를 지웠다 — 여기서는 목록·상세 둘 다 훑어
     소스 문자열이 어디에도 없음을 다시 확인한다(두 티켓을 잇는 회귀 방지).
     """
 
-    appeal_id, submission_id = _appeal_ready(client, category, landing_type)
+    appeal_id, submission_id = appeal_ready
     operator = _operator_client("op-scan")
 
     from scoring.models import Score
@@ -471,10 +510,10 @@ def test_no_other_operator_surface_returns_source_text(client, category, landing
 
 
 @pytest.mark.django_db
-def test_developer_sees_no_readings_before_anyone_reveals(client, category, landing_type):
+def test_developer_sees_no_readings_before_anyone_reveals(client, appeal_ready_full):
     """열람이 없으면 빈 목록으로 200 — "아직 아무도 안 봤다"는 없는 리소스가 아니다."""
 
-    _appeal_id, submission_id, dev = _appeal_ready_full(client, category, landing_type)
+    _appeal_id, submission_id, dev = appeal_ready_full
 
     response = client.get(SOURCE_READINGS_URL(submission_id), **_auth_header(dev["access"]))
 
@@ -485,12 +524,12 @@ def test_developer_sees_no_readings_before_anyone_reveals(client, category, land
 
 @pytest.mark.django_db
 def test_two_reveals_are_visible_as_two_readings_on_the_developer_surface(
-    client, category, landing_type
+    client, appeal_ready_full
 ):
     """#60 의 펼침을 실제로 두 번 일으킨 뒤 이 표면에서 두 건이 보인다 — 기록이
     실제로 여기까지 도달한다는 것을 한 번은 끝까지 친다(#61 AC)."""
 
-    appeal_id, submission_id, dev = _appeal_ready_full(client, category, landing_type)
+    appeal_id, submission_id, dev = appeal_ready_full
     operator = _operator_client("op-twice")
 
     assert _reveal_source(operator, appeal_id).status_code == 200
@@ -508,8 +547,8 @@ def test_two_reveals_are_visible_as_two_readings_on_the_developer_surface(
 
 
 @pytest.mark.django_db
-def test_developer_cannot_see_another_developers_source_readings(client, category, landing_type):
-    _appeal_id, submission_id, _dev = _appeal_ready_full(client, category, landing_type)
+def test_developer_cannot_see_another_developers_source_readings(client, appeal_ready_full):
+    _appeal_id, submission_id, _dev = appeal_ready_full
     other_dev = _verified_user(client, "dev-2", "dev-2-ci")
 
     response = client.get(
@@ -520,8 +559,8 @@ def test_developer_cannot_see_another_developers_source_readings(client, categor
 
 
 @pytest.mark.django_db
-def test_unauthenticated_request_for_source_readings_is_401(client, category, landing_type):
-    _appeal_id, submission_id, _dev = _appeal_ready_full(client, category, landing_type)
+def test_unauthenticated_request_for_source_readings_is_401(client, appeal_ready_full):
+    _appeal_id, submission_id, _dev = appeal_ready_full
 
     response = client.get(SOURCE_READINGS_URL(submission_id))
 
@@ -530,11 +569,11 @@ def test_unauthenticated_request_for_source_readings_is_401(client, category, la
 
 @pytest.mark.django_db
 def test_source_reading_response_does_not_expose_operator_identity(
-    client, category, landing_type
+    client, appeal_ready_full
 ):
     """운영자의 이름은 주지 않는다 — 응답 본문에 신원이 없음을 직접 확인한다."""
 
-    appeal_id, submission_id, dev = _appeal_ready_full(client, category, landing_type)
+    appeal_id, submission_id, dev = appeal_ready_full
     operator = _operator_client("op-secret-name")
     assert _reveal_source(operator, appeal_id).status_code == 200
 
@@ -552,7 +591,7 @@ def test_source_reading_response_does_not_expose_operator_identity(
 
 @pytest.mark.django_db
 def test_deleting_an_appeal_cannot_silently_erase_its_source_readings(
-    client, category, landing_type
+    client, appeal_ready_full
 ):
     """Appeal 을 지우는 것만으로 "누가 이 소스를 봤는가"가 사라지면 안 된다(#72).
 
@@ -565,7 +604,7 @@ def test_deleting_an_appeal_cannot_silently_erase_its_source_readings(
 
     from appeals.models import Appeal
 
-    appeal_id, submission_id, _dev = _appeal_ready_full(client, category, landing_type)
+    appeal_id, submission_id, _dev = appeal_ready_full
     operator = _operator_client("op-protect-appeal")
     assert _reveal_source(operator, appeal_id).status_code == 200
 
@@ -577,7 +616,7 @@ def test_deleting_an_appeal_cannot_silently_erase_its_source_readings(
 
 @pytest.mark.django_db
 def test_deleting_a_submission_cannot_silently_erase_its_source_readings(
-    client, category, landing_type
+    client, appeal_ready_full
 ):
     """Submission 쪽 경로도 같이 막는다 — 한쪽만 막으면 다른 쪽으로 돌아 지울 수 있다."""
 
@@ -585,7 +624,7 @@ def test_deleting_a_submission_cannot_silently_erase_its_source_readings(
 
     from submissions.models import Submission
 
-    appeal_id, submission_id, _dev = _appeal_ready_full(client, category, landing_type)
+    appeal_id, submission_id, _dev = appeal_ready_full
     operator = _operator_client("op-protect-submission")
     assert _reveal_source(operator, appeal_id).status_code == 200
 
@@ -596,7 +635,7 @@ def test_deleting_a_submission_cannot_silently_erase_its_source_readings(
 
 
 @pytest.mark.django_db
-def test_deleting_an_appeal_cannot_silently_erase_its_ruling(client, category, landing_type):
+def test_deleting_an_appeal_cannot_silently_erase_its_ruling(client, appeal_ready_full):
     """심판 기록도 같다(#72) — "누가 돈을 움직였는가"가 삭제 한 번으로 사라지면
     #24 가 연 문제로 되돌아간다."""
 
@@ -604,7 +643,7 @@ def test_deleting_an_appeal_cannot_silently_erase_its_ruling(client, category, l
 
     from appeals.models import Appeal, AppealRuling
 
-    appeal_id, _submission_id, _dev = _appeal_ready_full(client, category, landing_type)
+    appeal_id, _submission_id, _dev = appeal_ready_full
     operator = _operator_client("op-protect-ruling")
     ruled = operator.post(
         f"{OPERATOR_APPEALS_URL}/{appeal_id}/rule",
@@ -624,7 +663,7 @@ def test_deleting_an_appeal_cannot_silently_erase_its_ruling(client, category, l
 
 
 @pytest.mark.django_db
-def test_source_reading_list_is_paginated(client, category, landing_type):
+def test_source_reading_list_is_paginated(client, appeal_ready_full):
     """열람은 중복 제거가 없어 무제한으로 쌓이는데(#60), 조회에는 상한이 있어야 한다.
 
     한 페이지를 넘게 펼친 뒤, 한 번의 응답이 페이지 크기를 넘지 않으면서도 전체
@@ -632,7 +671,7 @@ def test_source_reading_list_is_paginated(client, category, landing_type):
     """
 
     page_size = 20
-    appeal_id, submission_id, dev = _appeal_ready_full(client, category, landing_type)
+    appeal_id, submission_id, dev = appeal_ready_full
     operator = _operator_client("op-many-reveals")
     for _ in range(page_size + 3):
         assert _reveal_source(operator, appeal_id).status_code == 200
@@ -652,10 +691,10 @@ def test_source_reading_list_is_paginated(client, category, landing_type):
 
 
 @pytest.mark.django_db
-def test_pagination_does_not_open_another_developers_readings(client, category, landing_type):
+def test_pagination_does_not_open_another_developers_readings(client, appeal_ready_full):
     """소유권 검사가 페이지네이션보다 먼저다 — 남의 것이면 빈 페이지가 아니라 403 이다."""
 
-    _appeal_id, submission_id, _dev = _appeal_ready_full(client, category, landing_type)
+    _appeal_id, submission_id, _dev = appeal_ready_full
     other_dev = _verified_user(client, "dev-3", "dev-3-ci")
 
     response = client.get(

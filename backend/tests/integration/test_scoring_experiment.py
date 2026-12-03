@@ -28,7 +28,7 @@ from scoring import services
 from scoring.models import AgentRun, Score, ScoreCorrection, ScoringExperiment, ScoringExperimentRun
 from tests import selfloop_fake
 from tests.integration.test_scoring import category, landing_type  # noqa: F401 - fixture 등록
-from tests.integration.test_scoring_transient_vendor_failure import _closed_submission
+from tests.integration.test_scoring_transient_vendor_failure import _closed_once, closed  # noqa: F401 - 모듈 세계 픽스처
 from tests.selfloop_fake import Call, FakeProxy, Say, serve
 
 SINGLE = "single_call:gpt-4.1-mini"
@@ -36,8 +36,8 @@ LOOP = "self_loop:gpt-4.1-mini"
 
 
 @pytest.fixture
-def scored(client, category, landing_type):  # noqa: F811
-    submission_id, _ = _closed_submission(client, category, landing_type)
+def scored(closed):
+    submission_id, _ = closed
     submission = ContestSubmission.objects.get(pk=submission_id)
     services.score_submission_once(submission, clock.now())
     assert Score.objects.filter(submission_id=submission_id).exists()

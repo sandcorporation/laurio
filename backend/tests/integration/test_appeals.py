@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import io
@@ -36,6 +37,7 @@ from core.models import ClockOverride
 from ledger.services import contest_balance, contest_entries
 from scoring.models import Score
 from storage.adapters.fake import FakeStorageAdapter
+from tests.shared_world import built_once
 
 CONTESTS_URL = "/api/contests"
 PAYMENTS_URL = "/api/payments"
@@ -74,22 +76,6 @@ def _operator_client(username="operator-1", *, superuser=False):
     )
     assert response.status_code == 200, response.content
     return operator
-
-
-def _appeal_ready(client, category, landing_type):
-    """채점까지 끝난 Submission 에 이의를 하나 걸어두고 그 id 를 돌려준다."""
-
-    _sponsor, dev, _contest, submission = _scored_submission(
-        client, category, landing_type, grounded=False, prize=900_000
-    )
-    response = client.post(
-        APPEAL_URL(submission["id"]),
-        data={"reason": "Evidence가 실제로 소스에 있습니다."},
-        content_type="application/json",
-        **_auth_header(dev["access"]),
-    )
-    assert response.status_code == 201, response.content
-    return response.json()["id"]
 
 
 def _rule(operator, appeal_id, **payload):
@@ -255,6 +241,51 @@ def APPEAL_URL(submission_id: int) -> str:
     return f"/api/submissions/{submission_id}/appeal"
 
 
+def _build_scored_world(client):
+    category = Category.objects.create(name="게임-세계")
+    landing_type = DeliverableType.objects.create(name="웹 서비스-세계", minimum_prize=500_000)
+    world = _scored_submission(client, category, landing_type, grounded=False, prize=900_000)
+    # 세계가 시계를 마감 뒤에 멈춘 채 두면 같은 모듈의 다른 시험이 그 시계에서 시작한다 — 멈춤은 픽스처가 시험마다 건다.
+    ClockOverride.objects.all().delete()
+    return world
+
+
+@pytest.fixture(scope="module")
+def _scored_once(django_db_setup, django_db_blocker):
+    # 채점까지 끝난 제출 하나를 모듈에서 한 번만 짓고(tests/shared_world.py) 시험마다 savepoint 로 되감는다.
+    # 시험마다 켜는 스위치(conftest 의 `_contest_ai_scoring_on`)는 함수 범위라 모듈 픽스처에서는 직접 켠다.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("CONTEST_AI_SCORING", "on")
+        patch.setenv("CONTEST_AI_QUALITY_REVIEW", "on")
+        with built_once(django_db_blocker, _build_scored_world) as world:
+            yield world
+
+
+@pytest.fixture
+def scored_world(_scored_once, db):
+    """`_scored_submission(grounded=False)` 가 시험 안에서 하던 것과 같은 자리 — (sponsor, dev, contest, submission), 시계는 마감 1분 뒤에 멈춘 채다."""
+
+    contest = _scored_once[2]
+    deadline = Contest.objects.get(pk=contest["id"]).deadline_at
+    _freeze(deadline + timedelta(minutes=1))
+    return copy.deepcopy(_scored_once)
+
+
+@pytest.fixture
+def appeal_ready(client, scored_world):
+    """채점까지 끝난 제출에 이의를 하나 걸어두고 그 id 를 돌려준다."""
+
+    _sponsor, dev, _contest, submission = scored_world
+    response = client.post(
+        APPEAL_URL(submission["id"]),
+        data={"reason": "Evidence가 실제로 소스에 있습니다."},
+        content_type="application/json",
+        **_auth_header(dev["access"]),
+    )
+    assert response.status_code == 201, response.content
+    return response.json()["id"]
+
+
 @pytest.fixture
 def category(db):
     return Category.objects.create(name="게임")
@@ -269,10 +300,8 @@ def landing_type(db):
 
 
 @pytest.mark.django_db
-def test_developer_can_appeal_own_score(client, category, landing_type):
-    sponsor, dev, contest, submission = _scored_submission(
-        client, category, landing_type, grounded=False
-    )
+def test_developer_can_appeal_own_score(client, scored_world):
+    sponsor, dev, contest, submission = scored_world
 
     resp = client.post(
         APPEAL_URL(submission["id"]),
@@ -316,10 +345,8 @@ def test_appeal_before_scoring_is_rejected(client, category, landing_type):
 
 
 @pytest.mark.django_db
-def test_developer_cannot_appeal_others_submission(client, category, landing_type):
-    sponsor, dev, contest, submission = _scored_submission(
-        client, category, landing_type, grounded=False
-    )
+def test_developer_cannot_appeal_others_submission(client, scored_world):
+    sponsor, dev, contest, submission = scored_world
     other_dev = _verified_user(client, "dev-2", "dev-2-ci")
 
     resp = client.post(
@@ -332,10 +359,8 @@ def test_developer_cannot_appeal_others_submission(client, category, landing_typ
 
 
 @pytest.mark.django_db
-def test_duplicate_appeal_is_rejected(client, category, landing_type):
-    sponsor, dev, contest, submission = _scored_submission(
-        client, category, landing_type, grounded=False
-    )
+def test_duplicate_appeal_is_rejected(client, scored_world):
+    sponsor, dev, contest, submission = scored_world
 
     first = client.post(
         APPEAL_URL(submission["id"]),
@@ -358,11 +383,9 @@ def test_duplicate_appeal_is_rejected(client, category, landing_type):
 
 
 @pytest.mark.django_db
-def test_operator_views_appeal_with_full_score_snapshot(client, category, landing_type):
+def test_operator_views_appeal_with_full_score_snapshot(client, scored_world):
     operator = _operator_client()
-    sponsor, dev, contest, submission = _scored_submission(
-        client, category, landing_type, grounded=False
-    )
+    sponsor, dev, contest, submission = scored_world
     appeal_resp = client.post(
         APPEAL_URL(submission["id"]),
         data={"reason": "근거를 다시 봐주세요."},
@@ -435,12 +458,10 @@ def test_operator_appeal_detail_does_not_leak_source_text(client, category, land
 
 @pytest.mark.django_db
 def test_upholding_appeal_adds_correction_entry_without_touching_originals(
-    client, category, landing_type
+    client, scored_world
 ):
     operator = _operator_client()
-    sponsor, dev, contest, submission = _scored_submission(
-        client, category, landing_type, grounded=False, prize=900_000
-    )
+    sponsor, dev, contest, submission = scored_world
     appeal_resp = client.post(
         APPEAL_URL(submission["id"]),
         data={"reason": "Evidence가 실제로 소스에 있습니다."},
@@ -499,11 +520,9 @@ def test_upholding_appeal_adds_correction_entry_without_touching_originals(
 
 
 @pytest.mark.django_db
-def test_rejecting_appeal_leaves_ledger_untouched(client, category, landing_type):
+def test_rejecting_appeal_leaves_ledger_untouched(client, scored_world):
     operator = _operator_client()
-    sponsor, dev, contest, submission = _scored_submission(
-        client, category, landing_type, grounded=False
-    )
+    sponsor, dev, contest, submission = scored_world
     appeal_resp = client.post(
         APPEAL_URL(submission["id"]),
         data={"reason": "다시 봐주세요."},
@@ -529,11 +548,9 @@ def test_rejecting_appeal_leaves_ledger_untouched(client, category, landing_type
 
 
 @pytest.mark.django_db
-def test_ruling_an_already_ruled_appeal_is_rejected(client, category, landing_type):
+def test_ruling_an_already_ruled_appeal_is_rejected(client, scored_world):
     operator = _operator_client()
-    sponsor, dev, contest, submission = _scored_submission(
-        client, category, landing_type, grounded=False
-    )
+    sponsor, dev, contest, submission = scored_world
     appeal_resp = client.post(
         APPEAL_URL(submission["id"]),
         data={"reason": "다시 봐주세요."},
@@ -597,7 +614,7 @@ def test_no_rescoring_code_path_exists_in_appeals_app():
 
 
 @pytest.mark.django_db
-def test_a_ruling_cannot_be_stored_without_an_author(client, category, landing_type):
+def test_a_ruling_cannot_be_stored_without_an_author(client, appeal_ready):
     """공백이 다시 열릴 수 없다는 것을 스키마 수준에서 확인한다.
 
     예전에는 심판 결과가 Appeal 의 nullable 컬럼 네 개였다. 거기에 `ruled_by` 를
@@ -605,7 +622,7 @@ def test_a_ruling_cannot_be_stored_without_an_author(client, category, landing_t
     것이다. 떼어냈으므로 이제는 표현 자체가 불가능하다.
     """
 
-    appeal_id = _appeal_ready(client, category, landing_type)
+    appeal_id = appeal_ready
 
     with pytest.raises(IntegrityError):
         with transaction.atomic():
@@ -620,7 +637,7 @@ def test_a_ruling_cannot_be_stored_without_an_author(client, category, landing_t
 
 @pytest.mark.django_db
 def test_the_operator_who_ruled_is_traceable_from_the_correction_journal_entry(
-    client, category, landing_type
+    client, appeal_ready
 ):
     """감사 사슬 — 돈(분개) → 심판 → 사람.
 
@@ -629,7 +646,7 @@ def test_the_operator_who_ruled_is_traceable_from_the_correction_journal_entry(
     않기로 한 결정의 근거가 사라진다.
     """
 
-    appeal_id = _appeal_ready(client, category, landing_type)
+    appeal_id = appeal_ready
     operator = _operator_client("op-tracer")
 
     response = _rule(
@@ -654,10 +671,10 @@ def test_the_operator_who_ruled_is_traceable_from_the_correction_journal_entry(
 
 
 @pytest.mark.django_db
-def test_a_rejection_also_records_who_decided(client, category, landing_type):
+def test_a_rejection_also_records_who_decided(client, appeal_ready):
     """돈이 움직이지 않아도 신원은 남는다 — Developer 에게는 이쪽이 더 아픈 결정이다."""
 
-    appeal_id = _appeal_ready(client, category, landing_type)
+    appeal_id = appeal_ready
     operator = _operator_client("op-rejector")
 
     assert _rule(
@@ -671,8 +688,8 @@ def test_a_rejection_also_records_who_decided(client, category, landing_type):
 
 
 @pytest.mark.django_db
-def test_the_operator_surface_shows_who_ruled(client, category, landing_type):
-    appeal_id = _appeal_ready(client, category, landing_type)
+def test_the_operator_surface_shows_who_ruled(client, appeal_ready):
+    appeal_id = appeal_ready
     operator = _operator_client("op-viewer")
     _rule(operator, appeal_id, decision="reject", ruling_note="기각합니다.")
 
@@ -685,8 +702,8 @@ def test_the_operator_surface_shows_who_ruled(client, category, landing_type):
 
 
 @pytest.mark.django_db
-def test_a_pending_appeal_has_no_ruling_in_the_operator_view(client, category, landing_type):
-    appeal_id = _appeal_ready(client, category, landing_type)
+def test_a_pending_appeal_has_no_ruling_in_the_operator_view(client, appeal_ready):
+    appeal_id = appeal_ready
     operator = _operator_client("op-early")
 
     detail = operator.get(f"{OPERATOR_APPEALS_URL}/{appeal_id}")
@@ -696,10 +713,10 @@ def test_a_pending_appeal_has_no_ruling_in_the_operator_view(client, category, l
 
 
 @pytest.mark.django_db
-def test_ruling_without_a_reason_is_refused(client, category, landing_type):
+def test_ruling_without_a_reason_is_refused(client, appeal_ready):
     """돈을 움직이는 판단에 근거가 없으면 감사 기록으로서 값이 없다."""
 
-    appeal_id = _appeal_ready(client, category, landing_type)
+    appeal_id = appeal_ready
     operator = _operator_client("op-silent")
 
     response = _rule(operator, appeal_id, decision="reject", ruling_note="   ")
@@ -709,10 +726,10 @@ def test_ruling_without_a_reason_is_refused(client, category, landing_type):
 
 
 @pytest.mark.django_db
-def test_the_operator_account_that_ruled_cannot_be_deleted(client, category, landing_type):
+def test_the_operator_account_that_ruled_cannot_be_deleted(client, appeal_ready):
     """PROTECT — 계정을 지우면 감사 기록이 주인을 잃는다. 비활성화는 하되 삭제는 막는다."""
 
-    appeal_id = _appeal_ready(client, category, landing_type)
+    appeal_id = appeal_ready
     operator = _operator_client("op-permanent")
     _rule(operator, appeal_id, decision="reject", ruling_note="기각합니다.")
 
@@ -723,10 +740,10 @@ def test_the_operator_account_that_ruled_cannot_be_deleted(client, category, lan
 
 
 @pytest.mark.django_db
-def test_the_operator_surface_is_closed_to_everyone_else(client, category, landing_type):
+def test_the_operator_surface_is_closed_to_everyone_else(client, appeal_ready):
     """신원 없이는 이의를 볼 수도, 심판할 수도 없다 — #24 가 지목한 그 경로다."""
 
-    appeal_id = _appeal_ready(client, category, landing_type)
+    appeal_id = appeal_ready
 
     assert client.get(OPERATOR_APPEALS_URL).status_code == 401
     assert client.get(f"{OPERATOR_APPEALS_URL}/{appeal_id}").status_code == 401

@@ -27,7 +27,11 @@ from scoring import selfloop_scoring
 from scoring.selfloop_scoring import run_selfloop_scoring
 from tests import selfloop_fake
 from tests.integration.test_scoring import category, landing_type  # noqa: F401 - fixture 등록
-from tests.integration.test_scoring_transient_vendor_failure import _closed_submission
+from tests.integration.test_scoring_transient_vendor_failure import (  # noqa: F401 - 모듈 세계 픽스처
+    _closed_once,
+    _closed_submission,
+    closed,
+)
 from tests.selfloop_fake import Call, FakeProxy, Say, serve
 
 MODELS = {"anthropic": "claude-haiku-5-5", "openai": "gpt-4.1-mini"}
@@ -84,9 +88,9 @@ def _score(monkeypatch, tmp_path: Path, submission_id: int, vendor: str, script:
 @pytest.mark.django_db
 @pytest.mark.parametrize("vendor", ["anthropic", "openai"])
 def test_selfloop_verdict_has_the_agent_record_shape_and_writes_no_score(
-    client, category, landing_type, monkeypatch, tmp_path, anthropic_open, vendor  # noqa: F811
+    client, closed, monkeypatch, tmp_path, anthropic_open, vendor  # noqa: F811
 ):
-    submission_id, _ = _closed_submission(client, category, landing_type)
+    submission_id, _ = closed
     good = [Call("submit_verdict", {"met": True, "evidence": ["app.py:3-4"], "reason": "로그인 함수가 있다."})]
     rid, proxy, outcome, held = _score(
         monkeypatch, tmp_path, submission_id, vendor,
@@ -122,8 +126,8 @@ def test_selfloop_verdict_has_the_agent_record_shape_and_writes_no_score(
 
 
 @pytest.mark.django_db
-def test_unresolved_requirement_is_held_with_the_record(client, category, landing_type, monkeypatch, tmp_path):  # noqa: F811
-    submission_id, _ = _closed_submission(client, category, landing_type)
+def test_unresolved_requirement_is_held_with_the_record(client, closed, monkeypatch, tmp_path):  # noqa: F811
+    submission_id, _ = closed
     rid, _proxy, outcome, held = _score(
         monkeypatch, tmp_path, submission_id, "openai", {"map": [[Say("…")]], "R": [[Say("충족입니다.")]]}
     )
@@ -136,11 +140,11 @@ def test_unresolved_requirement_is_held_with_the_record(client, category, landin
 
 
 @pytest.mark.django_db
-def test_a_proxy_the_runner_cannot_reach_is_not_a_held_submission(client, category, landing_type, monkeypatch, tmp_path):  # noqa: F811
+def test_a_proxy_the_runner_cannot_reach_is_not_a_held_submission(client, closed, monkeypatch, tmp_path):  # noqa: F811
     """#1326: 실행기가 프록시에 닿지 못하면 루프를 띄우지 않고 결과에 까닭을 단다 — 보류의 하위인
     `AgentProxyUnreachable` 로 올라온다(받는 쪽이 가르지 않으면 지금처럼 보류다)."""
 
-    submission_id, _ = _closed_submission(client, category, landing_type)
+    submission_id, _ = closed
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         closed = f"http://127.0.0.1:{s.getsockname()[1]}"
