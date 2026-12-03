@@ -1,8 +1,7 @@
-"""지급 전화번호·보관 신원은 키트 새 칸만 남는다 — T12c 3단계 a (스펙 #1553, #1619).
+"""지급 전화번호·보관 신원은 키트 새 칸만 남는다 — T12c 3단계 b (스펙 #1553, #1619).
 
 `Seller.phone_number`·`RetainedIdentity.{real_name,birth_date}` 는 새 칸(`*_sealed`, 키트 `EncryptedField`)에서만 읽고 쓴다.
-옛 Fernet 칸(`*_encrypted`)은 이 단계가 코드·모델 상태에서 지웠다 — DB 에는 기본값(`''`)을 단 채 남아 있고(이전 이미지가 옛 칸에
-쓰므로) 다음 배포(3b)가 DROP 한다. 파기는 새 칸만 남은 상태에서도 신원을 지운다.
+옛 Fernet 칸(`*_encrypted`)은 3a 가 코드·모델 상태에서 지웠고 3b 가 DB 에서 DROP 했다. 파기는 새 칸만 남은 상태에서도 신원을 지운다.
 옛 마이그레이션(`payouts 0003`·`verification 0007`)이 부르는 백필은 **마이그레이션 시점의 모델**로 돈다.
 """
 
@@ -28,7 +27,7 @@ _PHONE = "01012345678"
 _NAME, _BIRTH = "홍길동", date(1990, 1, 2)
 _AS_OF = datetime(2026, 12, 3, 3, 0, tzinfo=UTC)
 
-# (모델, DB 에 남은 옛 칸, 새 칸)
+# (모델, 지워진 옛 칸, 새 칸)
 _COLUMNS = [
     (Seller, "phone_number_encrypted", "phone_number_sealed"),
     (RetainedIdentity, "real_name_encrypted", "real_name_sealed"),
@@ -72,7 +71,7 @@ def _stored(row, column: str) -> str:
         return cursor.fetchone()[0]
 
 
-# --- 모델에서 지워졌다, DB 에는 기본값을 단 채 남았다 ---------------------------------------
+# --- 모델에서 지워졌다, DB 에서도 지워졌다 ---------------------------------------------------
 
 
 @_BY_COLUMN
@@ -83,26 +82,24 @@ def test_the_old_columns_are_not_model_fields(model, old, sealed):
 
 @pytest.mark.django_db
 @_BY_COLUMN
-def test_the_old_columns_stay_in_the_database_with_a_default(model, old, sealed):
-    """이전 이미지가 옛 칸에 쓰므로(되돌리기) 칸은 DB 에 남아야 하고, 새 코드의 INSERT 가 옛 칸을 빼먹어도 NOT NULL 에 걸리면 안 된다."""
+def test_the_old_columns_are_gone_from_the_database(model, old, sealed):
+    """3b(payouts 0005·verification 0009)가 DB 칸까지 DROP 했다 — 옛 암호문이 DB 에 남지 않는다."""
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT column_default FROM information_schema.columns WHERE table_name = %s AND column_name = %s",
+            "SELECT count(*) FROM information_schema.columns WHERE table_name = %s AND column_name = %s",
             [model._meta.db_table, old],
         )
-        row = cursor.fetchone()
-    assert row is not None, f"{old} 가 3a 에서 DB 칸까지 지워졌다 — 이전 이미지로 돌릴 수 없다"
-    assert row[0] is not None and row[0].startswith("''"), f"{old} 에 DB 기본값 '' 가 없다: {row[0]!r}"
+        assert cursor.fetchone()[0] == 0, f"{old} 가 DB 에 남아 있다"
 
 
 @pytest.mark.django_db
-def test_inserting_without_the_old_columns_works_and_leaves_them_blank():
+def test_inserting_without_the_old_columns_works_and_fills_the_sealed_ones():
     seller = _seller()
     retained = _retained()
 
-    assert _stored(seller, "phone_number_encrypted") == ""
-    assert _stored(retained, "real_name_encrypted") == ""
-    assert _stored(retained, "birth_date_encrypted") == ""
+    assert _stored(seller, "phone_number_sealed").startswith("enc1:")
+    assert _stored(retained, "real_name_sealed").startswith("enc1:")
+    assert _stored(retained, "birth_date_sealed").startswith("enc1:")
 
 
 # --- 쓰기: 새 칸에만 ------------------------------------------------------------------
@@ -169,16 +166,10 @@ def test_rewriting_the_retained_identity_replaces_the_sealed_values():
 
 
 @pytest.mark.django_db
-def test_reads_ignore_whatever_is_left_in_the_old_columns():
-    """옛 칸에 값이 남아 있어도(3b 전의 행) 읽기는 새 칸뿐이다 — 새 칸이 빈 행은 빈 값이다."""
+def test_reads_come_from_the_sealed_columns_only():
+    """읽기는 새 칸뿐이다 — 새 칸이 빈 행은 빈 값이다."""
     seller = _seller()
     retained = _retained()
-    with connection.cursor() as cursor:
-        cursor.execute("UPDATE payouts_seller SET phone_number_encrypted = %s", [encrypt("01000000000")])
-        cursor.execute(
-            "UPDATE verification_retainedidentity SET real_name_encrypted = %s, birth_date_encrypted = %s",
-            [encrypt("다른사람"), encrypt("1970-01-01")],
-        )
 
     assert Seller.objects.get(pk=seller.pk).phone_number == _PHONE
     reloaded = RetainedIdentity.objects.get(pk=retained.pk)
@@ -261,7 +252,7 @@ def _legacy_state():
 
 @pytest.fixture
 def legacy_apps(_legacy_state, db):
-    """옛 칸이 모델에 있던 시점의 상태 — 백필 마이그레이션이 보던 그대로다. DB 에서 칸이 사라진 뒤(3b)에도 시험 안에서만 되살린다."""
+    """옛 칸이 모델에 있던 시점의 상태 — 백필 마이그레이션이 보던 그대로다. DB 에서 칸이 사라졌으므로(3b) 시험 안에서만 되살린다(롤백이 DDL 도 되감는다)."""
     with connection.cursor() as cursor:
         for table, column, kind in _OLD_COLUMNS:
             cursor.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {kind} NOT NULL DEFAULT ''")
