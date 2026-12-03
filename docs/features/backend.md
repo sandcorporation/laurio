@@ -51,7 +51,7 @@ fail-closed 라 구멍은 아니지만 원인을 찾기 어렵다.
 `/kit/auth/…` 는 쓰지 않는다. `kit_auth.W001`(보안 쿠키 꺼짐)은 키트 0.4.0 부터 `check --deploy` 에서만 나서 가릴 것이 없다.
 
 **실명·생년월일·CI·DI 와 전화번호는 키트 암호화 칸에서만 읽고 쓴다**(스펙 #1553 T12, 배포 B2a — #1569) — `Verification.*_sealed`·`PhoneContact.phone_number_sealed`
-(키트 `EncryptedField`, AES-256-GCM). 옛 Fernet 칸(`*_encrypted`)은 모델에서 지웠다 — DB 칸은 기본값을 단 채 남아 있고 다음 배포 B2b 가 DROP 한다. 읽기 스위치
+(키트 `EncryptedField`, AES-256-GCM). 옛 Fernet 칸(`*_encrypted`)은 모델에서 지웠다 — DB 칸도 B2b 가 DROP 했다. 읽기 스위치
 `CODEMIT_KIT_IDENTITY_READ` 는 걷었다. 키 묶음(`KIT_ENCRYPTION_KEYS`·`KIT_BLIND_INDEX_KEY`)이 없으면 운영은 **부팅하지 않는다**. 동일인 조회는 그대로 `ci_hash`다.
 파기(탈퇴·휴면·미성년 판정)는 키트 칸과 `ci_hash` 를 비운다.
 운영 절차·되돌리기는 [키트](../ops/kit.md) 「개인정보 암호화」.
