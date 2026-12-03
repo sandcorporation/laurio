@@ -314,11 +314,11 @@ def test_withdrawal_erases_ci_di_phone_display_name_and_bio_but_keeps_verificati
     # 행은 남는다 — "신원이 파기된 계정"과 "한 번도 확인하지 않은 계정"이
     # 구별되어야 파기 이행 여부를 셀 수 있다.
     assert verification.status == Verification.Status.WITHDRAWN
-    assert verification.ci_encrypted == ""
+    assert verification.ci_sealed == ""
     assert verification.ci_hash == ""
-    assert verification.di_encrypted == ""
-    assert verification.real_name_encrypted == ""
-    assert verification.birth_date_encrypted == ""
+    assert verification.di_sealed == ""
+    assert verification.real_name_sealed == ""
+    assert verification.birth_date_sealed == ""
 
     assert not PhoneContact.objects.filter(user=user).exists()
 
@@ -616,11 +616,11 @@ def test_sponsor_who_already_paid_can_withdraw_and_real_name_is_retained(
     verification = Verification.objects.get(user=user)
     assert verification.status == Verification.Status.WITHDRAWN
     # CI·DI·전화번호는 거래 이력과 무관하게 여전히 즉시 파기된다.
-    assert verification.ci_encrypted == ""
-    assert verification.di_encrypted == ""
+    assert verification.ci_sealed == ""
+    assert verification.di_sealed == ""
     # 실명·생년월일은 원래 자리에서 사라졌다 — RetainedIdentity로 옮겨졌다.
-    assert verification.real_name_encrypted == ""
-    assert verification.birth_date_encrypted == ""
+    assert verification.real_name_sealed == ""
+    assert verification.birth_date_sealed == ""
 
     retained = RetainedIdentity.objects.get(user=user)
     assert retained.reason == RetainedIdentity.Reason.SPONSOR_PAID_CONTEST
@@ -764,11 +764,11 @@ def test_never_transacted_vs_transacted_withdrawal_differ_in_what_is_retained(
 
     # 거래가 없었던 사람 — RetainedIdentity 행 자체가 생기지 않는다.
     assert not RetainedIdentity.objects.filter(user=never_user).exists()
-    assert Verification.objects.get(user=never_user).real_name_encrypted == ""
+    assert Verification.objects.get(user=never_user).real_name_sealed == ""
 
     # 거래가 있었던 사람 — RetainedIdentity가 실명을 들고 남는다.
     assert RetainedIdentity.objects.filter(user=transacted_user).exists()
-    assert Verification.objects.get(user=transacted_user).real_name_encrypted == ""
+    assert Verification.objects.get(user=transacted_user).real_name_sealed == ""
 
 
 @pytest.mark.django_db
@@ -893,10 +893,10 @@ def test_dormant_verified_account_has_identity_purged_but_account_and_submission
 
     verification.refresh_from_db()
     assert verification.status == Verification.Status.EXPIRED
-    assert verification.ci_encrypted == ""
-    assert verification.di_encrypted == ""
-    assert verification.real_name_encrypted == ""
-    assert verification.birth_date_encrypted == ""
+    assert verification.ci_sealed == ""
+    assert verification.di_sealed == ""
+    assert verification.real_name_sealed == ""
+    assert verification.birth_date_sealed == ""
     assert not PhoneContact.objects.filter(user=user).exists()
 
     # 계정·프로필·로그인은 그대로다.
@@ -971,7 +971,7 @@ def test_dormant_sponsor_with_past_transaction_retains_real_name(client, categor
     assert retained.retained_because_id == contest["id"]
 
     verification.refresh_from_db()
-    assert verification.real_name_encrypted == ""
+    assert verification.real_name_sealed == ""
 
 
 @pytest.mark.django_db
@@ -1082,7 +1082,7 @@ def test_dormancy_scan_isolates_an_account_whose_purge_raises(client):
     poison_verification.refresh_from_db()
     healthy_verification.refresh_from_db()
     assert poison_verification.status == Verification.Status.VERIFIED
-    assert poison_verification.ci_encrypted != ""
+    assert poison_verification.ci_sealed != ""
     assert healthy_verification.status == Verification.Status.EXPIRED
 
 

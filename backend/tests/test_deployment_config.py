@@ -124,6 +124,10 @@ def _base_env(*, target: str, secret_key: str) -> dict[str, str]:
         "NOTIFICATION_ALIMTALK_ADAPTER": "tests.adapter_stubs.StubAlimtalkChannelAdapter",
         "NOTIFICATION_SMS_ADAPTER": "tests.adapter_stubs.StubSmsChannelAdapter",
         "NOTIFICATION_LMS_ADAPTER": "tests.adapter_stubs.StubLmsChannelAdapter",
+        # 개인정보 암호화 키 묶음(스펙 #1553 T12, 배포 B1) — 신원을 읽고 쓰는 데 필요해 없으면 운영 부팅이 거부된다
+        # (`tests/test_kit_privacy_settings.py`). 32바이트를 base64url 로 쓴 이 시험 전용의 가짜 값이다.
+        "KIT_ENCRYPTION_KEYS": "ci1:Y2ktb25seS1raXQtZW5jLWtleS0wMDAxeHh4eHh4eHg",
+        "KIT_BLIND_INDEX_KEY": "ci1:Y2ktb25seS1raXQtaWR4LWtleS0wMDAxeHh4eHh4eHg",
     }
 
 

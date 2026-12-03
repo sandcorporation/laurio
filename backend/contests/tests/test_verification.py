@@ -15,6 +15,15 @@ from verification.models import Verification
 from tests import clock
 
 
+def _stored_sealed(row, column: str) -> str:
+    """DB 에 저장된 그대로(봉인 해제 없이) — 필드를 읽으면 평문이 나오므로 평문이 새지 않는지는 원문으로 본다."""
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute(f'SELECT "{column}" FROM {row._meta.db_table} WHERE id = %s', [row.pk])
+        return cursor.fetchone()[0]
+
+
 def _login(client, uid="verify-subject", email="subject@example.com"):
     response = client.post(
         "/api/auth/social/kakao/login",
@@ -63,9 +72,11 @@ def test_adult_completes_verification_and_ci_is_encrypted_at_rest(client):
 
     record = Verification.objects.get(user__social_accounts__provider_uid="verify-subject")
     assert record.status == Verification.Status.VERIFIED
-    # 평문이 그대로 저장되지 않는다 — 암호문에는 원문이 부분 문자열로도 남지 않는다.
-    assert "ci-adult-1" not in record.ci_encrypted
-    assert "홍길동" not in record.real_name_encrypted
+    # 평문이 그대로 저장되지 않는다 — 암호문에는 원문이 부분 문자열로도 남지 않는다. 신원은 새 칸에만 봉인돼 들어간다(옛 칸은 비어 있다).
+    assert "ci-adult-1" not in _stored_sealed(record, "ci_sealed")
+    assert "홍길동" not in _stored_sealed(record, "real_name_sealed")
+    assert _stored_sealed(record, "ci_sealed").startswith("enc1:")
+    assert record.ci_encrypted == "" == record.real_name_encrypted
     # 그러나 애플리케이션 계층에서는 복호화해 원래 값을 되찾을 수 있다.
     assert record.real_name == "홍길동"
     assert record.ci == "ci-adult-1"
@@ -110,7 +121,7 @@ def test_underage_is_not_verified_and_gets_a_reason(client):
     record = Verification.objects.get(user__social_accounts__provider_uid="minor-subject")
     assert record.status == Verification.Status.UNDERAGE
     # 미성년자는 플랫폼 CI를 남기지 않는다.
-    assert record.ci_encrypted == ""
+    assert record.ci_sealed == ""
 
 
 @pytest.mark.django_db
@@ -282,9 +293,9 @@ def test_downgrading_to_underage_clears_previously_stored_ci_and_di(client):
     assert first.json()["status"] == "verified"
 
     record = Verification.objects.get(user__social_accounts__provider_uid="downgrade-subject")
-    assert record.ci_encrypted != ""
+    assert record.ci_sealed != ""
     assert record.ci_hash != ""
-    assert record.di_encrypted != ""
+    assert record.di_sealed != ""
 
     from datetime import timedelta
 
@@ -309,9 +320,9 @@ def test_downgrading_to_underage_clears_previously_stored_ci_and_di(client):
 
     record.refresh_from_db()
     assert record.status == Verification.Status.UNDERAGE
-    assert record.ci_encrypted == ""
+    assert record.ci_sealed == ""
     assert record.ci_hash == ""
-    assert record.di_encrypted == ""
+    assert record.di_sealed == ""
 
 
 # --- 신원은 다른 사람의 것으로 바뀌지 않는다 (#99, ADR-0025) -----------------------
@@ -768,7 +779,7 @@ def test_verification_with_phone_number_populates_encrypted_phone_contact(client
     contact = PhoneContact.objects.get(
         user__social_accounts__provider_uid="verify-phone-subject"
     )
-    assert "1234" not in contact.phone_number_encrypted
+    assert "1234" not in _stored_sealed(contact, "phone_number_sealed")
     assert contact.phone_number == "01012345678"
 
 
