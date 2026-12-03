@@ -162,6 +162,30 @@ describe("참여자의 제출", () => {
     expect(screen.getByTestId("member-expelled-note")).toHaveAttribute("role", "alert");
     expect(screen.getByTestId("member-expelled-note")).toHaveFocus();
   });
+
+  it("내보내짐 안내는 DOM 에 생기는 그 순간 이미 초점을 가진다 — 보는 쪽이 어느 틈에 읽어도", async () => {
+    const user = userEvent.setup();
+    const bff = openSubmit();
+    bff.on("post", "/api/classroom/classes/{class_id}/problems/{problem_id}/submissions", () => failure(403, "내보내진 참여자입니다"));
+    const input = await screen.findByTestId("repository-url-input");
+    await user.type(input, "https://github.com/octocat/Hello-World");
+    bff.on("get", "/api/classroom/classes/{class_id}/problems/{problem_id}/mine", () => problemSubmissions({ submit_blocked_reason: "expelled" }));
+
+    // 안내가 DOM 에 붙은 직후(마이크로태스크)의 초점 — 렌더 뒤 passive effect 를 기다리지 않은 시점이다.
+    // waitFor 의 MutationObserver 도 같은 틈에 단언을 읽는다.
+    let focusedAtAttach: boolean | null = null;
+    const watcher = new MutationObserver(() => {
+      const note = document.querySelector("[data-testid=member-expelled-note]");
+      if (note !== null && focusedAtAttach === null) focusedAtAttach = document.activeElement === note;
+    });
+    watcher.observe(document.body, { childList: true, subtree: true });
+
+    await user.click(screen.getByTestId("submit-repository"));
+    await waitFor(() => expect(focusedAtAttach).not.toBeNull());
+    watcher.disconnect();
+
+    expect(focusedAtAttach).toBe(true);
+  });
 });
 
 describe("보관된 클래스", () => {
