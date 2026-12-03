@@ -146,3 +146,14 @@ export function registerScenes<K extends string, S extends { classId: number }>(
   }
   return scenes;
 }
+
+/**
+ * 장면끼리 상태가 새지 않음을 보이는 시험 하나 — 장면마다 클래스·계정이 다르고, 그 클래스에는 그 장면의 계정만 있다.
+ * 시험이 바꾸는 것(보관·내보내기·수락·이전 요청…)은 제 장면의 클래스에만 닿으므로 다른 시험의 장면은 시험 순서와 상관없이 그대로다.
+ */
+export function expectScenesIsolated(scenes: Record<string, { seed: string; classId: number }>) {
+  const list = Object.values(scenes);
+  expect(list.length).toBeGreaterThan(0);
+  expect(new Set(list.map((scene) => scene.classId)).size, "클래스가 겹치면 시험끼리 상태가 샌다").toBe(list.length);
+  expect(new Set(list.map((scene) => scene.seed)).size, "계정이 겹치면 시험끼리 상태가 샌다").toBe(list.length);
+}

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { classroomApi, establishClassroomSession } from "./lib/cross-app-session";
-import { createClassScene, okJson, registerScenes, sceneSession, type SceneApi } from "./lib/scene";
+import { createClassScene, expectScenesIsolated, okJson, registerScenes, sceneSession, type SceneApi } from "./lib/scene";
 import { tapSignals, untilQuiet } from "./lib/stream-signals";
 
 // 강의실 — 집계 대상이 바뀌면 열어 둔 참여자 격자와 문제 목록이 새로고침 없이 다시 읽는다(#1471 ⑦).
@@ -146,6 +146,10 @@ async function buildArchiveScene(seed: string): Promise<RosterScene> {
 
 type SceneKey = keyof typeof SCENE_BUILDERS;
 const scenes = registerScenes("rt-roster", Object.keys(SCENE_BUILDERS) as SceneKey[], (key, seed) => SCENE_BUILDERS[key](seed));
+
+test("장면마다 클래스·계정이 달라 시험끼리 상태가 새지 않는다", () => {
+  expectScenesIsolated(scenes);
+});
 
 test("참여자 탭을 연 채로 참여자가 공동 강사가 되면 그 행이 강사 행이 되고 격자·문제 목록을 한 번씩 다시 읽는다", async ({
   page,

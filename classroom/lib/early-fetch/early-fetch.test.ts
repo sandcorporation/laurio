@@ -92,6 +92,32 @@ describe("earlyFetchScript", () => {
     expect(runScript("/templates").sent).toEqual(["/api/backend/feedback/permission"]);
   });
 
+  it("규칙 표는 고정 문자열이고, 경로에 들어가는 조각은 숫자뿐이며, 탭은 정해진 값만 본다 — 쿼리 문자열을 경로에 붙이지 않는다", () => {
+    const sent = runScript("/classes/12", "?tab=instructors&next=%2Fevil%3Fx%3D1&q=<script>").sent;
+    expect(sent.every((path) => /^\/api\/backend\/[a-z\-/]+(\/\d+)*(\/[a-z\-]+)*(\?(classroom_only=true|problem_id=\d+))?$/.test(path))).toBe(true);
+    expect(sent.join()).not.toContain("evil");
+    // 번호 자리에 숫자가 아닌 것이 오면 어떤 규칙도 맞지 않는다.
+    expect(runScript("/classes/12abc/problems/3x").sent).toEqual(["/api/backend/feedback/permission"]);
+    expect(runScript("/classes/12/problems/34/../../x").sent).toEqual(["/api/backend/feedback/permission"]);
+    // JSON 안의 `<` 는 이스케이프된 채로 문서에 실린다.
+    expect(earlyFetchScript()).not.toContain("</");
+  });
+
+  it("문서를 다시 읽으면(새 로그인·사용자 바뀜 뒤) 이전 문서의 미리 받은 응답은 남지 않는다 — 저장소가 매번 새로 만들어진다", async () => {
+    const window: Record<string, unknown> = {};
+    const first = new Response('{"user":"A"}');
+    const run = (pathname: string, response: Response) =>
+      new Function("window", "location", "fetch", earlyFetchScript())(window, { pathname }, () => Promise.resolve(response));
+    run("/notifications", first);
+    const stale = window[EARLY_STORE_KEY] as Record<string, unknown>;
+    expect(Object.keys(stale)).toContain("/api/backend/notifications/me?classroom_only=true");
+    run("/notifications", new Response('{"user":"B"}'));
+    const fresh = window[EARLY_STORE_KEY] as Record<string, { p: Promise<Response> }>;
+    expect(fresh).not.toBe(stale);
+    const taken = await fresh["/api/backend/notifications/me?classroom_only=true"].p;
+    expect(await taken.json()).toEqual({ user: "B" });
+  });
+
   it("fetch 가 던져도 화면을 깨지 않는다", () => {
     const window: Record<string, unknown> = {};
     const boom = () => {

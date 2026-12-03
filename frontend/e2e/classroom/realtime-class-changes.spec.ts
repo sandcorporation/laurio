@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { classroomApi, establishClassroomSession } from "./lib/cross-app-session";
-import { createClassScene, okJson, registerScenes, sceneSession } from "./lib/scene";
+import { createClassScene, expectScenesIsolated, okJson, registerScenes, sceneSession } from "./lib/scene";
 import { tapSignals, untilQuiet } from "./lib/stream-signals";
 
 // 강의실 — 상대편이 한 일이 열어 둔 화면에 새로고침 없이 닿는다(#1447 10-1·10-2). 강사 탭은 초대 수락·소유권
@@ -135,6 +135,10 @@ function submitScene(key: string): SubmitScene {
   if (!scene) throw new Error(`제출 장면이 없다: ${key}`);
   return scene;
 }
+
+test("장면마다 클래스·계정이 달라 시험끼리 상태가 새지 않는다", () => {
+  expectScenesIsolated({ ...scenes, ...Object.fromEntries(Object.entries(submitScenes).map(([key, scene]) => [`submit-${key}`, scene])) });
+});
 
 test("강사 탭을 연 채로 상대가 초대를 수락하면 강사 명단과 대기 초대가 바뀐다", async ({ page }) => {
   const { seed, classId, token } = scenes["invite"];

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { classroomApi, establishClassroomSession } from "./lib/cross-app-session";
-import { createClassScene, okJson, registerScenes, sceneSession } from "./lib/scene";
+import { createClassScene, expectScenesIsolated, okJson, registerScenes, sceneSession } from "./lib/scene";
 
 // 강의실 클래스 상세 — 지난 소유권 안내(넘겨받음·거절)를 걷을 때 그 안에 있던 초점이 BODY 로 떨어지지 않는다(#1525 ①).
 // 20초 뒤 걷기는 시계를 앞당겨 보고, 새 이전 요청이 와서 걷는 길은 실제 신호로 본다.
@@ -53,6 +53,10 @@ async function openWithStream(page: Page, url: string) {
   await page.goto(url);
   await stream;
 }
+
+test("장면마다 클래스·계정이 달라 시험끼리 상태가 새지 않는다", () => {
+  expectScenesIsolated(scenes);
+});
 
 for (const viewport of viewports) {
   test(`${viewport.width}px — 거절 안내는 20초 뒤 걷히고 초점은 제목이 받는다`, async ({ page }) => {
