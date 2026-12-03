@@ -23,27 +23,13 @@ test("연결 없는 클래스에 참여자가 두 번 내도 강사 알림은 �
     data: { name: className, instructor_display_name: "강사" },
   });
   expect(classResponse.ok()).toBeTruthy();
-  const classId = (await classResponse.json()).id as number;
+  const { id: classId, join_code: joinCode } = (await classResponse.json()) as { id: number; join_code: string };
 
   const problemResponse = await api.post(`/api/backend/classroom/classes/${classId}/problems`, {
-    data: { title: "1주차", submission_formats: ["repository"] },
+    data: { title: "1주차", submission_formats: ["repository"], checklist_items: [{ label: "README 가 있다", required: true }], open: true },
   });
   expect(problemResponse.ok()).toBeTruthy();
   const problemId = (await problemResponse.json()).id as number;
-
-  const checklistResponse = await api.post(
-    `/api/backend/classroom/classes/${classId}/problems/${problemId}/checklist-items`,
-    { data: { label: "README 가 있다", required: true } },
-  );
-  expect(checklistResponse.ok()).toBeTruthy();
-
-  const openResponse = await api.post(
-    `/api/backend/classroom/classes/${classId}/problems/${problemId}/open`,
-  );
-  expect(openResponse.ok()).toBeTruthy();
-
-  const joinCode = (await (await api.get(`/api/backend/classroom/classes/${classId}`)).json())
-    .join_code as string;
 
   const submit = async (n: number) => {
     const response = await api.post(

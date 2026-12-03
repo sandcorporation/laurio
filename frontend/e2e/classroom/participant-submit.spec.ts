@@ -75,16 +75,17 @@ test("좁은 폭에서 대기 사유가 다 보이고 링크로 제출 칸에 �
     ).json()
   ).id as number;
   const base = `/api/backend/classroom/classes/${classId}`;
-  const problemId = (
-    await (await api.post(`${base}/problems`, { data: { title: "목록 그리기", submission_formats: ["repository"] } })).json()
-  ).id as number;
   // 첫 화면 밖으로 제출 칸이 밀리도록 체크리스트를 쌓는다.
-  for (let index = 1; index <= 8; index += 1) {
-    expect(
-      (await api.post(`${base}/problems/${problemId}/checklist-items`, { data: { label: `항목 ${index}`, required: true } })).ok(),
-    ).toBeTruthy();
-  }
-  expect((await api.post(`${base}/problems/${problemId}/open`)).ok()).toBeTruthy();
+  const problemResponse = await api.post(`${base}/problems`, {
+    data: {
+      title: "목록 그리기",
+      submission_formats: ["repository"],
+      checklist_items: Array.from({ length: 8 }, (_, index) => ({ label: `항목 ${index + 1}`, required: true })),
+      open: true,
+    },
+  });
+  expect(problemResponse.ok()).toBeTruthy();
+  const problemId = (await problemResponse.json()).id as number;
 
   const joinCode = (await (await api.get(base)).json()).join_code as string;
   await establishClassroomSession(page, `${seed}-participant`);

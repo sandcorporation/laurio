@@ -24,15 +24,16 @@ test("390px 문제 목록은 제목 아래 줄에 기한·곧 마감·마감 지
 
   async function openProblem(title: string, due: Date | null): Promise<number> {
     const created = await api.post(`${base}/problems`, {
-      data: { title, submission_formats: ["repository"], due_at: due ? due.toISOString() : null },
+      data: {
+        title,
+        submission_formats: ["repository"],
+        due_at: due ? due.toISOString() : null,
+        checklist_items: [{ label: "통과 조건", required: true }],
+        open: true,
+      },
     });
     expect(created.ok()).toBeTruthy();
-    const id = (await created.json()).id as number;
-    expect(
-      (await api.post(`${base}/problems/${id}/checklist-items`, { data: { label: "통과 조건", required: true } })).ok(),
-    ).toBeTruthy();
-    expect((await api.post(`${base}/problems/${id}/open`)).ok()).toBeTruthy();
-    return id;
+    return (await created.json()).id as number;
   }
   const soon = await openProblem("곧 마감 문제", new Date(Date.now() + 40 * 60_000));
   const past = await openProblem("마감 지난 문제", new Date(Date.now() - 36 * 3600_000));

@@ -29,15 +29,15 @@ test("강사가 다른 강사의 템플릿을 목록에서 찾아 자기 클래�
   const classId = (await classResponse.json()).id as number;
 
   const problemResponse = await api.post(`/api/backend/classroom/classes/${classId}/problems`, {
-    data: { title, description: "테스트가 통과해야 합니다.", submission_formats: ["source"] },
+    data: {
+      title,
+      description: "테스트가 통과해야 합니다.",
+      submission_formats: ["source"],
+      checklist_items: [{ label: "테스트가 통과한다", required: true }],
+    },
   });
   expect(problemResponse.ok()).toBeTruthy();
   const problemId = (await problemResponse.json()).id as number;
-
-  await api.post(
-    `/api/backend/classroom/classes/${classId}/problems/${problemId}/checklist-items`,
-    { data: { label: "테스트가 통과한다", required: true } },
-  );
 
   const publishResponse = await api.post(
     `/api/backend/classroom/classes/${classId}/problems/${problemId}/publish-template`,

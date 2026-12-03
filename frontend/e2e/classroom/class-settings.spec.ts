@@ -260,15 +260,13 @@ test("채점 비용 예상표 — 문제가 있으면 그 문제의 항목 수�
     ["요구사항 열둘", 12],
   ] as const) {
     const created = await api.post(`/api/backend/classroom/classes/${classId}/problems`, {
-      data: { title, submission_formats: ["repository"] },
+      data: {
+        title,
+        submission_formats: ["repository"],
+        checklist_items: Array.from({ length: count }, (_, i) => ({ label: `항목 ${i + 1}`, required: true })),
+      },
     });
-    const problemId = (await created.json()).id as number;
-    for (let i = 0; i < count; i++) {
-      const item = await api.post(`/api/backend/classroom/classes/${classId}/problems/${problemId}/checklist-items`, {
-        data: { label: `항목 ${i + 1}`, required: true },
-      });
-      expect(item.ok()).toBeTruthy();
-    }
+    expect(created.ok()).toBeTruthy();
   }
   await page.goto(`/classes/${classId}/settings#scoring-method`);
   await page.getByTestId("vendor-key-openai-change").click();

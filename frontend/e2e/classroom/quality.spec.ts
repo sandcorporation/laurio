@@ -25,14 +25,19 @@ async function seed(page: Page, name: string, participants: { name: string; suff
   const problemId = (
     await (
       await api.post(`/api/backend/classroom/classes/${classId}/problems`, {
-        data: { title: "1주차", submission_formats: ["repository"] },
+        data: {
+          title: "1주차",
+          submission_formats: ["repository"],
+          checklist_items: [
+            { label: marker, required: true },
+            { label: `${marker}-extra`, required: false },
+          ],
+          open: true,
+        },
       })
     ).json()
   ).id as number;
   const base = `/api/backend/classroom/classes/${classId}/problems/${problemId}`;
-  await api.post(`${base}/checklist-items`, { data: { label: marker, required: true } });
-  await api.post(`${base}/checklist-items`, { data: { label: `${marker}-extra`, required: false } });
-  await api.post(`${base}/open`);
   const joinCode = (await (await api.get(`/api/backend/classroom/classes/${classId}`)).json()).join_code as string;
 
   for (const person of participants) {
