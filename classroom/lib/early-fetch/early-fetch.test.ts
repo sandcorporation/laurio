@@ -4,7 +4,7 @@ import { EARLY_MAX_AGE_MS, EARLY_STORE_KEY, earlyFetchScript, earlyPathsFor } fr
 import { takeEarlyFetch } from "./take";
 
 // 스크립트는 브라우저의 `<head>` 에서 돈다 — 같은 본문을 가짜 window·fetch 로 돌려 무엇을 보내는지 본다.
-function runScript(pathname: string): { sent: string[]; window: Record<string, unknown> } {
+function runScript(pathname: string, search?: string): { sent: string[]; window: Record<string, unknown> } {
   const sent: string[] = [];
   const window: Record<string, unknown> = {};
   const fetchFake = (url: string, init: RequestInit) => {
@@ -12,7 +12,7 @@ function runScript(pathname: string): { sent: string[]; window: Record<string, u
     sent.push(url);
     return Promise.resolve(new Response("{}"));
   };
-  new Function("window", "location", "fetch", earlyFetchScript())(window, { pathname }, fetchFake);
+  new Function("window", "location", "fetch", earlyFetchScript())(window, search === undefined ? { pathname } : { pathname, search }, fetchFake);
   return { sent, window };
 }
 
@@ -23,6 +23,53 @@ describe("earlyFetchScript", () => {
       expect(runScript(pathname).sent).toEqual(earlyPathsFor(pathname));
     },
   );
+
+  it.each([
+    ["/classes/7", "?tab=instructors"],
+    ["/classes/7", "?tab=participants"],
+    ["/classes/7", "?x=1&tab=participants"],
+  ])("%s%s — 쿼리까지 보고 보내는 것이 브라우저와 earlyPathsFor 가 같다", (pathname, search) => {
+    expect(runScript(pathname, search).sent).toEqual(earlyPathsFor(pathname, search));
+  });
+
+  it("강사 탭은 강사 명단·초대를, 참여자 탭은 격자를 클래스 상세의 세 요청에 더해 보낸다", () => {
+    const base = ["/api/backend/feedback/permission", "/api/backend/classroom/classes/12", "/api/backend/classroom/classes/12/problems", "/api/backend/classroom/classes/12/recent-attempts"];
+    expect(runScript("/classes/12", "?tab=instructors").sent).toEqual([
+      ...base,
+      "/api/backend/classroom/classes/12/instructors",
+      "/api/backend/classroom/classes/12/co-instructor-invites",
+    ]);
+    expect(runScript("/classes/12", "?tab=participants").sent).toEqual([...base, "/api/backend/classroom/classes/12/roster-grid"]);
+    expect(runScript("/classes/12", "?tab=participantsx").sent).toEqual(base);
+    expect(runScript("/classes/12", "").sent).toEqual(base);
+  });
+
+  it("문제 화면은 번호가 둘이다 — 클래스와 문제 번호가 각자 자리에 들어간다", () => {
+    expect(runScript("/classes/12/problems/34").sent).toEqual([
+      "/api/backend/feedback/permission",
+      "/api/backend/classroom/classes/12",
+      "/api/backend/classroom/classes/12/scoring-models",
+      "/api/backend/classroom/classes/12/problems/34",
+      "/api/backend/classroom/classes/12/scoring-cost?problem_id=34",
+    ]);
+    expect(runScript("/classes/12/problems/34/submit").sent).toEqual([
+      "/api/backend/feedback/permission",
+      "/api/backend/classroom/classes/12/problems/34/mine",
+    ]);
+    expect(runScript("/classes/12/problems/new").sent).toEqual([
+      "/api/backend/feedback/permission",
+      "/api/backend/classroom/classes/12",
+      "/api/backend/classroom/classes/12/scoring-models",
+      "/api/backend/classroom/classes/12/scoring-cost",
+    ]);
+  });
+
+  it("알림 화면은 목록 첫 쪽을 보낸다 — 개수(unread-count)는 여전히 아니다", () => {
+    expect(runScript("/notifications").sent).toEqual([
+      "/api/backend/feedback/permission",
+      "/api/backend/notifications/me?classroom_only=true",
+    ]);
+  });
 
   it("클래스 상세는 클래스·문제·최근 시도를, 헤더 둘과 함께 한 번씩 보낸다", () => {
     expect(runScript("/classes/12").sent).toEqual([
@@ -42,7 +89,33 @@ describe("earlyFetchScript", () => {
   });
 
   it("규칙에 없는 화면은 헤더의 제보 권한만 보낸다", () => {
-    expect(runScript("/notifications").sent).toEqual(["/api/backend/feedback/permission"]);
+    expect(runScript("/templates").sent).toEqual(["/api/backend/feedback/permission"]);
+  });
+
+  it("규칙 표는 고정 문자열이고, 경로에 들어가는 조각은 숫자뿐이며, 탭은 정해진 값만 본다 — 쿼리 문자열을 경로에 붙이지 않는다", () => {
+    const sent = runScript("/classes/12", "?tab=instructors&next=%2Fevil%3Fx%3D1&q=<script>").sent;
+    expect(sent.every((path) => /^\/api\/backend\/[a-z\-/]+(\/\d+)*(\/[a-z\-]+)*(\?(classroom_only=true|problem_id=\d+))?$/.test(path))).toBe(true);
+    expect(sent.join()).not.toContain("evil");
+    // 번호 자리에 숫자가 아닌 것이 오면 어떤 규칙도 맞지 않는다.
+    expect(runScript("/classes/12abc/problems/3x").sent).toEqual(["/api/backend/feedback/permission"]);
+    expect(runScript("/classes/12/problems/34/../../x").sent).toEqual(["/api/backend/feedback/permission"]);
+    // JSON 안의 `<` 는 이스케이프된 채로 문서에 실린다.
+    expect(earlyFetchScript()).not.toContain("</");
+  });
+
+  it("문서를 다시 읽으면(새 로그인·사용자 바뀜 뒤) 이전 문서의 미리 받은 응답은 남지 않는다 — 저장소가 매번 새로 만들어진다", async () => {
+    const window: Record<string, unknown> = {};
+    const first = new Response('{"user":"A"}');
+    const run = (pathname: string, response: Response) =>
+      new Function("window", "location", "fetch", earlyFetchScript())(window, { pathname }, () => Promise.resolve(response));
+    run("/notifications", first);
+    const stale = window[EARLY_STORE_KEY] as Record<string, unknown>;
+    expect(Object.keys(stale)).toContain("/api/backend/notifications/me?classroom_only=true");
+    run("/notifications", new Response('{"user":"B"}'));
+    const fresh = window[EARLY_STORE_KEY] as Record<string, { p: Promise<Response> }>;
+    expect(fresh).not.toBe(stale);
+    const taken = await fresh["/api/backend/notifications/me?classroom_only=true"].p;
+    expect(await taken.json()).toEqual({ user: "B" });
   });
 
   it("fetch 가 던져도 화면을 깨지 않는다", () => {

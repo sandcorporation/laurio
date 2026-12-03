@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 #
 # 에이전트 채점 실행기(#999) — Claude Code·Codex CLI 를 고정 버전으로 담고, 실행 틀
 # (`backend/scoring/agent_runner.py`, 표준 라이브러리만)이 HTTP 로 실행을 받는다. 키·자격증명은 없다 — 실행마다

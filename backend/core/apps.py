@@ -45,6 +45,15 @@ class CoreConfig(AppConfig):
 
         register(check_source_converters, BOOT_CHECK_TAG)
 
+        # 요청 범위 시계(#1575, core/clock.py) — `ClockOverride` 가 바뀌면 열린 범위를 비운다.
+        from django.db.models.signals import post_delete, post_save
+
+        from .clock import invalidate_request_scope
+        from .models import ClockOverride
+
+        post_save.connect(invalidate_request_scope, sender=ClockOverride, dispatch_uid="clock_override_save")
+        post_delete.connect(invalidate_request_scope, sender=ClockOverride, dispatch_uid="clock_override_delete")
+
         # 모든 로그 레코드에 요청 id 를 붙인다(2026-09-21, core/request_id.py).
         from .request_id import install_log_record_factory
 

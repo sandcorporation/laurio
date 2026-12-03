@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { classroomApi, establishClassroomSession } from "./lib/cross-app-session";
+import { createClassScene, expectScenesIsolated, okJson, registerScenes, sceneSession } from "./lib/scene";
 
 // 강의실 클래스 상세 — 지난 소유권 안내(넘겨받음·거절)를 걷을 때 그 안에 있던 초점이 BODY 로 떨어지지 않는다(#1525 ①).
 // 20초 뒤 걷기는 시계를 앞당겨 보고, 새 이전 요청이 와서 걷는 길은 실제 신호로 본다.
@@ -10,33 +11,41 @@ const viewports = [
   { width: 390, height: 844 },
 ];
 
-/** 소유자(seed)가 클래스를 만들고 공동 강사(`${seed}-helper`)가 초대를 수락한 뒤 소유자가 이전 요청을 보낸다. 쿠키는 공동 강사 쪽. */
-async function classWithRequestForHelper(page: Page, seed: string) {
-  await establishClassroomSession(page, seed);
-  const ownerApi = classroomApi(page);
-  const classId = (
-    await (await ownerApi.post("/api/backend/classroom/classes", { data: { name: `지난 안내 ${seed}`, instructor_display_name: "김소유" } })).json()
-  ).id as number;
-  const token = (await (await ownerApi.post(`/api/backend/classroom/classes/${classId}/co-instructor-invites`)).json()).token as string;
-  await page.context().clearCookies();
-  await establishClassroomSession(page, `${seed}-helper`);
-  const accepted = await classroomApi(page).post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
-    data: { display_name: "박조교" },
-  });
-  expect(accepted.ok()).toBeTruthy();
-  await page.context().clearCookies();
-  await establishClassroomSession(page, seed);
-  const roster = (await (await classroomApi(page).get(`/api/backend/classroom/classes/${classId}/instructors`)).json()) as {
-    co_instructor_id: number | null;
-  }[];
-  const coId = roster.find((row) => row.co_instructor_id !== null)!.co_instructor_id;
-  const requested = await classroomApi(page).post(`/api/backend/classroom/classes/${classId}/ownership-transfers`, {
-    data: { co_instructor_id: coId },
-  });
-  expect(requested.ok()).toBeTruthy();
-  await page.context().clearCookies();
-  await establishClassroomSession(page, `${seed}-helper`);
-  return { classId, coId: coId as number };
+// 장면 — 소유자(seed)가 클래스를 만들고 공동 강사(`${seed}-helper`)가 초대를 수락한 뒤 소유자가 이전 요청을 보낸다. 시험마다 자기
+// 클래스라(계정·클래스가 모두 다르다) 한 시험의 거절·수락이 다른 시험에 새지 않는다. 파일 범위 `beforeAll` 에서 동시에 짓고,
+// 시험은 화면을 여는 공동 강사로 로그인만 한다.
+const KINDS = ["timer", "key", "outside", "new", "new-owner", "keyadded", "keyerr", "keygone"] as const;
+const SCENE_KEYS = viewports.flatMap((viewport) => KINDS.map((kind) => `${kind}-${viewport.width}`));
+
+async function buildRequestScene(seed: string) {
+  const owner = await sceneSession(seed);
+  const { classId } = await createClassScene(owner, seed, `지난 안내 ${seed}`);
+  const { token } = await okJson<{ token: string }>(
+    await owner.post(`/api/backend/classroom/classes/${classId}/co-instructor-invites`),
+  );
+  const helper = await sceneSession(`${seed}-helper`);
+  await okJson(
+    await helper.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, { data: { display_name: "박조교" } }),
+  );
+  await helper.dispose();
+  const roster = await okJson<{ co_instructor_id: number | null }[]>(
+    await owner.get(`/api/backend/classroom/classes/${classId}/instructors`),
+  );
+  const coId = roster.find((row) => row.co_instructor_id !== null)!.co_instructor_id as number;
+  await okJson(
+    await owner.post(`/api/backend/classroom/classes/${classId}/ownership-transfers`, { data: { co_instructor_id: coId } }),
+  );
+  await owner.dispose();
+  return { seed, classId, coId };
+}
+
+const scenes = registerScenes("past", SCENE_KEYS, (_key, seed) => buildRequestScene(seed), 4);
+
+/** 이 시험의 장면을 받아 공동 강사(`${seed}-helper`)로 로그인한다 — 그 쿠키가 화면을 연다. */
+async function classWithRequestForHelper(page: Page, key: string) {
+  const scene = scenes[key];
+  await establishClassroomSession(page, `${scene.seed}-helper`);
+  return scene;
 }
 
 async function openWithStream(page: Page, url: string) {
@@ -45,11 +54,14 @@ async function openWithStream(page: Page, url: string) {
   await stream;
 }
 
+test("장면마다 클래스·계정이 달라 시험끼리 상태가 새지 않는다", () => {
+  expectScenesIsolated(scenes);
+});
+
 for (const viewport of viewports) {
   test(`${viewport.width}px — 거절 안내는 20초 뒤 걷히고 초점은 제목이 받는다`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    const seed = `past-timer-${viewport.width}-${test.info().workerIndex}-${Date.now()}`;
-    const { classId } = await classWithRequestForHelper(page, seed);
+    const { classId } = await classWithRequestForHelper(page, `timer-${viewport.width}`);
     await page.clock.install();
     await openWithStream(page, `/classes/${classId}`);
     await page.getByTestId("ownership-transfer-decline").click();
@@ -63,8 +75,7 @@ for (const viewport of viewports) {
 
   test(`${viewport.width}px — 채점 키 안내는 20초가 지나도 걷히지 않고 초점도 그대로, 닫으면 제목이 초점을 받는다`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    const seed = `past-key-${viewport.width}-${test.info().workerIndex}-${Date.now()}`;
-    const { classId } = await classWithRequestForHelper(page, seed);
+    const { classId } = await classWithRequestForHelper(page, `key-${viewport.width}`);
     await page.clock.install();
     await openWithStream(page, `/classes/${classId}`);
     await page.getByTestId("ownership-transfer-accept").click();
@@ -84,8 +95,7 @@ for (const viewport of viewports) {
 
   test(`${viewport.width}px — 초점이 안내 밖이면 거절 안내를 걷어도 초점을 빼앗지 않는다`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    const seed = `past-outside-${viewport.width}-${test.info().workerIndex}-${Date.now()}`;
-    const { classId } = await classWithRequestForHelper(page, seed);
+    const { classId } = await classWithRequestForHelper(page, `outside-${viewport.width}`);
     await page.clock.install();
     await openWithStream(page, `/classes/${classId}`);
     await page.getByTestId("ownership-transfer-decline").click();
@@ -100,8 +110,7 @@ for (const viewport of viewports) {
 
   test(`${viewport.width}px — 거절 안내에 초점이 있을 때 새 이전 요청이 오면 새 요청 카드가 초점을 받는다`, async ({ page, browser }) => {
     await page.setViewportSize(viewport);
-    const seed = `past-new-${viewport.width}-${test.info().workerIndex}-${Date.now()}`;
-    const { classId } = await classWithRequestForHelper(page, seed);
+    const { seed, classId } = await classWithRequestForHelper(page, `new-${viewport.width}`);
     await openWithStream(page, `/classes/${classId}`);
     await page.getByTestId("ownership-transfer-decline").click();
     const note = page.getByRole("status").filter({ has: page.getByTestId("ownership-transfer-declined-note") });
@@ -127,8 +136,7 @@ for (const viewport of viewports) {
 
   test(`${viewport.width}px — 넘겨받은 안내에 초점이 있을 때 새 이전 요청을 보내면 제목이 초점을 받는다`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    const seed = `past-new-owner-${viewport.width}-${test.info().workerIndex}-${Date.now()}`;
-    const { classId } = await classWithRequestForHelper(page, seed);
+    const { classId } = await classWithRequestForHelper(page, `new-owner-${viewport.width}`);
     await openWithStream(page, `/classes/${classId}`);
     await page.getByTestId("ownership-transfer-accept").click();
     await expect(page.getByTestId("ownership-transfer-accepted-note")).toBeVisible();
@@ -153,8 +161,7 @@ for (const viewport of viewports) {
 for (const viewport of viewports) {
   test(`${viewport.width}px — 다른 탭에서 키를 넣고 다시 불러오면 키 안내가 걷히고 완료를 한 번 알리며 초점은 제목이 받는다`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    const seed = `past-keyadded-${viewport.width}-${test.info().workerIndex}-${Date.now()}`;
-    const { classId } = await classWithRequestForHelper(page, seed);
+    const { classId } = await classWithRequestForHelper(page, `keyadded-${viewport.width}`);
     await openWithStream(page, `/classes/${classId}`);
     await page.getByTestId("ownership-transfer-accept").click();
     await expect(page.getByRole("link", { name: "채점 키 넣기" })).toBeVisible();
@@ -178,8 +185,7 @@ for (const viewport of viewports) {
 for (const viewport of viewports) {
   test(`${viewport.width}px — 다시 불러오기가 한 번 실패한 뒤 회복해도 키 안내가 걷히고 완료를 알린다`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    const seed = `past-keyerr-${viewport.width}-${test.info().workerIndex}-${Date.now()}`;
-    const { classId } = await classWithRequestForHelper(page, seed);
+    const { classId } = await classWithRequestForHelper(page, `keyerr-${viewport.width}`);
     await openWithStream(page, `/classes/${classId}`);
     await page.getByTestId("ownership-transfer-accept").click();
     await expect(page.getByRole("link", { name: "채점 키 넣기" })).toBeVisible();
@@ -202,8 +208,7 @@ for (const viewport of viewports) {
 
   test(`${viewport.width}px — 다른 탭에서 키를 지우면 지난 완료 status 가 비워진다`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    const seed = `past-keygone-${viewport.width}-${test.info().workerIndex}-${Date.now()}`;
-    const { classId } = await classWithRequestForHelper(page, seed);
+    const { classId } = await classWithRequestForHelper(page, `keygone-${viewport.width}`);
     await openWithStream(page, `/classes/${classId}`);
     await page.getByTestId("ownership-transfer-accept").click();
     await expect(page.getByRole("link", { name: "채점 키 넣기" })).toBeVisible();

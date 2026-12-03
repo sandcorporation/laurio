@@ -456,7 +456,7 @@ def _pass_rate(passed_count: int, member_count: int, submissions) -> float | Non
 
 
 def _problem_stats(
-    problem: Problem, active_member_ids: set[int], *, submissions=None
+    problem: Problem, active_member_ids: set[int], *, submissions=None, checklist_items=None
 ) -> tuple[int, int | None, int, float | None]:
     """(passed_count, perfect_count, member_count, pass_rate) — 분모는 `active_member_ids`의 크기,
     분자는 그중 이 문제를 한 번이라도 통과한 사람 수다(#289). `perfect_count` 는 그중 한 번이라도
@@ -467,7 +467,8 @@ def _problem_stats(
     된다."""
 
     member_count = len(active_member_ids)
-    checklist_items = list(problem.checklist_items.all())
+    if checklist_items is None:
+        checklist_items = list(problem.checklist_items.all())
     has_advanced = Problem.has_advanced_items(checklist_items)
     if not active_member_ids:
         return 0, (0 if has_advanced else None), 0, None
@@ -683,10 +684,13 @@ def _serialize_problem(
     last_submitted_at, participant_attempt_count = submission_marks_by_problem.get(problem.id, (None, 0))
     if active_member_ids is None:
         active_member_ids = _active_member_ids(class_obj)
+    # 체크리스트는 한 번만 읽어 통계·전이·응답이 같이 쓴다(전에는 문제 하나에 세 번 물었다, #1575).
+    checklist_items = list(problem.checklist_items.all())
     passed_count, perfect_count, member_count, pass_rate = _problem_stats(
         problem,
         active_member_ids,
         submissions=None if submissions_by_problem is None else submissions_by_problem.get(problem.id, []),
+        checklist_items=checklist_items,
     )
     live_template = (
         _live_problem_template(problem)
@@ -695,7 +699,6 @@ def _serialize_problem(
     )
     effective_model = problem.effective_model()
     effective_reasoning_effort = problem.effective_reasoning_effort()
-    checklist_items = list(problem.checklist_items.all())
     return ProblemOut(
         id=problem.id,
         classroom_id=problem.classroom_id,
@@ -726,7 +729,7 @@ def _serialize_problem(
         deletable=_problem_deletable(problem, class_obj, blocking_problem_ids=blocking_problem_ids),
         available_transitions=[
             ProblemTransitionOut(name=t.name, to_state=t.to_state, blocked_reason=t.blocked_reason)
-            for t in available_transitions(problem, class_obj)
+            for t in available_transitions(problem, class_obj, checklist_items=checklist_items)
         ],
         contest=_contest_out(problem),
         instructor_note=problem.instructor_note,

@@ -33,6 +33,11 @@
 `scripts/check_test_clock.py` 가 커밋 훅과 PR 검사(static)에서 막는다. 실제 시각이어야 하는 것(TLS
 인증서 유효기간, 벽시계로 세는 운영 지표 기록기)만 그 줄 끝에 `# noqa: TID251 - <까닭>`.
 
+**요청 안에서 `Clock.now()` 는 `ClockOverride` 행을 한 번만 읽는다**(#1575 여섯째, `core/clock.py` 의 `ClockRequestScopeMiddleware`).
+행이 비었거나 값이 없으면 부를 때마다 `timezone.now()` 를 새로 읽고, 값이 있으면 그 값이다 — 시각의 뜻은 그대로다.
+요청 밖(시험 본문·스캔)은 부를 때마다 읽는다. 요청 **한가운데서** 행을 `.update()`(신호 없음)로 바꾸면 그 요청은 처음 본
+값을 본다 — 모델 `save`·`delete` 는 범위를 비운다. 시험은 요청 사이에서만 시계를 만진다.
+
 **시험은 앱 폴더에 산다**(#1087). 세 자리다:
 
 | 자리 | 무엇 | 주소(`ROOT_URLCONF`) |

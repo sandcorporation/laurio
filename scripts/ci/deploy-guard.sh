@@ -216,10 +216,7 @@ fi
 
 # ── 완전한 설정으로는 뜨는가 ────────────────────────────────────────────────────
 step "완전한 production 설정으로는 뜬다"
-for _ in 1 2 3; do
-  docker image inspect "$curl_image" >/dev/null 2>&1 && break
-  docker pull -q "$curl_image" >/dev/null 2>&1 || sleep 3
-done
+bash scripts/ci/pull.sh "$curl_image" || fail "점검용 curl 이미지를 받지 못했다"
 # 띄운 컨테이너의 망에 붙은 curl. 125(docker 자신의 실패)는 잠깐 뒤 다시.
 c() {
   local rc

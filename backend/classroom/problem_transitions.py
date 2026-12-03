@@ -125,22 +125,40 @@ class TransitionAvailability:
     blocked_reason: str | None = None
 
 
-def _blocked_reason(edge: ProblemTransition, *, problem: Problem, class_obj: Class) -> str | None:
+def _blocked_reason(
+    edge: ProblemTransition, *, problem: Problem, class_obj: Class, checklist_items=None
+) -> str | None:
     if class_obj.archived_at is not None:
         return BLOCKED_ARCHIVED
-    if edge.requires_required_item and not has_required_item(problem):
-        return BLOCKED_NO_REQUIRED_ITEM
+    if edge.requires_required_item:
+        # 호출부가 이미 읽은 체크리스트가 있으면 그것으로 센다 — 같은 판정(`grade == REQUIRED` 가 하나라도)을
+        # 문제마다 `.exists()` 로 다시 묻지 않는다(#1575).
+        has_required = (
+            has_required_item(problem)
+            if checklist_items is None
+            else any(item.grade == ChecklistGrade.REQUIRED for item in checklist_items)
+        )
+        if not has_required:
+            return BLOCKED_NO_REQUIRED_ITEM
     return None
 
 
-def available_transitions(problem: Problem, class_obj: Class) -> list[TransitionAvailability]:
+def available_transitions(
+    problem: Problem, class_obj: Class, *, checklist_items=None
+) -> list[TransitionAvailability]:
     """이 문제가 지금 상태에서 나갈 수 있는 전이들과 각자 막힌 이유(#440) —
     강사용 문제 응답이 그대로 싣는다. 수정 화면은 이 목록으로 버튼과 안내를
-    그리고, 화면 안에서 상태별 버튼을 다시 계산하지 않는다."""
+    그리고, 화면 안에서 상태별 버튼을 다시 계산하지 않는다.
+
+    `checklist_items` 는 호출부가 이 문제에서 이미 읽은 체크리스트 전체다(없으면 필요할 때 묻는다)."""
 
     return [
         TransitionAvailability(
-            name=name, to_state=edge.to_state, blocked_reason=_blocked_reason(edge, problem=problem, class_obj=class_obj)
+            name=name,
+            to_state=edge.to_state,
+            blocked_reason=_blocked_reason(
+                edge, problem=problem, class_obj=class_obj, checklist_items=checklist_items
+            ),
         )
         for name, edge in PROBLEM_TRANSITIONS.items()
         if edge.from_state == problem.status

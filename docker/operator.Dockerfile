@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-
 # 운영자 앱(#63, ADR-0019/0021) 이미지. docker/frontend.Dockerfile과 같은
 # 세 스테이지 구조를 그대로 따른다 — 두 앱이 같은 워크스페이스 멤버라서 install
 # 레이어까지 동일하다. 차이는 어느 앱 디렉터리에서 build/dev를 도는지뿐이다.

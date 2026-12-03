@@ -51,17 +51,19 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      - run: bash scripts/ci/docker-ready.sh
       # Playwright 이미지(1.4GB)는 잡 첫머리에서 배경으로 받기 시작한다(#1572) — 스택이 17초면 떠서 스택 뒤에 받으면 받기(19~23초)가 시험 시작을 늦췄다.
       # e2e.sh 의 받기는 이미 받는 중이면 그 받기에 붙고 받았으면 곧바로 끝난다. 이미지가 없으면 e2e.sh 가 다시 받는다.
       - if: inputs.prebuilt
         name: Playwright 이미지 미리 받기(배경)
         run: |
           img=$(python3 scripts/ci/playwright_image.py)
-          nohup docker pull -q "$img" >/tmp/playwright-pull.log 2>&1 &
+          CODEMIT_PULL_LIMIT=120 nohup bash scripts/ci/pull.sh "$img" >/tmp/playwright-pull.log 2>&1 &
       # 이미지는 레지스트리에서 받는다(#1572) — 이 프로젝트가 쓰는 앱만(e2e.sh 의 앱 고르기와 같다): public→backend·frontend, operator→backend·operator,
       # classroom→backend·frontend·classroom. 못 받으면(포크 PR 의 새 이미지) e2e.sh 가 직접 굽는다.
       - id: imgs
         name: 이미지 받기(e2e-images.sh)
+        timeout-minutes: 5
         if: inputs.prebuilt
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,8 +74,6 @@ jobs:
           # shellcheck disable=SC2086
           if bash scripts/ci/e2e-images.sh get $apps; then echo "prebuilt=1" >>"$GITHUB_OUTPUT"; else echo "::warning::미리 구운 이미지를 못 받았다 — 직접 굽는다"; fi
       # 직접 굽는 길(매시 전체 e2e) — 이미지 층 캐시는 복원만 한다(저장은 release-cache.yml)
-      - if: ${{ !inputs.prebuilt }}
-        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
       - if: ${{ !inputs.prebuilt }}
         run: mkdir -p /tmp/bk && cd /tmp/bk && mkdir -p backend frontend operator classroom ci
       - id: bk-keys
