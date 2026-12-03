@@ -32,14 +32,14 @@ describe("내 클래스", () => {
     expect(screen.queryByTestId("classroom-home-heading-note")).toBeNull();
 
     // 가르치는 행 — 참여자(강사 제외) 0명 · 문제 1개, 제출이 없으니 달성률은 「—」.
-    const ownRow = screen.getByTestId("classroom-row-11");
+    const ownRow = await screen.findByTestId("classroom-row-11");
     expect(within(ownRow).getByTestId("classroom-row-11-stats")).toHaveTextContent(/^참여자 0명 · 문제 1개$/);
     expect(within(ownRow).getByTestId("classroom-row-11-rate")).toHaveTextContent("—");
     expect(within(ownRow).getByTestId("classroom-row-11-open")).toHaveTextContent(/^열기$/);
     expect(screen.getByTestId("classroom-row-12-co-instructor-badge")).toBeVisible();
 
     // 참여 중 행 — 「강사 … · 문제 2개」, 「0/2 통과」, 「문제 풀기」는 참여자 화면으로.
-    const joinedRow = screen.getByTestId("classroom-joined-row-21");
+    const joinedRow = await screen.findByTestId("classroom-joined-row-21");
     expect(joinedRow).toHaveTextContent("강사 박지훈 · 문제 2개");
     expect(within(joinedRow).getByTestId("classroom-joined-row-21-progress")).toHaveTextContent("0/2");
     expect(within(joinedRow).getByTestId("classroom-joined-row-21-solve")).toHaveAttribute("href", "/classes/21/problems/mine");

@@ -1,5 +1,5 @@
 // e2e `submissions-status`·`submission-list-names` 에서 옮긴 화면 단언(ADR-0086) — 문제 하나의 제출 현황.
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -59,7 +59,8 @@ describe("제출 현황", () => {
       klass: { has_openai_key: true },
     });
 
-    expect(await screen.findByTestId("submissions-stat-passed")).toHaveTextContent("1/2");
+    // 분모(참여자 수)는 명단 응답에서 온다 — 칸이 선 뒤 글이 채워질 때까지 기다린다.
+    await waitFor(() => expect(screen.getByTestId("submissions-stat-passed")).toHaveTextContent("1/2"));
     expect(within(screen.getByTestId("submissions-stat-passed")).getByText("1/2")).toHaveClass("text-success");
     expect(screen.getByTestId("submissions-stat-attempts")).toHaveTextContent("2");
     // 최신 시도 한 줄 — 두 번째 시도.
@@ -105,7 +106,7 @@ describe("제출 현황", () => {
       items: [checklistItem({ id: 11, label: "필수" }), checklistItem({ id: 12, label: "심화", grade: "optional", required: false })],
     });
 
-    expect(await screen.findByTestId("submissions-stat-passed")).toHaveTextContent("1/1");
+    await waitFor(() => expect(screen.getByTestId("submissions-stat-passed")).toHaveTextContent("1/1"));
     expect(screen.getByTestId("submissions-stat-perfect")).toHaveTextContent("1/1");
     const list = screen.getByTestId("problem-submissions-list");
     expect(list.querySelectorAll('[data-stamp="perfect"]')).toHaveLength(1);

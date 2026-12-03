@@ -24,7 +24,7 @@ describe("클래스 삭제 확인", () => {
     const user = userEvent.setup();
     openSettings();
 
-    await user.click(await screen.findByTestId("delete-class-open"));
+    await user.click(await screen.findByRole("button", { name: "클래스 삭제" }));
     // 지워질 것(문제 1개·체크리스트 1개·참여자 0명)을 먼저 보여준다.
     expect(screen.getByTestId("delete-class-warning")).toHaveTextContent("문제 1개");
     expect(screen.getByTestId("delete-class-warning")).toHaveTextContent("체크리스트 항목 1개");
@@ -77,7 +77,7 @@ describe("클래스 삭제 확인", () => {
       return new Response(null, { status: 204 });
     });
 
-    await user.click(await screen.findByTestId("delete-class-open"));
+    await user.click(await screen.findByRole("button", { name: "클래스 삭제" }));
     await user.type(screen.getByTestId("delete-class-confirm-input"), "삭제 뒤 초점");
     screen.getByTestId("delete-class-confirm").focus();
     await user.keyboard("{Enter}");
