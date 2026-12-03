@@ -22,16 +22,17 @@ from django.conf import settings
 REPO_ROOT = settings.BASE_DIR.parent
 
 FAKE_DEPLOY = r"""#!/bin/sh
-# git 을 띄우지 않고 HEAD 를 읽는다 — 가짜는 단계마다 불려서 git 프로세스가 시험 CPU 한도(1초)의 대부분이었다
-head() { h=$(cat .git/HEAD); case "$h" in "ref: "*) h=$(cat ".git/${h#ref: }") ;; esac; echo "$h"; }
+# HEAD 를 셸 내장으로만 읽어 `h`(해시)와 `short`(앞 4자)에 둔다 — 가짜는 단계마다 불려서, 띄우는 프로세스가
+# 하나만 있어도(git·cat·cut·서브셸) 시험 CPU 한도(1초)에서 크게 보인다
+read -r h < .git/HEAD; case "$h" in "ref: "*) read -r h < ".git/${h#ref: }" ;; esac
+short=${h%"${h#????}"}
 cmd="$2"; arg="${3:-}"
-head=$(head)
-echo "${cmd}${arg:+ $arg}@$(echo "$head" | cut -c1-4)" >> "$FAKE_CALLS"
-if [ "$head" = "${FAKE_BAD:-}" ] && [ "${FAKE_FAIL:-}" = "${cmd}${arg:+ $arg}" ]; then exit 1; fi
+echo "${cmd}${arg:+ $arg}@$short" >> "$FAKE_CALLS"
+if [ "$h" = "${FAKE_BAD:-}" ] && [ "${FAKE_FAIL:-}" = "${cmd}${arg:+ $arg}" ]; then exit 1; fi
 case "$cmd" in
   plan)
     printf 'DEPLOY_ANY=%s\nBUILD_BACKEND=%s\nBUILD_FRONTEND=false\nBUILD_OPERATOR=false\nBUILD_CLASSROOM=false\nBUILD_SEARCH=false\nBUILD_PGBOUNCER=false\nBUILD_AGENT_GRADER=false\nPLANNED_COMMIT=%s\n' \
-      "${FAKE_ANY:-true}" "${FAKE_ANY:-true}" "$head" > .jenkins-prod-plan ;;
+      "${FAKE_ANY:-true}" "${FAKE_ANY:-true}" "$h" > .jenkins-prod-plan ;;
   rollback-plan)
     target=$(cat .jenkins-prod-deployed)
     sed "s/^PLANNED_COMMIT=.*/PLANNED_COMMIT=$target/" .jenkins-prod-plan > .p && mv .p .jenkins-prod-plan
@@ -43,15 +44,16 @@ exit 0
 
 # 실패 판정은 `docker`·`curl` 하위 명령의 이름으로 — ready / health / ping / settings / curl
 FAKE_TOOL = r"""#!/bin/sh
-# git 을 띄우지 않고 HEAD 를 읽는다 — 가짜는 단계마다 불려서 git 프로세스가 시험 CPU 한도(1초)의 대부분이었다
-head() { h=$(cat .git/HEAD); case "$h" in "ref: "*) h=$(cat ".git/${h#ref: }") ;; esac; echo "$h"; }
-h=$(head)
+# HEAD 를 셸 내장으로만 읽어 `h`(해시)와 `short`(앞 4자)에 둔다 — 가짜는 단계마다 불려서, 띄우는 프로세스가
+# 하나만 있어도(git·cat·cut·서브셸) 시험 CPU 한도(1초)에서 크게 보인다
+read -r h < .git/HEAD; case "$h" in "ref: "*) read -r h < ".git/${h#ref: }" ;; esac
+short=${h%"${h#????}"}
 case "$*" in
   *"--config -"*)
     # 운영 경보(ops-alert.sh) — 설정(표준 입력, 주소)과 명령줄을 따로 남긴다
     cfg="$(cat)"
     { echo "stdin: $cfg"; echo "argv: $*"; } >> "$FAKE_ALERTS"
-    echo "$TOOL alert@$(echo "$h" | cut -c1-4)" >> "$FAKE_CALLS"
+    echo "$TOOL alert@$short" >> "$FAKE_CALLS"
     # FAKE_ALERT_FAIL: 1 이면 모두 실패, 아니면 그 문자열이 주소 줄에 든 호출만 실패
     case "${FAKE_ALERT_FAIL:-}" in
       "") ;;
@@ -65,7 +67,7 @@ case "$*" in
   *check_required_settings*) step=settings ;;
   *) step="$TOOL" ;;
 esac
-echo "$TOOL $step@$(echo "$h" | cut -c1-4)" >> "$FAKE_CALLS"
+echo "$TOOL $step@$short" >> "$FAKE_CALLS"
 if [ "$h" = "${FAKE_BAD:-}" ] && [ "${FAKE_FAIL:-}" = "$step" ]; then
   [ "$step" = settings ] && echo "celery-worker SUPPORT_EMAIL: 비어 있음" && echo "Traceback: 이 줄은 옮기지 않는다"
   exit 1
@@ -121,7 +123,9 @@ def prod(tmp_path):
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "FAKE_CALLS": str(calls),
         "FAKE_ALERTS": str(tmp_path / "alerts"),
-        "CODEMIT_POSTDEPLOY_INTERVAL": "0",
+        # 한도 0 · 간격 1 — 실패한 항목은 한 번 보고 바로 포기한다(`초 + 간격 > 마감`, 재우지 않는다). 간격을 0 으로 두면
+        # 벽시계 초가 넘어갈 때까지 쉬지 않고 다시 확인해 CPU 를 1초 가까이 태운다(#1597). 다시 보는 것은 아래 시간 한도 시험이 본다.
+        "CODEMIT_POSTDEPLOY_INTERVAL": "1",
         "CODEMIT_POSTDEPLOY_SECONDS": "0",
     }
 
