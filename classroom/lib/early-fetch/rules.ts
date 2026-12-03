@@ -19,8 +19,10 @@ export const EARLY_STORE_KEY = "__codemitEarly";
 export const EARLY_MAX_AGE_MS = 10_000;
 
 type Rule = {
-  /** `location.pathname` 과 맞는 정규식 원문. 캡처 그룹은 `$1` 로 경로에 들어간다. */
+  /** `location.pathname` 과 맞는 정규식 원문. 캡처 그룹은 `$1`·`$2` 로 경로에 들어간다. */
   pattern: string;
+  /** 있으면 `location.search` 도 이 정규식과 맞아야 한다 — 같은 경로에서 쿼리로 갈리는 화면(탭)용. */
+  search?: string;
   paths: string[];
 };
 
@@ -49,6 +51,19 @@ export const EARLY_RULES: Rule[] = [
       `${CLASS_API}/$1/members`,
     ],
   },
+  // 같은 `/classes/N` 에서 탭이 첫 마운트에 부르는 것 — 위 규칙(클래스·문제·최근 시도)에 더해 보낸다.
+  { pattern: "^/classes/(\\d+)$", search: "(^|[?&])tab=instructors(&|$)", paths: [`${CLASS_API}/$1/instructors`, `${CLASS_API}/$1/co-instructor-invites`] },
+  { pattern: "^/classes/(\\d+)$", search: "(^|[?&])tab=participants(&|$)", paths: [`${CLASS_API}/$1/roster-grid`] },
+  {
+    pattern: "^/classes/(\\d+)/problems/new$",
+    paths: [`${CLASS_API}/$1`, `${CLASS_API}/$1/scoring-models`, `${CLASS_API}/$1/scoring-cost`],
+  },
+  {
+    pattern: "^/classes/(\\d+)/problems/(\\d+)$",
+    paths: [`${CLASS_API}/$1`, `${CLASS_API}/$1/scoring-models`, `${CLASS_API}/$1/problems/$2`, `${CLASS_API}/$1/scoring-cost?problem_id=$2`],
+  },
+  { pattern: "^/classes/(\\d+)/problems/(\\d+)/submit$", paths: [`${CLASS_API}/$1/problems/$2/mine`] },
+  { pattern: "^/notifications$", paths: ["/api/backend/notifications/me?classroom_only=true"] },
   {
     pattern: "^/classes/(\\d+)/problems/mine$",
     paths: [`${CLASS_API}/$1/problems/mine`, CLASS_API, `${CLASS_API}/joined`, `${CLASS_API}/former-instructor`],
@@ -56,11 +71,13 @@ export const EARLY_RULES: Rule[] = [
 ];
 
 /** 경로 하나에 맞는 미리 보낼 GET 목록 — 인라인 스크립트가 브라우저에서 하는 일과 같다(시험용). */
-export function earlyPathsFor(pathname: string): string[] {
+export function earlyPathsFor(pathname: string, search: string = ""): string[] {
   const paths = [...SHARED_PATHS];
   for (const rule of EARLY_RULES) {
     const match = new RegExp(rule.pattern).exec(pathname);
-    if (match) paths.push(...rule.paths.map((path) => path.replace("$1", match[1] ?? "")));
+    if (match && (!rule.search || new RegExp(rule.search).test(search))) {
+      paths.push(...rule.paths.map((path) => path.replace(/\$(\d)/g, (_, index) => match[Number(index)] ?? "")));
+    }
   }
   return paths;
 }
@@ -70,9 +87,10 @@ export function earlyFetchScript(): string {
   const table = JSON.stringify({ shared: SHARED_PATHS, rules: EARLY_RULES }).replace(/</g, "\\u003c");
   return (
     `(function(){try{var t=${table};var s=window.${EARLY_STORE_KEY}={};var p=location.pathname;` +
+    `var q=location.search||"";` +
     `var go=function(u){try{s[u]={t:Date.now(),p:fetch(u,{cache:"no-store"})}}catch(e){}};` +
     `t.shared.forEach(go);` +
     `t.rules.forEach(function(r){var m=new RegExp(r.pattern).exec(p);` +
-    `if(m)r.paths.forEach(function(u){go(u.replace("$1",m[1]||""))})})}catch(e){}})();`
+    `if(m&&(!r.search||new RegExp(r.search).test(q)))r.paths.forEach(function(u){go(u.replace(/\\$(\\d)/g,function(_,i){return m[i]||""}))})})}catch(e){}})();`
   );
 }
