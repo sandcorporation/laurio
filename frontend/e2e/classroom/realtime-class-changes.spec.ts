@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { classroomApi, establishClassroomSession } from "./lib/cross-app-session";
+import { createClassScene, okJson, registerScenes, sceneSession } from "./lib/scene";
 import { tapSignals, untilQuiet } from "./lib/stream-signals";
 
 // 강의실 — 상대편이 한 일이 열어 둔 화면에 새로고침 없이 닿는다(#1447 10-1·10-2). 강사 탭은 초대 수락·소유권
@@ -22,12 +23,6 @@ async function createClass(page: Page, seed: string) {
   return (await created.json()).id as number;
 }
 
-async function createInvite(page: Page, classId: number) {
-  const invited = await classroomApi(page).post(`/api/backend/classroom/classes/${classId}/co-instructor-invites`);
-  expect(invited.ok()).toBeTruthy();
-  return (await invited.json()).token as string;
-}
-
 // 화면을 열고 실시간 스트림이 이어질 때까지 기다린다. 이어지는 순간 화면이 한 번 다시 읽는데
 // (`decideStreamRefresh`), 그 전에 상대가 움직이면 그 재조회가 바뀐 상태를 주워 신호 없이도 통과한다 —
 // 그 재조회(`settledBy`)까지 끝난 뒤에 상대를 움직인다.
@@ -46,43 +41,134 @@ async function setVisibility(page: Page, state: "hidden" | "visible") {
   }, state);
 }
 
-test("강사 탭을 연 채로 상대가 초대를 수락하면 강사 명단과 대기 초대가 바뀐다", async ({ page, browser }) => {
-  const seed = `rt-invite-${test.info().workerIndex}-${Date.now()}`;
+// 강사 탭 시험들의 장면 — 시험마다 자기 클래스·초대가 있다(서로 다른 계정·클래스라 한 시험의 변경이 다른 시험에 새지 않는다).
+// 시험이 열기 전에 끝나 있어야 하는 것(클래스·초대·미리 수락한 공동 강사)을 파일 범위 `beforeAll` 에서 동시에 짓는다 —
+// 시험은 화면을 열고 그 위에서 일어나는 변경만 직접 만든다. 「수락」이 시험의 사건인 시험은 초대까지만 지어 둔다.
+const INVITE_SCENES = [
+  ["invite", false],
+  ["visible", false],
+  ["invite-focus-1280", false],
+  ["invite-focus-390", false],
+  ["accepted-transfer-decline", true],
+  ["accepted-transfer-accept", true],
+  ["accepted-cancel-touch", true],
+  ["accepted-refetch", true],
+  ["accepted-own-refetch", true],
+  ["accepted-roster-refetch", true],
+  ["accepted-note-r", true],
+  ["accepted-note-a", true],
+] as const;
+type InviteSceneKey = (typeof INVITE_SCENES)[number][0];
+type InviteScene = { seed: string; classId: number; token: string };
+
+async function buildInviteScene(seed: string, accepted: boolean): Promise<InviteScene> {
+  const owner = await sceneSession(seed);
+  const { classId } = await createClassScene(owner, seed);
+  const { token } = await okJson<{ token: string }>(
+    await owner.post(`/api/backend/classroom/classes/${classId}/co-instructor-invites`),
+  );
+  await owner.dispose();
+  if (accepted) {
+    const helper = await sceneSession(`${seed}-helper`);
+    await okJson(
+      await helper.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, { data: { display_name: "박조교" } }),
+    );
+    await helper.dispose();
+  }
+  return { seed, classId, token };
+}
+
+const scenes = registerScenes(
+  "rt",
+  INVITE_SCENES.map(([key]) => key),
+  (key, seed) => buildInviteScene(seed, INVITE_SCENES.find(([name]) => name === key)![1]),
+);
+
+// 제출 화면 시험들의 장면 — 강사의 클래스·열린 문제와 가입한 참여자. 시험마다 자기 클래스라 한 시험이 보관·숨김·내보내기를
+// 해도 다른 시험의 클래스는 그대로다. 시험은 참여자로 화면을 열고, 강사로 바꾸는 일(보관·숨김·내보내기…)만 직접 한다.
+type SubmitScene = { seed: string; classId: number; base: string; problemId: number };
+const SUBMIT_SCENES: Record<string, { name: string; formats: string[] }> = {
+  "blocked-my-problem-not-found": { name: "실시간 제출", formats: ["repository"] },
+  "blocked-class-archived-note": { name: "실시간 제출", formats: ["repository"] },
+  "blocked-member-expelled-note": { name: "실시간 제출", formats: ["repository"] },
+  "unarchived-1280": { name: "실시간 해제", formats: ["repository"] },
+  "unarchived-390": { name: "실시간 해제", formats: ["repository"] },
+  "unarchived-keep": { name: "실시간 해제", formats: ["repository"] },
+  "archived-expelled-1280": { name: "실시간 사유 전환", formats: ["repository"] },
+  "archived-expelled-390": { name: "실시간 사유 전환", formats: ["repository"] },
+  "blocked-keepfocus": { name: "실시간 초점 보존", formats: ["repository"] },
+  "reopen-url-1280": { name: "실시간 재개", formats: ["repository", "source"] },
+  "reopen-url-390": { name: "실시간 재개", formats: ["repository", "source"] },
+  "reopen-title": { name: "실시간 재개", formats: ["repository", "source"] },
+  "reopen-archive-1280": { name: "실시간 재개", formats: ["repository", "source"] },
+  "reopen-archive-390": { name: "실시간 재개", formats: ["repository", "source"] },
+  "reopen-arch-focus-1280": { name: "실시간 재개", formats: ["repository", "source"] },
+  "reopen-arch-focus-390": { name: "실시간 재개", formats: ["repository", "source"] },
+  "reopen-submit": { name: "실시간 재개", formats: ["repository", "source"] },
+};
+
+async function buildSubmitScene(seed: string, spec: { name: string; formats: string[] }): Promise<SubmitScene> {
+  const instructor = await sceneSession(seed);
+  const { classId, joinCode } = await createClassScene(instructor, seed, `${spec.name} ${seed}`);
+  const base = `/api/backend/classroom/classes/${classId}`;
+  const { id: problemId } = await okJson<{ id: number }>(
+    await instructor.post(`${base}/problems`, {
+      data: {
+        title: "1주차",
+        submission_formats: spec.formats,
+        checklist_items: [{ label: "동작한다", required: true }],
+        open: true,
+      },
+    }),
+  );
+  await instructor.dispose();
+  const participant = await sceneSession(`${seed}-participant`);
+  await okJson(await participant.post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "참여자" } }));
+  await participant.dispose();
+  return { seed, classId, base, problemId };
+}
+
+const submitScenes = registerScenes("rt", Object.keys(SUBMIT_SCENES), (key, seed) => buildSubmitScene(seed, SUBMIT_SCENES[key]));
+
+function submitScene(key: string): SubmitScene {
+  const scene = submitScenes[key];
+  if (!scene) throw new Error(`제출 장면이 없다: ${key}`);
+  return scene;
+}
+
+test("강사 탭을 연 채로 상대가 초대를 수락하면 강사 명단과 대기 초대가 바뀐다", async ({ page }) => {
+  const { seed, classId, token } = scenes["invite"];
   await establishClassroomSession(page, seed);
-  const classId = await createClass(page, seed);
-  const token = await createInvite(page, classId);
 
   await openWithStream(page, `/classes/${classId}?tab=instructors`);
   await expect(page.getByTestId("class-instructors-count")).toHaveText("1명");
   await expect(page.getByTestId("co-instructor-invite-row")).toHaveCount(1);
 
-  const helper = await otherSession(browser, `${seed}-helper`);
-  const accepted = await helper.api.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
+  const helper = await sceneSession(`${seed}-helper`);
+  const accepted = await helper.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
     data: { display_name: "박조교" },
   });
   expect(accepted.ok()).toBeTruthy();
-  await helper.context.close();
+  await helper.dispose();
 
   await expect(page.getByTestId("class-instructors-count")).toHaveText("2명", { timeout: 10_000 });
   await expect(page.getByTestId("co-instructor-invite-row")).toHaveCount(0);
 });
 
-test("탭을 숨긴 사이 초대가 수락되면 탭으로 돌아올 때 명단과 대기 초대를 다시 읽는다", async ({ page, browser }) => {
-  const seed = `rt-visible-${test.info().workerIndex}-${Date.now()}`;
+test("탭을 숨긴 사이 초대가 수락되면 탭으로 돌아올 때 명단과 대기 초대를 다시 읽는다", async ({ page }) => {
+  const { seed, classId, token } = scenes["visible"];
   await establishClassroomSession(page, seed);
-  const classId = await createClass(page, seed);
-  const token = await createInvite(page, classId);
 
   await openWithStream(page, `/classes/${classId}?tab=instructors`);
   await expect(page.getByTestId("co-instructor-invite-row")).toHaveCount(1);
   await setVisibility(page, "hidden");
 
-  const helper = await otherSession(browser, `${seed}-helper`);
-  const accepted = await helper.api.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
+  const helper = await sceneSession(`${seed}-helper`);
+  const accepted = await helper.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
     data: { display_name: "박조교" },
   });
   expect(accepted.ok()).toBeTruthy();
-  await helper.context.close();
+  await helper.dispose();
 
   await setVisibility(page, "visible");
   await expect(page.getByTestId("class-instructors-count")).toHaveText("2명", { timeout: 10_000 });
@@ -92,20 +178,10 @@ test("탭을 숨긴 사이 초대가 수락되면 탭으로 돌아올 때 명단
 for (const answer of ["decline", "accept"] as const) {
   test(`강사 탭을 연 채로 받는 사람이 소유권 이전을 ${answer === "accept" ? "수락" : "거절"}하면 역할과 이전 대기가 바뀐다`, async ({
     page,
-    browser,
   }) => {
-    const seed = `rt-transfer-${answer}-${test.info().workerIndex}-${Date.now()}`;
+    const { seed, classId } = scenes[`accepted-transfer-${answer}`];
     await establishClassroomSession(page, seed);
-    const classId = await createClass(page, seed);
-    const token = await createInvite(page, classId);
-    const helper = await otherSession(browser, `${seed}-helper`);
-    expect(
-      (
-        await helper.api.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
-          data: { display_name: "박조교" },
-        })
-      ).ok(),
-    ).toBeTruthy();
+    const helper = await sceneSession(`${seed}-helper`);
     const api = classroomApi(page);
     const roster = (await (await api.get(`/api/backend/classroom/classes/${classId}/instructors`)).json()) as {
       co_instructor_id: number | null;
@@ -122,11 +198,11 @@ for (const answer of ["decline", "accept"] as const) {
     // 소유자의 초점이 곧 사라질 「요청 취소」에 있다.
     await page.getByTestId("ownership-transfer-cancel").focus();
 
-    const answered = await helper.api.post(
+    const answered = await helper.post(
       `/api/backend/classroom/classes/${classId}/ownership-transfers/${transferId}/${answer}`,
     );
     expect(answered.ok()).toBeTruthy();
-    await helper.context.close();
+    await helper.dispose();
 
     await expect(page.getByTestId("ownership-transfer-pending")).toHaveCount(0, { timeout: 10_000 });
     if (answer === "accept") {
@@ -153,23 +229,10 @@ const BLOCKERS = [
 ] as const;
 
 for (const blocker of BLOCKERS) {
-  test(`제출 화면을 연 채로 강사가 ${blocker.name} 새로고침 없이 낼 수 없는 화면이 된다`, async ({ page, browser }) => {
-    const seed = `rt-blocked-${blocker.expected}-${test.info().workerIndex}-${Date.now()}`;
-    const instructor = await otherSession(browser, seed);
-    const created = await instructor.api.post("/api/backend/classroom/classes", {
-      data: { name: `실시간 제출 ${seed}`, instructor_display_name: "강사" },
-    });
-    const { id: classId, join_code: joinCode } = (await created.json()) as { id: number; join_code: string };
-    const problem = await instructor.api.post(`/api/backend/classroom/classes/${classId}/problems`, {
-      data: { title: "1주차", submission_formats: ["repository"], checklist_items: [{ label: "동작한다", required: true }], open: true },
-    });
-    expect(problem.ok()).toBeTruthy();
-    const problemId = (await problem.json()).id as number;
-
+  test(`제출 화면을 연 채로 강사가 ${blocker.name} 새로고침 없이 낼 수 없는 화면이 된다`, async ({ page }) => {
+    const { seed, classId, base, problemId } = submitScene(`blocked-${blocker.expected}`);
+    const instructor = await sceneSession(seed);
     await establishClassroomSession(page, `${seed}-participant`);
-    expect(
-      (await classroomApi(page).post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "참여자" } })).ok(),
-    ).toBeTruthy();
 
     await openWithStream(
       page,
@@ -180,19 +243,19 @@ for (const blocker of BLOCKERS) {
 
     let changed;
     if (blocker.expected === "my-problem-not-found") {
-      changed = await instructor.api.post(`/api/backend/classroom/classes/${classId}/problems/${problemId}/hide`);
+      changed = await instructor.post(`/api/backend/classroom/classes/${classId}/problems/${problemId}/hide`);
     } else if (blocker.expected === "class-archived-note") {
-      changed = await instructor.api.post(`/api/backend/classroom/classes/${classId}/archive`);
+      changed = await instructor.post(`/api/backend/classroom/classes/${classId}/archive`);
     } else {
-      const members = (await (await instructor.api.get(`/api/backend/classroom/classes/${classId}/members`)).json()) as {
+      const members = (await (await instructor.get(`/api/backend/classroom/classes/${classId}/members`)).json()) as {
         id: number;
         display_name: string;
       }[];
       const memberId = members.find((m) => m.display_name === "참여자")!.id;
-      changed = await instructor.api.post(`/api/backend/classroom/classes/${classId}/members/${memberId}/expel`);
+      changed = await instructor.post(`/api/backend/classroom/classes/${classId}/members/${memberId}/expel`);
     }
     expect(changed.ok()).toBeTruthy();
-    await instructor.context.close();
+    await instructor.dispose();
 
     await expect(page.getByTestId(blocker.expected)).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("submit-repository")).toHaveCount(0);
@@ -264,7 +327,7 @@ test("공동 강사가 클래스 화면을 연 채로 소유자가 이전을 요
 });
 
 test("390px 터치 — 「요청 취소」를 누르면 취소가 화면에 보이고 초점이 강사 표 제목으로 간다", async ({ browser }) => {
-  const seed = `rt-cancel-touch-${test.info().workerIndex}-${Date.now()}`;
+  const { seed, classId } = scenes["accepted-cancel-touch"];
   const context = await browser.newContext({
     baseURL: test.info().project.use.baseURL,
     viewport: { width: 390, height: 844 },
@@ -273,17 +336,6 @@ test("390px 터치 — 「요청 취소」를 누르면 취소가 화면에 보�
   });
   const page = await context.newPage();
   await establishClassroomSession(page, seed);
-  const classId = await createClass(page, seed);
-  const token = await createInvite(page, classId);
-  const helper = await otherSession(browser, `${seed}-helper`);
-  expect(
-    (
-      await helper.api.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
-        data: { display_name: "박조교" },
-      })
-    ).ok(),
-  ).toBeTruthy();
-  await helper.context.close();
 
   await page.goto(`/classes/${classId}?tab=instructors`);
   await page.getByTestId("ownership-transfer-start").tap();
@@ -298,16 +350,13 @@ test("390px 터치 — 「요청 취소」를 누르면 취소가 화면에 보�
 
 // #1459 ④ — 초대 행 안에 초점이 있는 채로 상대가 초대를 수락하면 그 행이 사라진다. 초점은 BODY 로 빠지지 않고
 // 늘 있는 「초대 링크 만들기」로 가고, 수락은 늘 있는 상태 영역에서 읽힌다.
-for (const width of [1280, 390]) {
+for (const width of [1280, 390] as const) {
 test(`${width}px — 초대 행의 「링크 복사」에 초점이 있을 때 상대가 수락하면 초점이 「초대 링크 만들기」로 가고 수락이 읽힌다`, async ({
   page,
-  browser,
 }) => {
   await page.setViewportSize({ width, height: 800 });
-  const seed = `rt-invite-focus-${test.info().workerIndex}-${Date.now()}`;
+  const { seed, classId, token } = scenes[`invite-focus-${width}`];
   await establishClassroomSession(page, seed);
-  const classId = await createClass(page, seed);
-  const token = await createInvite(page, classId);
 
   await openWithStream(page, `/classes/${classId}?tab=instructors`);
   await expect(page.getByTestId("co-instructor-invite-row")).toHaveCount(1);
@@ -316,15 +365,15 @@ test(`${width}px — 초대 행의 「링크 복사」에 초점이 있을 때 �
   await expect(status).toHaveText("");
   await page.getByTestId("co-instructor-invite-copy").focus();
 
-  const helper = await otherSession(browser, `${seed}-helper`);
+  const helper = await sceneSession(`${seed}-helper`);
   expect(
     (
-      await helper.api.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
+      await helper.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
         data: { display_name: "박조교" },
       })
     ).ok(),
   ).toBeTruthy();
-  await helper.context.close();
+  await helper.dispose();
 
   await expect(page.getByTestId("co-instructor-invite-row")).toHaveCount(0, { timeout: 10_000 });
   await expect(status).toHaveText("박조교 님이 초대를 수락했습니다", { timeout: 10_000 });
@@ -333,19 +382,10 @@ test(`${width}px — 초대 행의 「링크 복사」에 초점이 있을 때 �
 }
 
 // #1459 ⑥ — 이전 요청 하나의 변경 신호가 클래스·강사·초대 GET 을 5번 일으켰다. 같은 변경의 재조회는 한 곳에서.
-test("이전 요청에 답이 오면 클래스·강사·초대 재조회가 세 번 이하다", async ({ page, browser }) => {
-  const seed = `rt-refetch-${test.info().workerIndex}-${Date.now()}`;
+test("이전 요청에 답이 오면 클래스·강사·초대 재조회가 세 번 이하다", async ({ page }) => {
+  const { seed, classId } = scenes["accepted-refetch"];
   await establishClassroomSession(page, seed);
-  const classId = await createClass(page, seed);
-  const token = await createInvite(page, classId);
-  const helper = await otherSession(browser, `${seed}-helper`);
-  expect(
-    (
-      await helper.api.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
-        data: { display_name: "박조교" },
-      })
-    ).ok(),
-  ).toBeTruthy();
+  const helper = await sceneSession(`${seed}-helper`);
   const api = classroomApi(page);
   const roster = (await (await api.get(`/api/backend/classroom/classes/${classId}/instructors`)).json()) as {
     co_instructor_id: number | null;
@@ -378,9 +418,9 @@ test("이전 요청에 답이 오면 클래스·강사·초대 재조회가 세 
   const answered = tap.next("instructors-changed");
 
   expect(
-    (await helper.api.post(`${base}/ownership-transfers/${transferId}/decline`)).ok(),
+    (await helper.post(`${base}/ownership-transfers/${transferId}/decline`)).ok(),
   ).toBeTruthy();
-  await helper.context.close();
+  await helper.dispose();
 
   await expect(page.getByTestId("ownership-transfer-pending")).toHaveCount(0, { timeout: 10_000 });
   await answered; // 거절의 신호가 화면에 닿은 뒤에야 「더 오는 요청이 없다」를 센다
@@ -391,21 +431,10 @@ test("이전 요청에 답이 오면 클래스·강사·초대 재조회가 세 
 
 // #1471 ② — 내가 보낸 이전 요청·취소는 성공 콜백의 재조회와 같은 변경의 서버 신호가 따로 돌아 클래스·강사·초대를 두 번씩 읽었다.
 // 명령 성공도 신호와 같은 재조회 조정 경로로 보내 한 번만 읽는다(클래스 1 + 강사 1 + 초대 1).
-test("내가 이전을 요청하고 취소하면 각각 클래스·강사·초대 재조회가 한 번씩이다", async ({ page, browser }) => {
+test("내가 이전을 요청하고 취소하면 각각 클래스·강사·초대 재조회가 한 번씩이다", async ({ page }) => {
   test.setTimeout(30_000);
-  const seed = `rt-own-refetch-${test.info().workerIndex}-${Date.now()}`;
+  const { seed, classId } = scenes["accepted-own-refetch"];
   await establishClassroomSession(page, seed);
-  const classId = await createClass(page, seed);
-  const token = await createInvite(page, classId);
-  const helper = await otherSession(browser, `${seed}-helper`);
-  expect(
-    (
-      await helper.api.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
-        data: { display_name: "박조교" },
-      })
-    ).ok(),
-  ).toBeTruthy();
-  await helper.context.close();
 
   const base = `/api/backend/classroom/classes/${classId}`;
   const reads = { classes: 0, roster: 0, invites: 0, invitesTotal: 0 };
@@ -465,21 +494,10 @@ test("내가 이전을 요청하고 취소하면 각각 클래스·강사·초�
 });
 
 // #1471 ② — 공동 강사 내보내기·초대 만들기·초대 취소도 같은 변경의 서버 신호와 자체 재조회가 겹쳐 두 번씩 읽었다.
-test("공동 강사 내보내기·초대 만들기·초대 취소는 각각 클래스·강사·초대 재조회가 한 번씩이다", async ({ page, browser }) => {
+test("공동 강사 내보내기·초대 만들기·초대 취소는 각각 클래스·강사·초대 재조회가 한 번씩이다", async ({ page }) => {
   test.setTimeout(45_000);
-  const seed = `rt-roster-refetch-${test.info().workerIndex}-${Date.now()}`;
+  const { seed, classId } = scenes["accepted-roster-refetch"];
   await establishClassroomSession(page, seed);
-  const classId = await createClass(page, seed);
-  const token = await createInvite(page, classId);
-  const helper = await otherSession(browser, `${seed}-helper`);
-  expect(
-    (
-      await helper.api.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
-        data: { display_name: "박조교" },
-      })
-    ).ok(),
-  ).toBeTruthy();
-  await helper.context.close();
 
   const base = `/api/backend/classroom/classes/${classId}`;
   const reads = { classes: 0, roster: 0, invites: 0 };
@@ -548,19 +566,10 @@ test("공동 강사 내보내기·초대 만들기·초대 취소는 각각 클�
 
 // #1464 — 거절 뒤의 「소유자는 그대로입니다」는 다음 요청이 걸리거나 역할이 바뀌면 지워진다.
 for (const next of ["다시 요청", "수락"] as const) {
-  test(`이전 요청 거절 문구는 ${next} 뒤에 강사 탭에서 사라진다`, async ({ page, browser }) => {
-    const seed = `rt-note-${next === "수락" ? "a" : "r"}-${test.info().workerIndex}-${Date.now()}`;
+  test(`이전 요청 거절 문구는 ${next} 뒤에 강사 탭에서 사라진다`, async ({ page }) => {
+    const { seed, classId } = scenes[`accepted-note-${next === "수락" ? "a" : "r"}`];
     await establishClassroomSession(page, seed);
-    const classId = await createClass(page, seed);
-    const token = await createInvite(page, classId);
-    const helper = await otherSession(browser, `${seed}-helper`);
-    expect(
-      (
-        await helper.api.post(`/api/backend/classroom/co-instructor-invites/${token}/accept`, {
-          data: { display_name: "박조교" },
-        })
-      ).ok(),
-    ).toBeTruthy();
+    const helper = await sceneSession(`${seed}-helper`);
     const api = classroomApi(page);
     const base = `/api/backend/classroom/classes/${classId}`;
     const roster = (await (await api.get(`${base}/instructors`)).json()) as { co_instructor_id: number | null }[];
@@ -574,7 +583,7 @@ for (const next of ["다시 요청", "수락"] as const) {
 
     await openWithStream(page, `/classes/${classId}?tab=instructors`);
     await expect(page.getByTestId("ownership-transfer-pending")).toBeVisible();
-    expect((await helper.api.post(`${base}/ownership-transfers/${first}/decline`)).ok()).toBeTruthy();
+    expect((await helper.post(`${base}/ownership-transfers/${first}/decline`)).ok()).toBeTruthy();
     const ended = page.getByTestId("ownership-transfer-ended-note");
     await expect(ended).toHaveText("박조교님에게 보낸 소유권 이전 요청이 끝났습니다. 소유자는 그대로입니다.", {
       timeout: 10_000,
@@ -583,11 +592,11 @@ for (const next of ["다시 요청", "수락"] as const) {
     const second = await request();
     await expect(page.getByTestId("ownership-transfer-pending")).toBeVisible({ timeout: 10_000 });
     if (next === "수락") {
-      expect((await helper.api.post(`${base}/ownership-transfers/${second}/accept`)).ok()).toBeTruthy();
+      expect((await helper.post(`${base}/ownership-transfers/${second}/accept`)).ok()).toBeTruthy();
       await expect(page.getByTestId("class-leave")).toBeVisible({ timeout: 10_000 });
     }
     await expect(ended).toHaveText("");
-    await helper.context.close();
+    await helper.dispose();
   });
 }
 
@@ -706,33 +715,20 @@ for (const view of [
   { name: "데스크톱", size: { width: 1280, height: 800 } },
   { name: "390px 터치", size: { width: 390, height: 844 } },
 ]) {
-  test(`${view.name} — 제출 화면을 연 채 보관이 풀리면 풀렸다는 상태가 읽히고 초점이 제출 칸으로 간다`, async ({ page, browser }) => {
+  test(`${view.name} — 제출 화면을 연 채 보관이 풀리면 풀렸다는 상태가 읽히고 초점이 제출 칸으로 간다`, async ({ page }) => {
     await page.setViewportSize(view.size);
-    const seed = `rt-unarchived-${view.size.width}-${test.info().workerIndex}-${Date.now()}`;
-    const instructor = await otherSession(browser, seed);
-    const created = await instructor.api.post("/api/backend/classroom/classes", {
-      data: { name: `실시간 해제 ${seed}`, instructor_display_name: "강사" },
-    });
-    const classId = (await created.json()).id as number;
-    const base = `/api/backend/classroom/classes/${classId}`;
-    const problemId = (
-      await (await instructor.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"], checklist_items: [{ label: "동작한다", required: true }], open: true } })).json()
-    ).id as number;
-    const joinCode = (await (await instructor.api.get(base)).json()).join_code as string;
-
+    const { seed, classId, base, problemId } = submitScene(`unarchived-${view.size.width}`);
+    const instructor = await sceneSession(seed);
     await establishClassroomSession(page, `${seed}-participant`);
-    expect(
-      (await classroomApi(page).post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "참여자" } })).ok(),
-    ).toBeTruthy();
     await openWithStream(page, `/classes/${classId}/problems/${problemId}/submit`, `${base}/problems/${problemId}/mine`);
     await expect(page.getByTestId("submit-repository")).toBeVisible();
 
-    expect((await instructor.api.post(`${base}/archive`)).ok()).toBeTruthy();
+    expect((await instructor.post(`${base}/archive`)).ok()).toBeTruthy();
     const archivedNote = page.getByTestId("class-archived-note");
     await expect(archivedNote).toBeFocused({ timeout: 10_000 });
 
-    expect((await instructor.api.post(`${base}/unarchive`)).ok()).toBeTruthy();
-    await instructor.context.close();
+    expect((await instructor.post(`${base}/unarchive`)).ok()).toBeTruthy();
+    await instructor.dispose();
 
     await expect(page.getByTestId("submit-repository")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("status").filter({ hasText: "보관이 풀려 다시 제출할 수 있습니다" })).toBeVisible();
@@ -742,28 +738,10 @@ for (const view of [
 }
 
 // #1528 B — 숨긴 문제를 강사가 다시 열면 제출 화면이 돌아왔다고 알리고, 입력하던 형식·주소가 펼쳐진 채 초점이 간다.
-async function openSubmitWithBothFormats(page: Page, browser: Browser, seed: string) {
-  const instructor = await otherSession(browser, seed);
-  const classId = (
-    await (
-      await instructor.api.post("/api/backend/classroom/classes", {
-        data: { name: `실시간 재개 ${seed}`, instructor_display_name: "강사" },
-      })
-    ).json()
-  ).id as number;
-  const base = `/api/backend/classroom/classes/${classId}`;
-  const problemId = (
-    await (
-      await instructor.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository", "source"] } })
-    ).json()
-  ).id as number;
-  await instructor.api.post(`${base}/problems/${problemId}/checklist-items`, { data: { label: "동작한다", required: true } });
-  expect((await instructor.api.post(`${base}/problems/${problemId}/open`)).ok()).toBeTruthy();
-  const joinCode = (await (await instructor.api.get(base)).json()).join_code as string;
+async function openSubmitWithBothFormats(page: Page, sceneKey: string) {
+  const { seed, classId, base, problemId } = submitScene(sceneKey);
+  const instructor = await sceneSession(seed);
   await establishClassroomSession(page, `${seed}-participant`);
-  expect(
-    (await classroomApi(page).post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "참여자" } })).ok(),
-  ).toBeTruthy();
   await openWithStream(page, `/classes/${classId}/problems/${problemId}/submit`, `${base}/problems/${problemId}/mine`);
   return { instructor, base, problemId };
 }
@@ -772,18 +750,17 @@ for (const view of [
   { name: "데스크톱", size: { width: 1280, height: 800 } },
   { name: "390px 터치", size: { width: 390, height: 844 } },
 ]) {
-  test(`${view.name} — 주소를 입력하던 중 문제가 숨겨졌다 다시 열리면 status 가 읽히고 입력하던 칸에 초점·값이 돌아온다`, async ({ page, browser }) => {
+  test(`${view.name} — 주소를 입력하던 중 문제가 숨겨졌다 다시 열리면 status 가 읽히고 입력하던 칸에 초점·값이 돌아온다`, async ({ page }) => {
     test.setTimeout(30_000);
     await page.setViewportSize(view.size);
-    const seed = `rt-reopen-url-${view.size.width}-${test.info().workerIndex}-${Date.now()}`;
-    const { instructor, base, problemId } = await openSubmitWithBothFormats(page, browser, seed);
+    const { instructor, base, problemId } = await openSubmitWithBothFormats(page, `reopen-url-${view.size.width}`);
     await page.getByTestId("submission-format-option-repository").click();
     const url = page.locator("#repository-url");
     await url.fill("https://github.com/codemit/sample");
-    expect((await instructor.api.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
+    expect((await instructor.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
     await expect(page.getByRole("heading", { name: "강사가 이 문제를 숨기거나 삭제했습니다" })).toBeFocused({ timeout: 10_000 });
-    expect((await instructor.api.post(`${base}/problems/${problemId}/reopen`)).ok()).toBeTruthy();
-    await instructor.context.close();
+    expect((await instructor.post(`${base}/problems/${problemId}/reopen`)).ok()).toBeTruthy();
+    await instructor.dispose();
 
     await expect(page.getByRole("status").filter({ hasText: "문제가 다시 열려 제출할 수 있습니다" })).toBeVisible({ timeout: 10_000 });
     await expect(page.locator("#repository-url")).toHaveValue("https://github.com/codemit/sample");
@@ -792,19 +769,18 @@ for (const view of [
   });
 }
 
-test("입력하던 것이 없이 문제가 숨겨졌다 다시 열리면 초점이 제목으로 가고, 다른 칸에 초점이 있으면 빼앗지 않는다", async ({ page, browser }) => {
+test("입력하던 것이 없이 문제가 숨겨졌다 다시 열리면 초점이 제목으로 가고, 다른 칸에 초점이 있으면 빼앗지 않는다", async ({ page }) => {
   test.setTimeout(40_000);
-  const seed = `rt-reopen-title-${test.info().workerIndex}-${Date.now()}`;
-  const { instructor, base, problemId } = await openSubmitWithBothFormats(page, browser, seed);
-  expect((await instructor.api.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
+  const { instructor, base, problemId } = await openSubmitWithBothFormats(page, `reopen-title`);
+  expect((await instructor.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
   await expect(page.getByRole("heading", { name: "강사가 이 문제를 숨기거나 삭제했습니다" })).toBeFocused({ timeout: 10_000 });
-  expect((await instructor.api.post(`${base}/problems/${problemId}/reopen`)).ok()).toBeTruthy();
+  expect((await instructor.post(`${base}/problems/${problemId}/reopen`)).ok()).toBeTruthy();
   await expect(page.getByRole("status").filter({ hasText: "문제가 다시 열려 제출할 수 있습니다" })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId("my-problem-title")).toBeFocused();
 
   // 한 바퀴 더: 다시 숨기면 숨김 안내 위에 「다시 열려」가 남지 않고, 다시 열면 같은 문구가 비웠다 다시 채워진다.
   const reopened = page.getByRole("status").filter({ hasText: "문제가 다시 열려 제출할 수 있습니다" });
-  expect((await instructor.api.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
+  expect((await instructor.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
   await expect(page.getByRole("heading", { name: "강사가 이 문제를 숨기거나 삭제했습니다" })).toBeVisible({ timeout: 10_000 });
   await expect(reopened).toHaveCount(0);
   await page.evaluate(() => {
@@ -814,12 +790,12 @@ test("입력하던 것이 없이 문제가 숨겨졌다 다시 열리면 초점�
       if (el.textContent) document.body.dataset.reopenedFilled = String(++filled);
     }).observe(el, { childList: true, characterData: true, subtree: true });
   });
-  expect((await instructor.api.post(`${base}/problems/${problemId}/reopen`)).ok()).toBeTruthy();
+  expect((await instructor.post(`${base}/problems/${problemId}/reopen`)).ok()).toBeTruthy();
   await expect(reopened).toBeVisible({ timeout: 10_000 });
   await expect(page.locator("body")).toHaveAttribute("data-reopened-filled", /^[1-9]/);
 
   // 두 번째: 숨김 안내 밖으로 초점을 옮겨 둔 채 다시 열면 그대로다.
-  expect((await instructor.api.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
+  expect((await instructor.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
   await expect(page.getByRole("heading", { name: "강사가 이 문제를 숨기거나 삭제했습니다" })).toBeVisible({ timeout: 10_000 });
   await page.evaluate(() => {
     const el = document.createElement("button");
@@ -828,8 +804,8 @@ test("입력하던 것이 없이 문제가 숨겨졌다 다시 열리면 초점�
     document.body.prepend(el);
     el.focus();
   });
-  expect((await instructor.api.post(`${base}/problems/${problemId}/reopen`)).ok()).toBeTruthy();
-  await instructor.context.close();
+  expect((await instructor.post(`${base}/problems/${problemId}/reopen`)).ok()).toBeTruthy();
+  await instructor.dispose();
   await expect(page.getByTestId("submission-format-option-repository")).toBeVisible({ timeout: 10_000 });
   await expect(page.locator("#elsewhere")).toBeFocused();
 });
@@ -839,19 +815,18 @@ for (const view of [
   { name: "데스크톱", size: { width: 1280, height: 800 } },
   { name: "390px 터치", size: { width: 390, height: 844 } },
 ]) {
-  test(`${view.name} — 다시 연 뒤 소유자가 보관하면 「제출할 수 있습니다」가 사라지고 보관 사유 하나만 남는다`, async ({ page, browser }) => {
+  test(`${view.name} — 다시 연 뒤 소유자가 보관하면 「제출할 수 있습니다」가 사라지고 보관 사유 하나만 남는다`, async ({ page }) => {
     test.setTimeout(40_000);
     await page.setViewportSize(view.size);
-    const seed = `rt-reopen-archive-${view.size.width}-${test.info().workerIndex}-${Date.now()}`;
-    const { instructor, base, problemId } = await openSubmitWithBothFormats(page, browser, seed);
-    expect((await instructor.api.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
+    const { instructor, base, problemId } = await openSubmitWithBothFormats(page, `reopen-archive-${view.size.width}`);
+    expect((await instructor.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
     await expect(page.getByRole("heading", { name: "강사가 이 문제를 숨기거나 삭제했습니다" })).toBeFocused({ timeout: 10_000 });
-    expect((await instructor.api.post(`${base}/problems/${problemId}/reopen`)).ok()).toBeTruthy();
+    expect((await instructor.post(`${base}/problems/${problemId}/reopen`)).ok()).toBeTruthy();
     const reopened = page.getByRole("status").filter({ hasText: "제출할 수 있습니다" });
     await expect(reopened).toBeVisible({ timeout: 10_000 });
 
-    expect((await instructor.api.post(`${base}/archive`)).ok()).toBeTruthy();
-    await instructor.context.close();
+    expect((await instructor.post(`${base}/archive`)).ok()).toBeTruthy();
+    await instructor.dispose();
     await expect(page.getByTestId("class-archived-note")).toBeVisible({ timeout: 10_000 });
     await expect(reopened).toHaveCount(0);
     await expect(page.getByTestId("submit-reopened-note")).toBeEmpty();
@@ -864,12 +839,11 @@ for (const view of [
   { name: "데스크톱", size: { width: 1280, height: 800 } },
   { name: "390px 터치", size: { width: 390, height: 844 } },
 ]) {
-  test(`${view.name} — 숨김 안내에 있던 초점은 다시 열고 곧바로 보관해도 보관 안내가 받고, 다른 칸의 초점은 그대로다`, async ({ page, browser }) => {
+  test(`${view.name} — 숨김 안내에 있던 초점은 다시 열고 곧바로 보관해도 보관 안내가 받고, 다른 칸의 초점은 그대로다`, async ({ page }) => {
     test.setTimeout(50_000);
     await page.setViewportSize(view.size);
-    const seed = `rt-reopen-arch-focus-${view.size.width}-${test.info().workerIndex}-${Date.now()}`;
-    const { instructor, base, problemId } = await openSubmitWithBothFormats(page, browser, seed);
-    expect((await instructor.api.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
+    const { instructor, base, problemId } = await openSubmitWithBothFormats(page, `reopen-arch-focus-${view.size.width}`);
+    expect((await instructor.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
     const heading = page.getByRole("heading", { name: "강사가 이 문제를 숨기거나 삭제했습니다" });
     await expect(heading).toBeFocused({ timeout: 10_000 });
     // 사이 조회 없이 — 다시 연 직후의 조회가 서버에 닿기 전에 보관까지 끝나게 붙잡아 둔다.
@@ -879,10 +853,10 @@ for (const view of [
       await gate;
       await route.continue();
     });
-    expect((await instructor.api.post(`${base}/problems/${problemId}/reopen`)).ok()).toBeTruthy();
-    expect((await instructor.api.post(`${base}/archive`)).ok()).toBeTruthy();
+    expect((await instructor.post(`${base}/problems/${problemId}/reopen`)).ok()).toBeTruthy();
+    expect((await instructor.post(`${base}/archive`)).ok()).toBeTruthy();
     release();
-    await instructor.context.close();
+    await instructor.dispose();
     const note = page.getByTestId("class-archived-note");
     await expect(note).toBeVisible({ timeout: 10_000 });
     await expect(note).toBeFocused();
@@ -891,13 +865,12 @@ for (const view of [
   });
 }
 
-test("다시 연 뒤 제출하면 다시 엶 안내가 걷히고, 다시 숨겨도 낡은 안내가 되살지 않는다", async ({ page, browser }) => {
+test("다시 연 뒤 제출하면 다시 엶 안내가 걷히고, 다시 숨겨도 낡은 안내가 되살지 않는다", async ({ page }) => {
   test.setTimeout(50_000);
-  const seed = `rt-reopen-submit-${test.info().workerIndex}-${Date.now()}`;
-  const { instructor, base, problemId } = await openSubmitWithBothFormats(page, browser, seed);
-  expect((await instructor.api.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
+  const { instructor, base, problemId } = await openSubmitWithBothFormats(page, `reopen-submit`);
+  expect((await instructor.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
   await expect(page.getByRole("heading", { name: "강사가 이 문제를 숨기거나 삭제했습니다" })).toBeVisible({ timeout: 10_000 });
-  expect((await instructor.api.post(`${base}/problems/${problemId}/reopen`)).ok()).toBeTruthy();
+  expect((await instructor.post(`${base}/problems/${problemId}/reopen`)).ok()).toBeTruthy();
   const reopened = page.getByRole("status").filter({ hasText: "문제가 다시 열려 제출할 수 있습니다" });
   await expect(reopened).toBeVisible({ timeout: 10_000 });
 
@@ -907,34 +880,19 @@ test("다시 연 뒤 제출하면 다시 엶 안내가 걷히고, 다시 숨겨�
   await expect(page.getByTestId("submissions-list")).toBeVisible({ timeout: 10_000 });
   await expect(reopened).toHaveCount(0);
 
-  expect((await instructor.api.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
+  expect((await instructor.post(`${base}/problems/${problemId}/hide`)).ok()).toBeTruthy();
   await expect(page.getByText("강사가 숨긴 문제라 새로 낼 수 없습니다.")).toBeVisible({ timeout: 10_000 });
   await expect(reopened).toHaveCount(0);
   await expect(page.getByTestId("submit-reopened-note")).toBeEmpty();
-  await instructor.context.close();
+  await instructor.dispose();
 });
 
-test("보관이 풀릴 때 초점이 안내 밖에 있으면 초점을 빼앗지 않는다", async ({ page, browser }) => {
-  const seed = `rt-unarchived-keep-${test.info().workerIndex}-${Date.now()}`;
-  const instructor = await otherSession(browser, seed);
-  const classId = (
-    await (
-      await instructor.api.post("/api/backend/classroom/classes", {
-        data: { name: `실시간 해제 ${seed}`, instructor_display_name: "강사" },
-      })
-    ).json()
-  ).id as number;
-  const base = `/api/backend/classroom/classes/${classId}`;
-  const problemId = (
-    await (await instructor.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"], checklist_items: [{ label: "동작한다", required: true }], open: true } })).json()
-  ).id as number;
-  const joinCode = (await (await instructor.api.get(base)).json()).join_code as string;
+test("보관이 풀릴 때 초점이 안내 밖에 있으면 초점을 빼앗지 않는다", async ({ page }) => {
+  const { seed, classId, base, problemId } = submitScene("unarchived-keep");
+  const instructor = await sceneSession(seed);
   await establishClassroomSession(page, `${seed}-participant`);
-  expect(
-    (await classroomApi(page).post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "참여자" } })).ok(),
-  ).toBeTruthy();
   await openWithStream(page, `/classes/${classId}/problems/${problemId}/submit`, `${base}/problems/${problemId}/mine`);
-  expect((await instructor.api.post(`${base}/archive`)).ok()).toBeTruthy();
+  expect((await instructor.post(`${base}/archive`)).ok()).toBeTruthy();
   await expect(page.getByTestId("class-archived-note")).toBeFocused({ timeout: 10_000 });
   // 낭독 중 초점을 다른 곳(머리말 링크 아닌 문서 위 제목)으로 옮겨 둔다.
   await page.evaluate(() => {
@@ -944,8 +902,8 @@ test("보관이 풀릴 때 초점이 안내 밖에 있으면 초점을 빼앗지
     document.body.prepend(el);
     el.focus();
   });
-  expect((await instructor.api.post(`${base}/unarchive`)).ok()).toBeTruthy();
-  await instructor.context.close();
+  expect((await instructor.post(`${base}/unarchive`)).ok()).toBeTruthy();
+  await instructor.dispose();
   await expect(page.getByRole("status").filter({ hasText: "보관이 풀려 다시 제출할 수 있습니다" })).toBeVisible({ timeout: 10_000 });
   await expect(page.locator("#elsewhere")).toBeFocused();
 });
@@ -955,37 +913,22 @@ for (const view of [
   { name: "데스크톱", size: { width: 1280, height: 800 } },
   { name: "390px 터치", size: { width: 390, height: 844 } },
 ]) {
-  test(`${view.name} — 보관 중 내보내지고 보관이 풀리면 상태가 읽히고 초점이 새 안내로 간다`, async ({ page, browser }) => {
+  test(`${view.name} — 보관 중 내보내지고 보관이 풀리면 상태가 읽히고 초점이 새 안내로 간다`, async ({ page }) => {
     test.setTimeout(30_000);
     await page.setViewportSize(view.size);
-    const seed = `rt-archived-expelled-${view.size.width}-${test.info().workerIndex}-${Date.now()}`;
-    const instructor = await otherSession(browser, seed);
-    const classId = (
-      await (
-        await instructor.api.post("/api/backend/classroom/classes", {
-          data: { name: `실시간 사유 전환 ${seed}`, instructor_display_name: "강사" },
-        })
-      ).json()
-    ).id as number;
-    const base = `/api/backend/classroom/classes/${classId}`;
-    const problemId = (
-      await (await instructor.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"], checklist_items: [{ label: "동작한다", required: true }], open: true } })).json()
-    ).id as number;
-    const joinCode = (await (await instructor.api.get(base)).json()).join_code as string;
+    const { seed, classId, base, problemId } = submitScene(`archived-expelled-${view.size.width}`);
+    const instructor = await sceneSession(seed);
     await establishClassroomSession(page, `${seed}-participant`);
-    expect(
-      (await classroomApi(page).post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "참여자" } })).ok(),
-    ).toBeTruthy();
     await openWithStream(page, `/classes/${classId}/problems/${problemId}/submit`, `${base}/problems/${problemId}/mine`);
 
     // 보관 중 내보내지고 보관이 풀리면 — 보관 → 내보냄. 내보내진 참여자는 신호를 못 받으니 탭을 다시 보일 때 읽는다.
-    expect((await instructor.api.post(`${base}/archive`)).ok()).toBeTruthy();
+    expect((await instructor.post(`${base}/archive`)).ok()).toBeTruthy();
     await expect(page.getByTestId("class-archived-note")).toBeFocused({ timeout: 10_000 });
-    const members = (await (await instructor.api.get(`${base}/members`)).json()) as { id: number; display_name: string }[];
+    const members = (await (await instructor.get(`${base}/members`)).json()) as { id: number; display_name: string }[];
     const memberId = members.find((m) => m.display_name === "참여자")!.id;
-    expect((await instructor.api.post(`${base}/members/${memberId}/expel`)).ok()).toBeTruthy();
-    expect((await instructor.api.post(`${base}/unarchive`)).ok()).toBeTruthy();
-    await instructor.context.close();
+    expect((await instructor.post(`${base}/members/${memberId}/expel`)).ok()).toBeTruthy();
+    expect((await instructor.post(`${base}/unarchive`)).ok()).toBeTruthy();
+    await instructor.dispose();
     await setVisibility(page, "hidden");
     await setVisibility(page, "visible");
 
@@ -998,26 +941,11 @@ for (const view of [
 }
 
 // #1518 ② — 폼이 보이던 중 처음 막혀도(열림 → 막힘) 다른 칸에 입력 중인 초점은 빼앗지 않는다. 초점이 body 면 안내로 간다(위 BLOCKERS).
-test("다른 칸에 초점이 있을 때 클래스가 보관되면 초점은 그 칸에 남고 안내는 낭독된다", async ({ page, browser }) => {
+test("다른 칸에 초점이 있을 때 클래스가 보관되면 초점은 그 칸에 남고 안내는 낭독된다", async ({ page }) => {
   test.setTimeout(30_000);
-  const seed = `rt-blocked-keepfocus-${test.info().workerIndex}-${Date.now()}`;
-  const instructor = await otherSession(browser, seed);
-  const classId = (
-    await (
-      await instructor.api.post("/api/backend/classroom/classes", {
-        data: { name: `실시간 초점 보존 ${seed}`, instructor_display_name: "강사" },
-      })
-    ).json()
-  ).id as number;
-  const base = `/api/backend/classroom/classes/${classId}`;
-  const problemId = (
-    await (await instructor.api.post(`${base}/problems`, { data: { title: "1주차", submission_formats: ["repository"], checklist_items: [{ label: "동작한다", required: true }], open: true } })).json()
-  ).id as number;
-  const joinCode = (await (await instructor.api.get(base)).json()).join_code as string;
+  const { seed, classId, base, problemId } = submitScene("blocked-keepfocus");
+  const instructor = await sceneSession(seed);
   await establishClassroomSession(page, `${seed}-participant`);
-  expect(
-    (await classroomApi(page).post(`/api/backend/classroom/join/${joinCode}`, { data: { display_name: "참여자" } })).ok(),
-  ).toBeTruthy();
   await openWithStream(page, `/classes/${classId}/problems/${problemId}/submit`, `${base}/problems/${problemId}/mine`);
   await expect(page.getByTestId("submit-repository")).toBeVisible();
 
@@ -1028,8 +956,8 @@ test("다른 칸에 초점이 있을 때 클래스가 보관되면 초점은 그
     document.body.prepend(input);
     input.focus();
   });
-  expect((await instructor.api.post(`${base}/archive`)).ok()).toBeTruthy();
-  await instructor.context.close();
+  expect((await instructor.post(`${base}/archive`)).ok()).toBeTruthy();
+  await instructor.dispose();
 
   const note = page.getByTestId("class-archived-note");
   await expect(note).toBeVisible({ timeout: 10_000 });
