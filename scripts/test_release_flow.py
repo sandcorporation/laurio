@@ -133,6 +133,23 @@ class ReleaseFlowTest(unittest.TestCase):
         self.assertIn("lookup-only: true", block)
         self.assertLess(block.index("template.dump"), block.index("actions/cache/save"))
 
+    def test_pgtpl_job_builds_the_template_without_relying_on_a_test_file(self) -> None:
+        """#1609 — 시험 파일을 골라 돌려 템플릿이 생기기를 바라면, 그 파일이 DB 를 안 쓰는 순간 덤프가 없다(xdist 를 걷은 #1573 뒤).
+        pgtpl 잡은 템플릿을 직접 만드는 `sub-checks.sh pgtpl` 을 부르고, 그 묶음은 덤프를 되살리고 남기는 길을 pytest 와 같이 탄다."""
+
+        block = job_block(read(WORKFLOWS / "release-cache.yml"), "pgtpl")
+        self.assertEqual(re.findall(r"sub-checks\.sh (.+)", block), ["pgtpl"])
+        self.assertNotIn("CODEMIT_PYTEST_FILES", block)
+        outer = read(ROOT / "scripts/ci/sub-checks.sh")
+        self.assertIn('case "${1:-all}" in all|pytest|pgtpl) ;; *) pgtpl="" ;; esac', outer)
+        inside = read(ROOT / "scripts/ci/sub-checks-inside.sh")
+        self.assertRegex(inside, r'case "\$group" in all\|static\|pytest\|web\|pgtpl\)')
+        # all 에는 넣지 않는다 — pytest 묶음이 이미 템플릿을 만든다
+        self.assertRegex(
+            inside,
+            r'if \[ "\$group" = pgtpl \]; then\s+step "[^"]+" bash -c \'cd backend && uv run python \.\./scripts/ci/pgtpl_build\.py\'\s+fi',
+        )
+
     def test_release_saves_the_cache_keys_pr_check_restores(self) -> None:
         pr = read(WORKFLOWS / "pr-check.yml")
         self.assertNotIn("actions/cache/save", pr, "PR·대기열 ref 에서 저장한 캐시는 다른 PR 이 못 읽는다 — 저장은 release 에서만")

@@ -108,8 +108,8 @@ jobs:
 
   # PR 검사 pytest 조각의 시험 DB 템플릿 덤프(#1575) — 같은 까닭으로 main 에서 채운다. PR·대기열 ref 에서 저장한 덤프는 다른 PR 이 못 읽어
   # 조각 잡마다 마이그레이션(9~17초)을 다시 돌았다. 키는 pr-check.yml 의 pytest 조각 잡과 글자까지 같아야 한다(scripts/test_release_flow.py 가 견준다).
-  # 키가 이미 있으면 아무것도 하지 않는다(lookup-only). 없으면 PR 검사와 같은 길(`sub-checks.sh pytest`)에서 시험 파일 하나만 돌려 템플릿을
-  # 만들고(`pgtpl.sh save` 가 덤프를 남긴다) 그 키로 저장한다. 맞는지는 pytest 쪽 표(COMMENT)가 다시 따지므로 낡은 덤프도 틀린 스키마로 돌지 않는다.
+  # 키가 이미 있으면 아무것도 하지 않는다(lookup-only). 없으면 PR 검사와 같은 CI 이미지·postgres 에서 `sub-checks.sh pgtpl` 이 시험 없이 템플릿을
+  # 직접 만들고(pgtpl_build.py, #1609 — 시험 파일에 기대면 DB 를 안 쓰는 파일에서는 생기지 않는다) `pgtpl.sh save` 가 남긴 덤프를 그 키로 저장한다. 맞는지는 pytest 쪽 표(COMMENT)가 다시 따지므로 낡은 덤프도 틀린 스키마로 돌지 않는다.
   pgtpl:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -144,11 +144,10 @@ jobs:
           key: bk-ci-${{ hashFiles('docker/ci.Dockerfile','backend/uv.lock','vendor/SHA256SUMS','pnpm-lock.yaml') }}
           restore-keys: bk-ci-
       - if: steps.have.outputs.cache-hit != 'true'
-        name: 템플릿 만들기(시험 파일 하나, 덤프는 pgtpl.sh 가 남긴다)
+        name: 템플릿 만들기(덤프는 pgtpl.sh 가 남긴다)
         env:
           CODEMIT_PGTPL_CACHE: /tmp/bk/pgtpl
-          CODEMIT_PYTEST_FILES: tests/test_cpu_speed.py
-        run: bash scripts/ci/sub-checks.sh pytest 1/1
+        run: bash scripts/ci/sub-checks.sh pgtpl
       - if: steps.have.outputs.cache-hit != 'true'
         name: 덤프가 있나
         run: test -s /tmp/bk/pgtpl/template.dump

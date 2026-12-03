@@ -116,7 +116,7 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
   **이미 있으면 받지도 굽지도 않는다** — ci·backend 는 키 파일(`docker/*.Dockerfile`·`backend/uv.lock`·`vendor/SHA256SUMS`·`pnpm-lock.yaml`)이, 세 앱은 그 앱의
   빌드 문맥이 바뀐 병합에서만 굽는다.
   `pgtpl` 잡(#1575)은 pytest 조각의 시험 DB 템플릿 덤프를 채운다 — 키(`pgtpl-<마이그레이션·모델·앱 설정·db_template.py·uv.lock 해시>`)가 pr-check.yml 의 조각 잡 키와 글자까지 같고(`scripts/test_release_flow.py`),
-  키가 이미 있으면 아무것도 하지 않는다. 없으면 `sub-checks.sh pytest 1/1`(시험 파일 하나, `tests/test_cpu_speed.py`)로 템플릿을 만들어 `pgtpl.sh save` 가 남긴 덤프를 저장한다.
+  키가 이미 있으면 아무것도 하지 않는다. 없으면 `sub-checks.sh pgtpl` 이 시험 없이 템플릿을 직접 만들고(`scripts/ci/pgtpl_build.py`, #1609) `pgtpl.sh save` 가 남긴 덤프를 저장한다.
   PR 검사의 `actions/cache`(복원·저장)는 그대로다 — 새 마이그레이션이 든 PR 은 같은 ref 의 다음 실행이, 아니면 main 의 이 키를 받는다.
   없으면 앞 세대(`bk-<이름>-` 접두사)를 복원해 `--output type=cacheonly` 로 층만 굽고 `/tmp/bk-new` 에 내보낸 뒤 복원 폴더 자리에 바꿔 끼워
   저장한다(actions/cache 의 버전은 경로로 갈려 같은 경로여야 PR 이 받는다, 한 세대만 남는다). 저장한 뒤 **같은 이름의 main 세대(`bk-<이름>-…`)를
