@@ -323,7 +323,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # 쪼개기 예외 둘 중 하나(docs/ops/ci-speed.md) — pytest 한 잡이 3분을 넘어(~9분) 조각으로 맞춘다. 조각마다 일꾼 하나(xdist 없음).
-    # 조각 수는 시험 시간 기록(pytest-durations.json)으로 pytest_plan.py 가 정한다(전부면 5). #1575 가 줄여 한 잡이 4분 안에 두 run 연속 들면 걷는다.
+    # 조각 수는 시험 시간 기록(pytest-durations.json)으로 pytest_plan.py 가 정한다(전부면 6). #1575 가 줄여 한 잡이 4분 안에 두 run 연속 들면 걷는다.
     strategy:
       fail-fast: true
       matrix:

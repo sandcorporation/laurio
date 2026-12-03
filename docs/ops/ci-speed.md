@@ -14,9 +14,9 @@ xdist·`-n`·`--shard`·일꾼 수를 막는다. 판을 올릴 때는 `pr-check.
 
 - 조각을 만드는 줄마다 예외 주석이 붙는다 — `# allow-split: 항목 123 대표 허락 — #1575/#1584 줄이면 걷음`. 자리는 둘이다: `pr-check.yml` 의 `pytest` 잡 `matrix.include`,
   `e2e-app.yml` 의 `matrix.include`(강의실만 조각을 넘긴다 — 다른 앱은 한 항목). 조각마다 일꾼은 하나다(xdist 없음, Playwright `workers: 1`).
-- **pytest**: 시험 파일을 시험 시간 기록(`scripts/ci/pytest-durations.json`, 합 ~505초)으로 고르게 나눈다(`pytest_shards.py`, 같은 입력이면 같은 조각). 조각 수는
-  `pytest_plan.py` 가 기록 합 ÷ `SHARD_SECONDS`(110)로 정한다 — 전부면 **5**. PR 이 고른 시험만 돌 때는 그만큼 줄어든다. 조각 하나의 시험 밖 준비(의존 이미지 받기 ~20·
-  소스 얹기·문법 받기·시작·정리)가 ~50초라 시험 몫이 ~120초 이하여야 한다 — 4조각(~122초)은 경계를 넘어 5조각.
+- **pytest**: 시험 파일을 시험 시간 기록(`scripts/ci/pytest-durations.json`, 합 ~472초)으로 고르게 나눈다(`pytest_shards.py`, 같은 입력이면 같은 조각). 조각 수는
+  `pytest_plan.py` 가 기록 합 ÷ `SHARD_SECONDS`(90)로 정한다 — 전부면 **6**. PR 이 고른 시험만 돌 때는 그만큼 줄어든다. 조각 하나의 시험 밖 준비(의존 이미지 받기 ~20·
+  소스 얹기·문법 받기·시작·정리)가 ~50~60초이고 같은 시험이 run 마다 15% 오르내린다(합 433~511초) — 5조각(~100초)은 네 run 중 둘에서 한 조각이 183·186초로 넘어 6조각.
 - **e2e classroom**: 시험 파일을 Playwright 시간 기록(`scripts/ci/e2e-classroom-durations.json`, 합 ~261초)으로 나눈다(`e2e_classroom_shards.py`, `e2e_plan.py` 가 matrix 항목 `{shard, paths}` 를 낸다).
   Playwright `--shard` 는 시험 수로 연속 구간을 잘라 무거운 `realtime-*` 가 한 조각에 몰려서 쓰지 않는다. `SHARD_SECONDS` 80 → 전부면 **4**. 시험 밖 준비가 ~85초(이미지 받기 ~18·pnpm·스택 기동 ~17·두 패스 시작·체크아웃)라
   시험 몫이 ~90초 이하여야 한다 — 3조각(~85초 + 85초)은 경계를 넘어 4조각.
