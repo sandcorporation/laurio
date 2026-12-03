@@ -396,8 +396,7 @@ _UNRESOLVABLE_ADAPTER_MODE_FIELDS = [
 ]
 
 
-@pytest.mark.parametrize("field", _UNRESOLVABLE_ADAPTER_MODE_FIELDS)
-def test_deployed_environment_refuses_to_boot_with_an_unresolvable_adapter_value(field):
+def test_deployed_environment_refuses_to_boot_with_an_unresolvable_adapter_value():
     """`"real"`은 dotted path가 아니다 — `import_string`이 시도조차 되지 않고 바로
     `ImportError`가 난다. 이 값으로 배포되면 컨테이너는 뜨지만 실제 요청에서만
     죽는다는 것이 이 티켓(#83)이 고치는 버그다.
@@ -405,19 +404,23 @@ def test_deployed_environment_refuses_to_boot_with_an_unresolvable_adapter_value
     이 가드는 `core.adapters.check_adapter_mode`로 `django.core.checks`에 등록되어
     있다(#83 코드리뷰 지적 — settings.py 모듈 실행 도중에 평가하면 모델을 참조하는
     실물 어댑터에서 `AppRegistryNotReady`가 난다) — 그래서 실패 신호가
-    `ImproperlyConfigured`가 아니라 `SystemCheckError`/`core.E001`이다."""
+    `ImproperlyConfigured`가 아니라 `SystemCheckError`/`core.E001`이다.
 
-    env = _production_env(**{field: "real"})
+    시스템 검사는 오류를 모아서 낸다 — 열세 설정을 한꺼번에 `"real"` 로 두고 **부팅 한 번**에 설정마다
+    자기 오류 줄(`(core.E001) <설정>='real'`)이 있는지 본다. 설정마다 부팅을 새로 하던 것(열세 번, 부팅 한 번이 django.setup()
+    까지 CPU 0.4초)과 같은 단언이다 — 한 설정이라도 가드가 빠지면 그 설정의 줄이 없어 빨개진다."""
 
-    result = _run_check(env)
+    result = _run_check(_production_env(**{field: "real" for field in _UNRESOLVABLE_ADAPTER_MODE_FIELDS}))
 
     assert result.returncode != 0, (
-        f"production config with {field}='real' 이 부팅에 성공했다 — 'real'은 아무 클래스도 "
+        "production config 에 'real' 인 어댑터 설정이 열세 개인데 부팅에 성공했다 — 'real'은 아무 클래스도 "
         "가리키지 않는 문자열이므로, 이 값 그대로 배포되면 요청이 들어올 때까지 아무도 "
         "이 실수를 모른다."
     )
-    assert "core.E001" in result.stderr
-    assert field in result.stderr
+    missing = [
+        field for field in _UNRESOLVABLE_ADAPTER_MODE_FIELDS if f"(core.E001) {field}='real'" not in result.stderr
+    ]
+    assert not missing, f"core.E001 줄이 없는 설정: {missing}\n{result.stderr}"
 
 
 def test_development_target_boots_with_an_unresolvable_adapter_value():
@@ -547,19 +550,17 @@ def test_production_alimtalk_adapter_boots_with_aligo_credentials():
 # 이 이 어긋남을 부팅 시점에 잡아야 한다.
 
 
-@pytest.mark.parametrize(
-    "field,wrong_class_name",
-    [
-        ("NOTIFICATION_ALIMTALK_ADAPTER", "AligoSmsAdapter"),
-        ("NOTIFICATION_SMS_ADAPTER", "AligoLmsAdapter"),
-        ("NOTIFICATION_LMS_ADAPTER", "AligoAlimtalkAdapter"),
-    ],
-)
-def test_production_refuses_boot_when_a_notification_setting_points_at_the_wrong_channel(
-    field, wrong_class_name
-):
+def test_production_refuses_boot_when_a_notification_setting_points_at_the_wrong_channel():
+    """세 설정이 모두 어긋난 채널을 가리키는 **부팅 하나**에서 설정마다 자기 오류 줄(`(notifications.E002) <설정>='<클래스>'`)이
+    나온다 — 설정마다 부팅하던 것(셋)과 같은 단언이다. 한 설정의 어긋남을 못 잡으면 그 줄이 없다."""
+
+    wrong = {
+        "NOTIFICATION_ALIMTALK_ADAPTER": "AligoSmsAdapter",
+        "NOTIFICATION_SMS_ADAPTER": "AligoLmsAdapter",
+        "NOTIFICATION_LMS_ADAPTER": "AligoAlimtalkAdapter",
+    }
     env = _production_env(
-        **{field: f"notifications.adapters_aligo.{wrong_class_name}"},
+        **{field: f"notifications.adapters_aligo.{name}" for field, name in wrong.items()},
         ALIGO_API_KEY="dummy-key",
         ALIGO_USER_ID="dummy-user",
         ALIGO_SENDER_PHONE_NUMBER="01000000000",
@@ -568,22 +569,18 @@ def test_production_refuses_boot_when_a_notification_setting_points_at_the_wrong
     result = _run_check(env)
 
     assert result.returncode != 0, (
-        f"{field}가 다른 채널의 어댑터({wrong_class_name})를 가리켜도 부팅에 "
+        "알림 설정이 다른 채널의 어댑터를 가리켜도 부팅에 "
         "성공했다 — Protocol 구조만 같으면 통과하는 core.adapters.check_adapter_mode "
         "의 빈틈이다(#51 코드리뷰 지적 8)."
     )
-    assert "notifications.E002" in result.stderr
-    assert field in result.stderr
+    missing = [
+        field
+        for field, name in wrong.items()
+        if f"(notifications.E002) {field}='notifications.adapters_aligo.{name}'" not in result.stderr
+    ]
+    assert not missing, f"notifications.E002 줄이 없는 설정: {missing}\n{result.stderr}"
 
 
-@pytest.mark.parametrize(
-    "field",
-    [
-        "NOTIFICATION_ALIMTALK_ADAPTER",
-        "NOTIFICATION_SMS_ADAPTER",
-        "NOTIFICATION_LMS_ADAPTER",
-    ],
-)
 @pytest.mark.parametrize(
     "class_name",
     [
@@ -592,18 +589,21 @@ def test_production_refuses_boot_when_a_notification_setting_points_at_the_wrong
         "AligoLmsAdapter",
     ],
 )
-def test_production_refuses_boot_without_any_aligo_credential_env_var(field, class_name):
-    env = _production_env(**{field: f"notifications.adapters_aligo.{class_name}"})
+def test_production_refuses_boot_without_any_aligo_credential_env_var(class_name):
+    """알림 채널 설정 셋을 같은 알리고 클래스로 둔 **부팅 하나**에서 셋 모두 자기 오류 줄을 낸다 — 클래스 셋 × 설정 셋 아홉 짝이
+    부팅 셋으로 줄었다(오류가 모여 나오므로 같은 단언이다. 한 설정이라도 가드가 빠지면 그 줄이 없다)."""
 
-    result = _run_check(env)
+    fields = ["NOTIFICATION_ALIMTALK_ADAPTER", "NOTIFICATION_SMS_ADAPTER", "NOTIFICATION_LMS_ADAPTER"]
+    value = f"notifications.adapters_aligo.{class_name}"
+    result = _run_check(_production_env(**{field: value for field in fields}))
 
     assert result.returncode != 0, (
         "ALIGO_API_KEY/ALIGO_USER_ID/ALIGO_SENDER_PHONE_NUMBER 없이도 부팅에 "
         "성공했다 — AligoCredentialsError(ImproperlyConfigured)가 어댑터 생성을 "
         "막아야 core.E002로 부팅이 거부된다."
     )
-    assert "core.E002" in result.stderr
-    assert field in result.stderr
+    missing = [field for field in fields if f"(core.E002) {field}='{value}'" not in result.stderr]
+    assert not missing, f"core.E002 줄이 없는 설정: {missing}\n{result.stderr}"
 
 
 # --- 토스 결제 어댑터의 자격증명 환경변수 이름(#87 코드리뷰 지적 6) -----------------------

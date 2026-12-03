@@ -13,8 +13,8 @@
 언제나 HTTP 다. 그 앞의 세계 짓기(가입·본인확인·개최·결제·제출·마감·선정·인수 확인)는 서비스 함수·ORM 으로 짓는다 — HTTP 로 지으면
 요청 서른 개 가까이(요청당 7~13ms)가 시험마다 돌았다. 공장이 뷰와 같은 행을 남기는지는 `tests/integration/test_world_factory.py`
 가 같은 흐름을 두 길로 지어 모든 테이블을 대조한다 — 뷰가 행을 더하거나 값을 바꾸면 거기서 빨갛고, 그때 공장을 따라 고친다.
-서비스 함수가 없고 로직이 뷰 안에만 있는 준비는 HTTP 로 남긴다(요구사항이 붙는 개최, 자가 응답이 붙는 제출 — 각 시험 파일의
-`_publish_contest`·`_submit` 이 요구사항·응답이 있으면 `*_over_http` 로 넘어간다). 공장의 마감은 마감 스캔(`contest-close`)만
+요구사항이 붙는 개최도 공장이 같은 행으로 짓는다(`published_contest(requirements=…)`, 대조는 `test_world_factory.py` 의 두 번째 시험 — 요구사항 번호를 읽도록 공개 상세 GET 한 번만 남는다). 서비스 함수가 없고
+로직이 뷰 안에만 있는 준비는 HTTP 로 남긴다(자가 응답이 붙는 제출 — `_submit` 이 응답이 있으면 `*_over_http` 로 넘어간다). 공장의 마감은 마감 스캔(`contest-close`)만
 돌린다 — 틱 전체가 남기는 부산물(채점 시도·경보 상태·색인 진행 표시)에 기대는 시험은 틱을 직접 쏜다.
 강의실도 같다(#1575) — 클래스 만들기·문제 만들기·체크리스트·열기·참여는 `tests/classroom_scenarios.py` 의 `create_class`·`create_open_problem`·`join_class` 가
 뷰가 부르는 서비스 함수(`class_authoring.create_class`·`problem_authoring.create_problem`/`add_checklist_item`·`execute_transition`)와 참여 ORM 으로 짓고
@@ -327,8 +327,19 @@ DATABASE … TEMPLATE` 로 복제한다 — **워커당 첫 시험의 setup 은 
 `actions/cache`(키 = 마이그레이션·모델·앱 설정·`db_template.py`·`uv.lock` 해시)로 `pgtpl-…` 폴더를 복원하면 `scripts/ci/pgtpl.sh restore` 가
 `pg_restore` 로 템플릿 DB 를 되살리고(약 1초, 덤프 0.5MB), 시험 뒤 `save` 가 덤프를 남긴다(복원한 덤프가 있으면 다시 쓰지 않는다).
 맞는지는 덤프가 아니라 DB COMMENT 의 표가 가른다 — 낡은 덤프는 `ensure_template` 이 지우고 다시 migrate 하니 느려질 뿐 틀리지 않는다.
-캐시는 같은 ref 의 다음 실행이 받는다(PR 의 재 push, main 뒤따른 검사가 채우면 다른 PR 도 — 병합 대기열 ref 의 캐시는 PR 이 못 읽는다). `-n` 으로 띄운 실행은 DB 를 안 쓰는 시험만 골라도 템플릿 값을 치른다(처음 한 번 약 9초, 재사용이면
+캐시는 main 에서 채운다(`release-cache.yml` 의 `pgtpl` 잡, #1575 — PR·병합 대기열 ref 에서 저장한 캐시는 다른 PR 이 못 읽는다). 새 마이그레이션이 든 PR 은 같은 ref 의 다음 실행(재 push)이 받는다. `-n` 으로 띄운 실행은 DB 를 안 쓰는 시험만 골라도 템플릿 값을 치른다(처음 한 번 약 9초, 재사용이면
 복제 몫) — 컨트롤러는 어느 시험이 DB 를 쓰는지 모른다.
+
+**`transaction=True` 시험의 뒷정리는 쓴 표만 비운다**(#1575, `tests/fast_flush.py`). pytest-django 의 정리는 Django `flush` — 표 145개를 TRUNCATE(0.15초)하고
+`post_migrate` 를 다시 쏜다(0.10초)라 시험 하나 뒤에 0.28초가 들었다(약 40건, 합 11초). 지금은 첫 `transaction=True` 시험 앞에서 **기준**(템플릿 그대로의 행이 든
+표 — 콘텐츠 타입·권한·키트 역할 — 과 그 지문)을 잡고, 시험 뒤에는 기준에 없는 비어 있지 않은 표만 DELETE 한다(0.02~0.05초). 기준 표의 지문이 달라졌으면
+원래의 `flush` 로 돌아가 그 뒤 상태를 새 기준으로 삼는다(`tests/test_fast_flush.py`). `reset_sequences`·`available_apps`·`serialized_rollback`·`default` 가 아닌 DB 는 원래 길이다.
+junit 에는 `setup_seconds`·`teardown_seconds` 속성이 시험마다 남는다(`time` 은 setup·call·teardown 의 합이라 고정 비용을 가를 수 없었다).
+
+**고정 비용을 쟀다**(#1575 넷째, 병합 대기열 junit 6조각 5,163건): `time` 합 726초 가운데 call 본문 CPU 합이 423초(58%)이고 건당 중앙 0.037초·평균 0.082초다.
+모든 시험에 붙는 autouse 픽스처는 건당 0.3ms(합 1.6초) — 줄일 몫이 아니다. 가장 큰 몫은 본문 CPU 이고 그 1위가 `test_deployment_config.py`(부팅 서브프로세스, 건당 `django.setup()` 0.36초 —
+`ready()` 가 ninja 스키마를 만든다)다. 배포 구성 시험은 설정마다 부팅하던 것을 **부팅 하나에서 설정마다 자기 오류 줄이 있는지** 보는 것으로 줄였다(시스템 검사는 오류를 모아서 낸다
+— 어긋난 어댑터 값 13→1, 알리고 자격증명 9→3, 채널 불일치 3→1).
 
 **수집은 컴파일이 반이다**(#1575 측정, 백엔드 시험 전부 `--collect-only` 한 프로세스): pyc 가 없으면(CI 이미지) 8.2초, 있으면
 3.6초. 한 모듈이 몫을 크게 먹는 것은 없다(가장 큰 `config/api.py` 0.34초, 나머지는 pytest 의 픽스처 매칭 약 1.3초와 장고·ninja·celery·boto3

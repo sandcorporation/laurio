@@ -117,6 +117,20 @@ class ReleaseFlowTest(unittest.TestCase):
         # 캐시를 못 채워도 배포는 간다
         self.assertNotIn("cache", re.search(r"needs:\s*(\[[^\]]*\]|\S+)", promote).group(1))
 
+    def test_release_fills_the_pgtpl_key_the_pytest_shards_restore(self) -> None:
+        """시험 DB 템플릿 덤프(#1575) — PR 검사 pytest 조각 잡의 키와 main 에서 채우는 키가 글자까지 같다."""
+
+        pr = read(WORKFLOWS / "pr-check.yml")
+        release = read(WORKFLOWS / "release-cache.yml")
+        pr_keys = set(re.findall(r"(?m)^          key: (pgtpl-.+)$", pr))
+        self.assertEqual(len(pr_keys), 1, pr_keys)
+        block = job_block(release, "pgtpl")
+        self.assertIn("if: github.ref == 'refs/heads/main'", block)
+        self.assertEqual(set(re.findall(r"(?m)^          key: (pgtpl-.+)$", block)), pr_keys)
+        # 이미 있으면 굽지 않고, 덤프가 생긴 뒤에만 저장한다
+        self.assertIn("lookup-only: true", block)
+        self.assertLess(block.index("template.dump"), block.index("actions/cache/save"))
+
     def test_release_saves_the_cache_keys_pr_check_restores(self) -> None:
         pr = read(WORKFLOWS / "pr-check.yml")
         self.assertNotIn("actions/cache/save", pr, "PR·대기열 ref 에서 저장한 캐시는 다른 PR 이 못 읽는다 — 저장은 release 에서만")
@@ -176,7 +190,7 @@ class ReleaseFlowTest(unittest.TestCase):
         cache_wf = read(WORKFLOWS / "release-cache.yml")
         on = re.search(r"(?ms)^on:\n(.*?)(?=^\S)", cache_wf)
         self.assertEqual(re.sub(r"\s+", " ", on.group(1)).strip(), "push: branches: [main] workflow_dispatch:")
-        self.assertEqual(re.findall(r"(?m)^  ([\w-]+):\n", cache_wf.split("\njobs:\n", 1)[1]), ["cache", "cache-node"])
+        self.assertEqual(re.findall(r"(?m)^  ([\w-]+):\n", cache_wf.split("\njobs:\n", 1)[1]), ["cache", "pgtpl", "cache-node"])
         # 같은 이름끼리는 여전히 한 줄로 선다(#1137) — 옛 커밋이 새 세대를 지우지 않게
         self.assertIn("group: release-cache-${{ matrix.name }}", cache_wf)
 
