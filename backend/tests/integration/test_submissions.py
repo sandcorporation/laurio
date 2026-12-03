@@ -17,7 +17,7 @@ import pytest
 from django.conf import settings
 from tests import clock, world_factory
 
-from contests.models import Category, Contest, ContestSubmission, DeliverableType
+from contests.models import Category, ContestSubmission, DeliverableType
 from core.models import ClockOverride
 from submissions.models import Submission, SubmissionAsset
 from tests.submission_assets import assets_of, first_value, demo_account_of
@@ -82,91 +82,22 @@ def _publish_contest(
     deadline_at=None,
     requirements=None,
 ) -> tuple[dict, dict]:
-    """요구사항이 없으면 준비를 공장이 짓는다(`tests/world_factory.py`). 요구사항이 붙는 개최는 뷰의 검증이 얽혀 HTTP 로 남긴다."""
+    """준비를 공장이 짓는다(`tests/world_factory.py`) — 요구사항이 붙어도 같다(뷰가 남기는 행과 같은지는 `test_world_factory.py` 가 견준다).
+    요구사항이 있으면 시험이 요구사항 번호를 읽을 수 있게 공개 상세(GET)를 한 번 받는다."""
 
-    if requirements:
-        return _publish_contest_over_http(
-            client,
-            category=category,
-            deliverable_type=deliverable_type,
-            sponsor_uid=sponsor_uid,
-            sponsor_ci=sponsor_ci,
-            deadline_at=deadline_at,
-            requirements=requirements,
-        )
-    return world_factory.published_contest(
+    sponsor, contest = world_factory.published_contest(
         category,
         deliverable_type,
         sponsor_uid=sponsor_uid,
         sponsor_ci=sponsor_ci,
         deadline_at=deadline_at or (clock.now() + timedelta(days=7)),
+        requirements=requirements,
     )
-
-
-def _publish_contest_over_http(
-    client,
-    *,
-    category,
-    deliverable_type,
-    sponsor_uid="sponsor-1",
-    sponsor_ci="sponsor-ci-1",
-    deadline_at=None,
-    requirements=None,
-) -> tuple[dict, dict]:
-    """검증된 Sponsor로 Contest를 만들고 결제까지 완료해 published 상태로 돌려준다.
-
-    (sponsor dict {access, user_id}, contest json) 을 돌려준다.
-    """
-
-    sponsor = _verified_user(client, sponsor_uid, sponsor_ci)
-    # 표시 이름이 없으면 결제 시작이 422로 막힌다(#447).
-    profile_resp = client.post(
-        "/api/accounts/sponsor-profile",
-        data={"display_name": f"{sponsor_uid} 개최자"},
-        content_type="application/json",
-        **_auth_header(sponsor["access"]),
-    )
-    assert profile_resp.status_code == 200, profile_resp.content
-    deadline_at = deadline_at or (clock.now() + timedelta(days=7))
-
-    response = client.post(
-        CONTESTS_URL,
-        data={
-            "title": f"{sponsor_uid}의 공모전",
-            "category_id": category.id,
-            "deliverable_type_ids": [deliverable_type.id],
-            "prize": 1_000_000,
-            "deadline_at": deadline_at.isoformat(),
-            "requirements": requirements or [],
-        },
-        content_type="application/json",
-        **_auth_header(sponsor["access"]),
-    )
-    assert response.status_code == 200, response.content
-    contest = response.json()
-
-    payment_resp = client.post(
-        PAYMENTS_URL,
-        data={"contest_id": contest["id"]},
-        content_type="application/json",
-        **_auth_header(sponsor["access"]),
-    )
-    assert payment_resp.status_code == 201
-    payment = payment_resp.json()
-
-    webhook_id = f"wh-{contest['id']}"
-    body = {"webhook_id": webhook_id, "order_id": payment["order_id"], "status": "paid"}
-    body["signature"] = _sign(webhook_id=webhook_id, order_id=payment["order_id"], status="paid")
-    webhook_resp = client.post(
-        f"{PAYMENTS_URL}/webhook", data=body, content_type="application/json"
-    )
-    assert webhook_resp.status_code == 200
-
-    detail = client.get(f"{CONTESTS_URL}/{contest['id']}")
-    assert detail.status_code == 200
-    contest = detail.json()
-    assert contest["status"] == "published"
-
+    if requirements:
+        detail = client.get(f"{CONTESTS_URL}/{contest['id']}")
+        assert detail.status_code == 200, detail.content
+        contest = detail.json()
+        assert contest["status"] == "published"
     return sponsor, contest
 
 

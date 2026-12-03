@@ -6,15 +6,18 @@
 
 from __future__ import annotations
 
+import copy
 import io
 from datetime import timedelta
 
 import pytest
 from django.utils import timezone
 from tests import clock
+from tests.shared_world import built_once
 from pypdf import PdfReader, PdfWriter
 
 from contests.models import Category, DeliverableType
+from core.models import ClockOverride
 
 from tests.integration.test_source_readings import (
     _auth_header,
@@ -58,10 +61,11 @@ def landing_type(db):
     return DeliverableType.objects.create(name="웹 서비스", minimum_prize=500_000)
 
 
-@pytest.fixture
-def world(client, category, landing_type):
+def _build_world(client):
     """마감이 지난 공모전 하나와 제출자 둘, 제출하지 않은 사람 하나."""
 
+    category = Category.objects.create(name="게임-세계")
+    landing_type = DeliverableType.objects.create(name="웹 서비스-세계", minimum_prize=500_000)
     deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(
         client, category=category, deliverable_type=landing_type, deadline_at=deadline,
@@ -80,6 +84,18 @@ def world(client, category, landing_type):
         "submissions": submissions,
         "outsider": outsider,
     }
+
+
+@pytest.fixture(scope="module")
+def _world_once(django_db_setup, django_db_blocker):
+    # 세계를 모듈에서 한 번만 만들고(tests/shared_world.py) 시험마다 savepoint 로 되감는다.
+    with built_once(django_db_blocker, _build_world) as world:
+        yield world
+
+
+@pytest.fixture
+def world(_world_once, db):
+    return copy.deepcopy(_world_once)
 
 
 def _text(world, **overrides) -> dict:
@@ -290,7 +306,9 @@ def test_text_rules_apply_to_every_item(client, world, blank_renderer):
     assert _board(client, world)["certificates"] == []
 
 
-def test_before_deadline_is_refused(client, category, landing_type):
+def test_before_deadline_is_refused(client, category, landing_type, _world_once):
+    # 모듈 세계가 시계를 마감 뒤에 멈춰 둔다 — 이 시험은 마감 전 시계에서 시작한다.
+    ClockOverride.objects.all().delete()
     deadline = clock.now() + timedelta(hours=1)
     sponsor, contest = _publish_contest(client, category=category, deliverable_type=landing_type, deadline_at=deadline)
 

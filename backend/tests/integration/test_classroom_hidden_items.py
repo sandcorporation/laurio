@@ -6,11 +6,13 @@
 
 from __future__ import annotations
 
+import copy
 import json
 
 import pytest
 
 from classroom.models import ChecklistItem, ClassroomScore
+from tests.shared_world import built_once
 from tests.classroom_scenarios import CLASSES_URL, auth_header, create_class, join_class, login, open_problem
 from tests.integration.test_classroom_contest_problems import _import
 from classroom.tests.test_classroom_quality import REQUIRED, _get, _patch_problem, _run, _submit, _url, _world
@@ -78,8 +80,7 @@ def _add_item(client, world: dict, label: str, grade: str, *, hidden: bool) -> i
     return response.json()["id"]
 
 
-@pytest.fixture
-def hidden_world(client, db):
+def _build_hidden_world(client):
     world = _world(client)
     world["hidden_ids"] = (
         _add_item(client, world, HIDDEN_REQUIRED, "required", hidden=True),
@@ -92,6 +93,18 @@ def hidden_world(client, db):
     _submit(client, world, "instructor", f"# {REQUIRED}\n")
     _run(client, world)
     return world
+
+
+@pytest.fixture(scope="module")
+def _hidden_world_once(django_db_setup, django_db_blocker):
+    # 세계를 모듈에서 한 번만 만들고(tests/shared_world.py) 시험마다 savepoint 로 되감는다.
+    with built_once(django_db_blocker, _build_hidden_world) as world:
+        yield world
+
+
+@pytest.fixture
+def hidden_world(_hidden_world_once, db):
+    return copy.deepcopy(_hidden_world_once)
 
 
 def _participant_bodies(client, world: dict, who: str) -> list[bytes]:

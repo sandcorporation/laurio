@@ -25,6 +25,7 @@ from tests.integration.test_classroom_contest_entries import (  # noqa: F401 —
     _no_scoring_broker,
     _requirement_ids,
     _submit,
+    _world_once,
     world,
 )
 from classroom.tests.test_classroom_connected_apps import _connect

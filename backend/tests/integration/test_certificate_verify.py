@@ -20,6 +20,7 @@ from tests.integration.test_certificate_issue import (  # noqa: F401 — 픽스�
     _issue,
     _text,
     _url,
+    _world_once,
     blank_renderer,
     category,
     landing_type,

@@ -16,6 +16,7 @@ from tests.integration.test_certificate_issue import (  # noqa: F401 — 픽스�
     _item,
     _notification_types,
     _url,
+    _world_once,
     blank_renderer,
     category,
     landing_type,
@@ -118,6 +119,10 @@ def test_certificate_seed_is_cleared_by_the_next_run_without_a_protected_error(d
     from pypdf import PdfWriter
 
     from certificates.models import Certificate
+    from core.models import ClockOverride
+
+    # 앞 시험들의 모듈 세계가 시계를 마감 뒤에 멈춰 둔다 — 이 시험은 멈추지 않은 시계에서 시작한다.
+    ClockOverride.objects.all().delete()
 
     def blank(sheet) -> bytes:
         writer = PdfWriter()

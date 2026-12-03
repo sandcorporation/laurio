@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 
 import pytest
@@ -108,15 +109,27 @@ def archived(request) -> bool:
 
 
 @pytest.fixture(scope="module")
-def _read_world_once(archived, django_db_setup, django_db_blocker):
-    # 읽기만 하는 시험이라 진행·보관 세계 둘을 모듈에서 한 번씩만 만든다(tests/shared_world.py).
-    with built_once(django_db_blocker, lambda client: _build_read_world(client, archived)) as world:
-        yield world
+def _worlds_once(archived, django_db_setup, django_db_blocker):
+    # 진행·보관 세계 둘을 모듈에서 한 번씩만 만든다(tests/shared_world.py). 세계 둘(읽기·참여)을 한 번에 지어
+    # 바깥 트랜잭션이 하나뿐이다 — 모듈 픽스처 둘이 서로 다른 순서로 닫히지 않는다.
+    def build(client):
+        return {
+            "read": _build_read_world(client, archived),
+            "participation": _participation_world(client, archived=archived, tag="acp"),
+        }
+
+    with built_once(django_db_blocker, build) as worlds:
+        yield worlds
 
 
 @pytest.fixture
-def read_world(_read_world_once, db) -> dict:
-    return _read_world_once
+def read_world(_worlds_once, db) -> dict:
+    return _worlds_once["read"]
+
+
+@pytest.fixture
+def participation_world(_worlds_once, db) -> dict:
+    return copy.deepcopy(_worlds_once["participation"])
 
 
 @pytest.mark.parametrize("archived", [False, True], ids=["진행", "보관"], indirect=True)
@@ -149,10 +162,10 @@ def test_another_classs_problem_id_is_the_same_404_for_a_participant(client):
         assert (response.status_code, response.content) == (404, CLASS_NOT_FOUND)
 
 
-def _participation_world(client, *, archived: bool) -> dict:
+def _participation_world(client, *, archived: bool, tag: str = "ac") -> dict:
     """문제 넷 — 열림 · 낸 적 있는 숨김 · 낸 적 없는 숨김 · 초안. 참여자 둘(하나는 내보냄)."""
 
-    owner = login(client, "ac-owner")["access"]
+    owner = login(client, f"{tag}-owner")["access"]
     class_id = create_class(client, owner, with_key=False)
     problems = {
         "열림": create_open_problem(client, owner, class_id, title="열림").id,
@@ -161,7 +174,7 @@ def _participation_world(client, *, archived: bool) -> dict:
         "초안": create_open_problem(client, owner, class_id, title="초안", open=False).id,
     }
     people = {"강사": owner}
-    for name, uid in (("현재", "ac-current"), ("내보냄", "ac-expelled")):
+    for name, uid in (("현재", f"{tag}-current"), ("내보냄", f"{tag}-expelled")):
         people[name] = login(client, uid)["access"]
         join_class(client, people[name], class_id, instructor_access=owner, display_name=name)
         submit_repository(client, people[name], class_id, problems["낸 숨김"])
@@ -198,11 +211,12 @@ ROWS = [
     ("archived", "who", "key", "reason", "post_status"),
     ROWS,
     ids=[f"{'보관' if r[0] else '진행'}-{r[1]}-{r[2]}" for r in ROWS],
+    indirect=["archived"],
 )
 def test_my_problem_and_submit_answer_by_visibility_then_blocked_reason(
-    client, archived, who, key, reason, post_status
+    client, participation_world, archived, who, key, reason, post_status
 ):
-    world = _participation_world(client, archived=archived)
+    world = participation_world
     class_id, problem_id = world["class_id"], world["problems"][key]
     access = world["people"][who]
 
@@ -227,6 +241,7 @@ def test_my_problem_and_submit_answer_by_visibility_then_blocked_reason(
         assert len(instructor_submissions(client, owner, class_id, problem_id)) == before
 
 
+@pytest.mark.parametrize("archived", [False], indirect=True)
 @pytest.mark.parametrize(
     ("key", "detail"),
     [
@@ -236,8 +251,8 @@ def test_my_problem_and_submit_answer_by_visibility_then_blocked_reason(
         ("남의 클래스", "문제를 찾을 수 없습니다."),
     ],
 )
-def test_contest_entry_form_is_404_behind_the_same_visibility(client, key, detail):
-    world = _participation_world(client, archived=False)
+def test_contest_entry_form_is_404_behind_the_same_visibility(client, participation_world, key, detail):
+    world = participation_world
     if key == "남의 클래스":
         owner = world["people"]["강사"]
         other = create_class(client, owner, with_key=False)
