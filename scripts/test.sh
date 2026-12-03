@@ -121,7 +121,7 @@ case "$kind" in
         export DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
       fi
       # (2) /usr/bin/git 은 Xcode 를 거치는 얇은 껍데기라 실행마다 CPU 8ms 가 든다(진짜 git 은 3ms) — git 을
-      #     150번 부르는 배포 계획 시험이 시험 하나 CPU 한도(1초)를 넘는다. 진짜 git 을 앞에 둔다.
+      #     백 번 가까이 부르는 배포 계획 시험이 시험 하나 CPU 한도(1초)를 넘는다. 진짜 git 을 앞에 둔다.
       real_git=$(xcrun -f git 2>/dev/null || true)
       [ -x "$real_git" ] && export PATH="$(dirname "$real_git"):$PATH"
     fi

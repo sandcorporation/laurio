@@ -271,8 +271,9 @@ _git_cache: dict[tuple[str, tuple[str, ...]], str] = {}
 
 def _git(*args: str) -> str:
     """읽기 전용 git 한 번. 객체 이름이 커밋 해시 전체인 호출은 같은 프로세스 안에서 답이 바뀌지 않으니
-    한 번만 부른다(#1419) — 서비스 일곱이 `.dockerignore`·`packages`·잠금 파일을 같이 읽어, 배포 계획 한 번에
-    git 150번이 서른 번 남짓으로 준다. macOS 의 git 은 실행마다 CPU 3~8ms 라 이 수가 시험 CPU 한도를 갈랐다."""
+    한 번만 부른다(#1419) — 서비스 일곱이 `.dockerignore`·`packages`·잠금 파일을 같이 읽는다. macOS 의 git 은
+    실행마다 CPU 3~8ms 라 이 수가 시험 CPU 한도를 갈랐다. `changed` 는 커밋 이름(`HEAD`)을 먼저 해시로
+    푼다(#1597) — 풀지 않으면 그 이름으로 묻는 쪽은 한 번도 기억되지 않는다."""
     key = (os.getcwd(), args)
     pinned = any(_FULL_SHA.match(a) for a in args)
     if pinned and key in _git_cache:
@@ -286,6 +287,14 @@ def _git(*args: str) -> str:
     if pinned:
         _git_cache[key] = out
     return out
+
+
+def _commit(rev: str) -> str:
+    """`rev` 가 가리키는 커밋 해시 전체. 모르는 이름이면 `rev` 그대로."""
+    try:
+        return _git("rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
+    except subprocess.CalledProcessError:
+        return rev
 
 
 def git_objects(paths: list[str], rev: str = "HEAD") -> dict[str, str]:
@@ -393,6 +402,9 @@ def changed_services(old: str, new: str, platform: str = "") -> list[str]:
     바꿔 끼운다. 옛 커밋에 표가 아예 없으면 이 표를 쓴다.
     """
     here = (HASH_VERSION, SERVICES)
+    # `deploy.sh` 는 새 커밋을 `HEAD` 라는 이름으로 준다 — 커밋 해시 전체로 풀어야 `_git` 이 그쪽 답도
+    # 한 번만 묻는다(#1597). 풀 수 없는 이름은 그대로 둔다(아래에서 「모르면 바꿔 끼운다」가 된다).
+    old, new = _commit(old), _commit(new)
     try:
         tables = {rev: table_at(rev) or here for rev in (old, new)}
     except (SystemExit, subprocess.CalledProcessError):
