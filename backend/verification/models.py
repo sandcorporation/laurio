@@ -15,7 +15,7 @@ from django.db import models
 from sandcorp_kit.core.encfields import EncryptedField
 
 from core.crypto import ci_hash, decrypt, encrypt
-from core.kit_privacy import sealed_value
+from core.kit_privacy import read_identity, sealed_value
 
 # 전자상거래법 시행령의 "대금결제 및 재화등의 공급에 관한 기록" 보존 기간(5년)을
 # 따른다 — RetainedIdentity가 실명을 남기는 이유가 결제·지급이 실제로 있었던
@@ -56,7 +56,7 @@ class Verification(models.Model):
     ci_hash = models.CharField(max_length=64, blank=True, db_index=True)
     di_encrypted = models.CharField(max_length=500, blank=True)
 
-    # 키트 암호화 새 칸(스펙 #1553 T12, 1단계) — 위 네 칸과 같은 값을 더 쓴다. 읽기는 아직 옛 칸이다(`core.kit_privacy`).
+    # 키트 암호화 새 칸(스펙 #1553 T12) — 위 네 칸과 같은 값을 더 쓴다. 읽기는 스위치 `KIT_IDENTITY_READ` 가 고른다(`core.kit_privacy`).
     # 옛 칸을 비우는 모든 곳은 이 칸도 같이 비운다(`erase_identity_columns`·`erase_ci_di`).
     real_name_sealed = EncryptedField(blank=True, default="", db_default="")
     birth_date_sealed = EncryptedField(blank=True, default="", db_default="")
@@ -89,7 +89,7 @@ class Verification(models.Model):
     # --- 암호화된 필드 접근자 -------------------------------------------------
     @property
     def real_name(self) -> str:
-        return decrypt(self.real_name_encrypted)
+        return read_identity(self, "real_name")
 
     @real_name.setter
     def real_name(self, value: str) -> None:
@@ -98,7 +98,7 @@ class Verification(models.Model):
 
     @property
     def birth_date(self) -> date:
-        return date.fromisoformat(decrypt(self.birth_date_encrypted))
+        return date.fromisoformat(read_identity(self, "birth_date"))
 
     @birth_date.setter
     def birth_date(self, value: date) -> None:
@@ -107,7 +107,7 @@ class Verification(models.Model):
 
     @property
     def ci(self) -> str:
-        return decrypt(self.ci_encrypted)
+        return read_identity(self, "ci")
 
     def set_ci(self, value: str) -> None:
         """CI를 암호화해 저장하고 조회용 해시를 같이 남긴다.
@@ -131,7 +131,7 @@ class Verification(models.Model):
 
     @property
     def di(self) -> str:
-        return decrypt(self.di_encrypted)
+        return read_identity(self, "di")
 
     @di.setter
     def di(self, value: str) -> None:

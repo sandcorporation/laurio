@@ -78,3 +78,44 @@ def test_production_with_a_malformed_key_does_not_boot_clean():
     )
     assert result.returncode != 0
     assert "kit_core.E173" in result.stderr + result.stdout
+
+
+# --- 읽기 전환 스위치 `CODEMIT_KIT_IDENTITY_READ` (2단계, #1569) --------------------------
+
+_IMPORT_SETTINGS = (
+    "import django; django.setup(); from django.conf import settings; print(settings.KIT_IDENTITY_READ)"
+)
+
+
+def _identity_read_boot(**env: str):
+    return boot_process.run(["-c", _IMPORT_SETTINGS], {**_production_env(), **env})
+
+
+def test_production_boots_on_legacy_without_keys():
+    result = _identity_read_boot(KIT_ENCRYPTION_KEYS="", KIT_BLIND_INDEX_KEY="", CODEMIT_KIT_IDENTITY_READ="legacy")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "legacy"
+
+
+def test_production_boots_on_kit_with_both_keys():
+    result = _identity_read_boot(
+        KIT_ENCRYPTION_KEYS=_FAKE_ENCRYPTION_KEYS, KIT_BLIND_INDEX_KEY=_FAKE_INDEX_KEY, CODEMIT_KIT_IDENTITY_READ="kit"
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "kit"
+
+
+def test_production_on_kit_without_keys_does_not_boot_instead_of_falling_back_to_legacy():
+    """설정 모듈에서 막는다 — gunicorn·celery 는 시스템 검사를 돌리지 않는다."""
+    for keys, index in [("", ""), (_FAKE_ENCRYPTION_KEYS, "")]:
+        result = _identity_read_boot(
+            KIT_ENCRYPTION_KEYS=keys, KIT_BLIND_INDEX_KEY=index, CODEMIT_KIT_IDENTITY_READ="kit"
+        )
+        assert result.returncode != 0
+        assert "CODEMIT_KIT_IDENTITY_READ=kit" in result.stderr
+
+
+def test_an_unknown_identity_read_value_does_not_boot():
+    result = _identity_read_boot(CODEMIT_KIT_IDENTITY_READ="both")
+    assert result.returncode != 0
+    assert "CODEMIT_KIT_IDENTITY_READ" in result.stderr

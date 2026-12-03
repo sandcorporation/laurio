@@ -45,6 +45,9 @@ ADR-0048이 amend). 스위치가 둘이다:
 **같은 아이디 실패 5회/15분 잠금**이 생긴다(429 `login_locked`). 켜는 것은 운영 담당 몫이다. 잠긴 운영자는 15분 뒤 자동으로 풀리고, 급하면
 `docker compose … exec backend python manage.py unlock_operator_logins [--username U]`. 되돌리기는 줄을 지우고 재시작 — 이미 만든 세션은 그대로 산다.
 
+**신원 읽기 스위치**(#1569) — `CODEMIT_KIT_IDENTITY_READ=legacy|kit`(기본 `legacy`, 같은 자리). `kit` 은 실명·생년월일·CI·DI·전화번호를 키트 암호화 칸에서
+읽는다. 키 묶음 없이 `kit` 이면 부팅이 실패한다. 켜기 전 백필·점검과 되돌리기는 [키트](kit.md) 「개인정보 암호화」.
+
 코드도 데이터도 지우지 않았다(ADR-0048) — 닫는 것은 표면뿐이다:
 
 - **백엔드가 거절한다(진짜 문).** 공모전 스위치가 꺼지면 목록·상세·홈 큐레이션·

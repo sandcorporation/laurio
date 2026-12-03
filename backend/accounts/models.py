@@ -18,8 +18,8 @@ from django.db import models
 
 from sandcorp_kit.core.encfields import EncryptedField
 
-from core.crypto import decrypt, encrypt
-from core.kit_privacy import sealed_value
+from core.crypto import encrypt
+from core.kit_privacy import read_identity, sealed_value
 
 from .phone import normalize_phone_number
 
@@ -161,13 +161,13 @@ class PhoneContact(models.Model):
         settings.AUTH_USER_MODEL, related_name="phone_contact", on_delete=models.CASCADE
     )
     phone_number_encrypted = models.CharField(max_length=500)
-    # 키트 암호화 새 칸(스펙 #1553 T12, 1단계) — 옛 칸과 같은 값을 더 쓴다. 읽기는 아직 옛 칸이다(`core.kit_privacy`).
+    # 키트 암호화 새 칸(스펙 #1553 T12) — 옛 칸과 같은 값을 더 쓴다. 읽기는 스위치 `KIT_IDENTITY_READ` 가 고른다(`core.kit_privacy`).
     phone_number_sealed = EncryptedField(blank=True, default="", db_default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     @property
     def phone_number(self) -> str:
-        return decrypt(self.phone_number_encrypted)
+        return read_identity(self, "phone_number")
 
     @phone_number.setter
     def phone_number(self, value: str) -> None:
