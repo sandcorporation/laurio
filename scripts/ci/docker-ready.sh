@@ -5,6 +5,7 @@
 #    기본 `docker` 드라이버의 굽기(base 이미지)에도 같은 설정이 쓰인다. `registry-mirrors` 는 reload 로 읽힌다(재시작 없음).
 # 2. buildx 컨테이너 빌더(moby/buildkit 이미지)를 만들지 않는다. 층 캐시(`type=local` 읽기·쓰기)는 docker 의 containerd
 #    이미지 저장소가 있으면 기본 `docker` 드라이버가 한다 — 실행기 이미지가 바뀌어 없어지면 여기서 멈춘다.
+#    층 캐시를 안 쓰는 잡은 `--no-layer-cache` 로 이 확인을 뺀다(ubuntu-24.04-arm 의 docker 는 containerd 저장소가 아니다).
 # 3. 기본 증명(provenance)을 끈다 — containerd 저장소에서는 구운 이미지에 증명이 붙어 올리는 것이 index 가 된다.
 set -euo pipefail
 [ "${GITHUB_ACTIONS:-}" = true ] || { echo "GitHub 실행기가 아니다 — docker 설정을 건드리지 않는다"; exit 0; }
@@ -25,7 +26,7 @@ done
 echo "Docker Hub 거울: $mirrors"
 
 store=$(docker info --format '{{json .DriverStatus}}')
-[[ "$store" == *io.containerd.snapshotter* ]] || {
+[ "${1:-}" = --no-layer-cache ] || [[ "$store" == *io.containerd.snapshotter* ]] || {
   echo "::error::docker 가 containerd 이미지 저장소가 아니다 — 기본 드라이버가 층 캐시(type=local)를 못 쓴다: $store"
   exit 1
 }

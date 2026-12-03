@@ -608,6 +608,30 @@ class OutsideImagesTest(unittest.TestCase):
                 self.assertIn("scripts/ci/pull.sh", read(ROOT / "scripts" / "ci" / script))
         self.assertIn("scripts/ci/pull.sh", read(WORKFLOWS / "e2e-app.yml"))
 
+    def test_pinned_runner_job_does_not_require_layer_store(self) -> None:
+        # ubuntu-24.04-arm 의 docker 는 containerd 저장소가 아니다 — 층 캐시를 안 쓰는 그 잡은 저장소를 요구하지 않는다
+        block = jobs_of("pr-check.yml")["agent-grader"]
+        self.assertIn(f"{DOCKER_READY} --no-layer-cache", block)
+
+    def run_ready(self, store: str, *args: str) -> int:
+        with tempfile.TemporaryDirectory() as tmp:
+            fakes = {
+                "sudo": 'if [ "$1" = tee ]; then cat >/dev/null; fi',  # 실제 daemon.json·systemctl 에 닿지 않는다
+                "docker": f"""case "$*" in *Mirrors*) echo '["https://mirror.gcr.io/"]' ;; *) echo '{store}' ;; esac""",
+            }
+            for name, body in fakes.items():
+                path = Path(tmp) / name
+                path.write_text(f"#!/bin/sh\n{body}\n")
+                path.chmod(0o755)
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "GITHUB_ACTIONS": "true", "GITHUB_ENV": f"{tmp}/env"}
+            return subprocess.run(["bash", str(ROOT / "scripts/ci/docker-ready.sh"), *args], env=env, capture_output=True, timeout=20).returncode
+
+    def test_ready_requires_containerd_store_only_for_layer_cache(self) -> None:
+        classic = '[["Backing Filesystem","extfs"]]'
+        self.assertEqual(self.run_ready(classic), 1)
+        self.assertEqual(self.run_ready(classic, "--no-layer-cache"), 0)
+        self.assertEqual(self.run_ready('[["driver-type","io.containerd.snapshotter.v1"]]'), 0)
+
     def run_pull(self, fake: str, *images: str) -> tuple[int, list[str]]:
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "calls"

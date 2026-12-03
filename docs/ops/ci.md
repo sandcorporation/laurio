@@ -145,7 +145,7 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
   (다이제스트 얻는 법은 스크립트 머리말). 로컬 `scripts/test.sh e2e` 는 그대로 호스트 Playwright 다.
 - **바깥 이미지는 run 마다 Docker Hub 에 기대지 않는다(#1615).** `setup-buildx-action` 의 컨테이너 빌더는 잡마다 `moby/buildkit` 을 Docker Hub 에서 받았고, 그 토큰 요청(`auth.docker.io`)의 TLS 멈춤 하나가 대기열 검사를 취소시켰다.
   PR 검사·매시 e2e·release-cache 에는 컨테이너 빌더가 없고, Dockerfile 에는 `# syntax=` 줄(굽기마다 frontend 이미지를 받는다)을 두지 않는다. docker 를 쓰는 잡은 받기·굽기 전에 `scripts/ci/docker-ready.sh` 를 부른다 —
-  Docker Hub 이미지(postgres·redis·minio·mc·node·curl)는 거울 `mirror.gcr.io` 에서 먼저 받고(안 되면 docker 가 Docker Hub 로 간다), 층 캐시에 필요한 containerd 이미지 저장소가 아니면 멈춘다.
+  Docker Hub 이미지(postgres·redis·minio·mc·node·curl)는 거울 `mirror.gcr.io` 에서 먼저 받고(안 되면 docker 가 Docker Hub 로 간다), 층 캐시에 필요한 containerd 이미지 저장소가 아니면 멈춘다. 층 캐시를 안 쓰는 `agent-grader`(`ubuntu-24.04-arm`, containerd 저장소가 아니다)는 `--no-layer-cache` 로 부른다.
   남는 받기는 `scripts/ci/pull.sh`(한 번에 60초 + 한 번 더, Playwright 이미지는 120초)를 지난다. 굽기가 받는 base 이미지는 BuildKit 에 한도가 없어 굽는 단계의 `timeout-minutes` 가 막는다. 배선은 `scripts/test_release_flow.py`(`OutsideImagesTest`)가 본다.
   배포 이미지 굽기(`image.yml`·`images.sh`)는 레지스트리 캐시 때문에 컨테이너 빌더를 그대로 쓴다.
 - **10GB**: 층 캐시는 세 앱 3세대(앱 하나 약 290MB)·ci·backend 2세대(약 440·150MB) — 합쳐 약 3.8GB 를 넘지 않는다. 새 세대를
