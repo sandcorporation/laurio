@@ -30,6 +30,9 @@ _DISCONNECTED = (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError
 
 _CHANNEL_PREFIX = "codemit-events:"
 
+#: SUBSCRIBE 확인을 기다리는 상한 — 서버가 응답하지 않아도 스트림을 영원히 붙잡지 않는다.
+_SUBSCRIBE_CONFIRM_SECONDS = 5.0
+
 
 def _channel(recipient_id: int) -> str:
     return f"{_CHANNEL_PREFIX}{recipient_id}"
@@ -58,6 +61,10 @@ class RedisSubscription:
 
     async def __aenter__(self) -> "RedisSubscription":
         await self._pubsub.subscribe(_channel(self._recipient_id))
+        # `subscribe()` 는 SUBSCRIBE 명령을 **보내기만 하고** 돌아온다 — 서버가 받았다는 확인(첫 메시지)은
+        # 읽기 전까지 오지 않고, 그 전에 다른 연결에서 나간 PUBLISH 는 구독 없이 버려질 수 있다(#1579).
+        # 확인을 읽고서야 「구독이 있다」고 말할 수 있다. 구독 직후의 첫 메시지는 이 확인뿐이다.
+        await self._pubsub.get_message(timeout=_SUBSCRIBE_CONFIRM_SECONDS)
         return self
 
     async def __aexit__(self, *exc_info) -> None:
