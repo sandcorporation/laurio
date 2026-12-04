@@ -7,7 +7,7 @@ Python + uv, Django + django-ninja, PostgreSQL. 백엔드는 `backend/`, 컨테�
 ```bash
 docker compose -f docker/compose.dev.yaml up          # 전체 스택
 docker compose -f docker/compose.dev.yaml up -d db redis   # 테스트용 인프라
-scripts/test.sh backend tests/test_x.py              # 테스트(로컬은 400개까지, 전체는 PR CI)
+scripts/test.sh backend accounts/tests               # 한 앱 시험만(로컬은 400개까지, 전체는 PR CI) — 한 파일은 accounts/tests/test_x.py
 ```
 
 **공개 포트가 표준이 아니다.** compose 기본값이 5432·8000·6379·3000을 통째로 비켜 잡아
