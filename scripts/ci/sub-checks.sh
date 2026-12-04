@@ -81,7 +81,7 @@ case "${1:-all}" in all|pytest|pgtpl) ;; *) pgtpl="" ;; esac
 
 status=0
 # CODEMIT_PYTEST_FILES(#1088): PR 의 선택 실행이 고른 시험 파일 — 없으면 전부(pytest_plan.py)
-docker run --name "$box" --network "$net" --env-file scripts/ci/backend-test.env -e CI=true -e CODEMIT_PYTEST_FILES \
+docker run --name "$box" --network "$net" --env-file scripts/ci/backend-test.env -e CI=true -e CODEMIT_PYTEST_FILES -e CODEMIT_TEST_DEADLINE \
   ${mounts[@]+"${mounts[@]}"} "$image" bash scripts/ci/sub-checks-inside.sh "$@" || status=$?
 docker cp "$box:/repo/test-results/." test-results/ >/dev/null 2>&1 || true
 [ -z "$pgtpl" ] || bash scripts/ci/pgtpl.sh save "$pg" "$pgtpl"

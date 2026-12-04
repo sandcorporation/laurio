@@ -34,7 +34,7 @@ for (const viewport of [
   { width: 390, height: 844 },
 ]) {
   for (const how of ["leave", "remove"] as const) {
-    test(`${viewport.width}px — 다른 곳에서 공동 강사가 ${how === "leave" ? "떠나면" : "내보내지면"} 소유자 탭이 읽어 주고 초점이 초대 링크 만들기로 간다`, async ({
+    test(`${viewport.width}px — 다른 곳에서 공동 강사가 ${how === "leave" ? "떠나면" : "내보내지면"} 소유자 탭이 읽어 주고 초점이 초대 링크 만들기로 간다`, { tag: viewport.width < 1280 ? ["@nightly"] : [] }, async ({
       page,
       browser,
     }) => {

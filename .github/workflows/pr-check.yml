@@ -70,7 +70,7 @@ env:
 
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     # 이미지가 레지스트리에 있나 보려면 읽기(#1572) — 쓰기는 굽는 잡 둘(ci-deps·e2e-images)에만 있다
     permissions:
@@ -354,6 +354,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      # 시험 마감 — 잡 한도(4분)보다 30초 앞에서 pytest 가 스스로 멈춰 느린 시험 목록과 junit 을 남긴다
+      - run: echo "CODEMIT_TEST_DEADLINE=$(( $(date +%s) + 210 ))" >>"$GITHUB_ENV"
       - run: bash scripts/ci/docker-ready.sh
       # 의존 이미지를 레지스트리에서 받는다(#1572) — 굽는 잡을 기다리지 않는다. 못 받으면(포크 PR 의 새 의존) sub-checks.sh 가 처음부터 굽는다
       - id: deps
@@ -386,6 +388,9 @@ jobs:
           name: pytest-test-results-${{ matrix.name }}
           path: test-results/
           retention-days: 7
+      - if: ${{ !cancelled() }}
+        name: 느린 시험 요약
+        run: python3 scripts/ci/test_summary.py test-results/backend-junit*.xml >>"$GITHUB_STEP_SUMMARY"
       # 시험별 시간(junit) — 몫을 가리는 데 쓴다(docs/ops/ci-speed.md). 초록이어도 올린다
       - if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -801,7 +806,7 @@ jobs:
     # 실행이 취소돼도(첫 실패 취소·새 push) 돈다 — 필수 검사가 「기다리는 중」으로 남지 않는다. 단계도 always() 다:
     # 취소된 실행에서 기본 조건(success())인 단계가 건너뛰어지면 잡이 초록으로 끝날 수 있다(거짓 초록).
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       contents: read

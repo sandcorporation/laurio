@@ -82,7 +82,7 @@ jobs:
         run: |
           mkdir -p "/tmp/bk/$NAME"
           docker buildx build -f "docker/$NAME.Dockerfile" ${TARGET:+--target "$TARGET"} \
-            --cache-from "type=local,src=/tmp/bk/$NAME" --cache-to "type=local,dest=/tmp/bk-new/$NAME,mode=max" \
+            --cache-from "type=local,src=/tmp/bk/$NAME" --cache-to "type=local,dest=/tmp/bk-new/$NAME,mode=max,compression=zstd,compression-level=1" \
             --output type=cacheonly .
           # 저장 경로는 복원 경로와 같아야 한다(actions/cache 의 버전이 경로로 갈린다) — 앞 세대를 버리고 새 세대를 그 자리에
           rm -rf "/tmp/bk/$NAME" && mv "/tmp/bk-new/$NAME" "/tmp/bk/$NAME"

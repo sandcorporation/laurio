@@ -59,10 +59,15 @@ jobs:
       # Playwright 이미지(1.4GB)는 잡 첫머리에서 배경으로 받기 시작한다(#1572) — 스택이 17초면 떠서 스택 뒤에 받으면 받기(19~23초)가 시험 시작을 늦췄다.
       # e2e.sh 의 받기는 이미 받는 중이면 그 받기에 붙고 받았으면 곧바로 끝난다. 이미지가 없으면 e2e.sh 가 다시 받는다.
       - if: inputs.prebuilt
-        name: Playwright 이미지 미리 받기(배경)
+        name: Playwright·바깥 이미지 미리 받기(배경)
         run: |
           img=$(python3 scripts/ci/playwright_image.py)
           CODEMIT_PULL_LIMIT=120 nohup bash scripts/ci/pull.sh "$img" >/tmp/playwright-pull.log 2>&1 &
+          # 바깥 이미지(redis·minio·mc)도 앱 이미지 받기·pnpm 설치와 겹친다 — 받기가 한 번 멎어도 그 사이에 흡수된다. 못 받으면 e2e.sh 가 다시 받는다
+          # compose 파일은 프로젝트 이름을 요구한다 — 이미지 이름만 읽으므로 아무 이름이면 된다
+          infra=$(COMPOSE_PROJECT_NAME=codemit-pull docker compose -f docker/compose.dev.yaml -f docker/compose.ci.yaml config --images redis minio minio-init)
+          # shellcheck disable=SC2086
+          nohup bash scripts/ci/pull.sh $infra >/tmp/infra-pull.log 2>&1 &
       # 이미지는 레지스트리에서 받는다(#1572) — 이 프로젝트가 쓰는 앱만(e2e.sh 의 앱 고르기와 같다): public→backend·frontend, operator→backend·operator,
       # classroom→backend·frontend·classroom. 못 받으면(포크 PR 의 새 이미지) e2e.sh 가 직접 굽는다.
       - id: imgs
@@ -148,6 +153,8 @@ jobs:
           # 굽지 않고 받아 온 이미지를 띄운다(#1572, 위 이미지 받기) — 못 받았거나 직접 굽는 길이면 비어 e2e.sh 가 직접 굽는다
           CODEMIT_E2E_PREBUILT: ${{ steps.imgs.outputs.prebuilt }}
           CODEMIT_E2E_TARGETS: ${{ inputs.project }}
+          # PR 검사(prebuilt)는 한 폭만 — 좁은 폭의 되풀이(`@nightly`)는 매시 main 전체(e2e.yml)가 돈다
+          E2E_SKIP_NIGHTLY: ${{ inputs.prebuilt && '1' || '' }}
           # 조각이면 그 조각의 시험 파일(matrix.paths), 아니면 계획이 고른 파일(inputs.paths — 비면 프로젝트 전부)
           CODEMIT_E2E_PATHS: ${{ matrix.paths || inputs.paths }}
         run: bash scripts/ci/e2e.sh
@@ -157,6 +164,9 @@ jobs:
           name: e2e-test-results-${{ inputs.project }}-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
+      - if: ${{ !cancelled() }}
+        name: 느린 시험 요약
+        run: python3 scripts/ci/test_summary.py test-results/timings/*.json >>"$GITHUB_STEP_SUMMARY"
       # 시험 시간 리포트(#1112) — 느린 시험 상위를 가려 줄일 몫을 정하는 데 쓴다(조각으로 나누는 데 쓰지 않는다). 붉어도 올린다.
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

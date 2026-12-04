@@ -33,6 +33,11 @@ esac
 
 first=(--grep-invert @exclusive)
 second=(--grep @exclusive --workers=1 --output="${E2E_EXCLUSIVE_OUTPUT_DIR:-test-results/exclusive}")
+# E2E_SKIP_NIGHTLY=1(PR 검사) 이면 `@nightly`(같은 시험의 좁은 폭 되풀이)를 두 패스에서 뺀다
+if [ -n "${E2E_SKIP_NIGHTLY:-}" ]; then
+  first=(--grep-invert '@exclusive|@nightly')
+  second+=(--grep-invert @nightly)
+fi
 [ -n "${E2E_OUTPUT_DIR:-}" ] && first+=(--output="$E2E_OUTPUT_DIR")
 if [ -n "${E2E_ALLOW_EMPTY:-}" ]; then
   first+=(--pass-with-no-tests)

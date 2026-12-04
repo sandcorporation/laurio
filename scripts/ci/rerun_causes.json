@@ -10,5 +10,11 @@
     "pattern": "Failed to fetch manifest from https://github\\.com/.*/tree-sitter-language-pack",
     "count": 0,
     "ticket": "#1205"
+  },
+  {
+    "name": "바깥 이미지 받기 멎음",
+    "pattern": "(redis|pgsty/minio|pgsty/mc):\\S+ 을 받지 못했다\\(한도 \\d+초\\)",
+    "count": 1,
+    "ticket": ""
   }
 ]

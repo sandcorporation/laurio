@@ -432,16 +432,9 @@ class ReleaseFlowTest(unittest.TestCase):
 
 # 기반 이미지는 digest 로만(#945) — 떠다니는 태그는 상류가 옮기면 다음 배포가 상태 있는 컨테이너를 다시 만든다(#790).
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}(?:\s|$)")
-# 이 두 파일의 FROM 을 고치면 deploy.sh 가 그 이미지를 새로 구워 운영 search·pgbouncer 컨테이너를 바꿔 끼운다.
-# TODO(다음 의도적 교체 때 고정): 그때 digest 를 붙이고 이 목록에서 뺀다.
-FROM_PIN_DEFERRED = {"search.Dockerfile", "pgbouncer.Dockerfile"}
-
-
-def unpinned_external_froms(dockerfile_texts: dict[str, str], deferred: set[str]) -> list[str]:
+def unpinned_external_froms(dockerfile_texts: dict[str, str]) -> list[str]:
     bad: list[str] = []
     for name, text in sorted(dockerfile_texts.items()):
-        if name in deferred:
-            continue
         stages: set[str] = set()
         args: dict[str, str] = {}
         for lineno, line in enumerate(text.splitlines(), 1):
@@ -552,7 +545,7 @@ class PnpmFetchTest(unittest.TestCase):
 class BaseImagePinTest(unittest.TestCase):
     def test_dockerfile_external_from_has_digest(self) -> None:
         texts = {p.name: p.read_text(encoding="utf-8") for p in (ROOT / "docker").glob("*.Dockerfile")}
-        self.assertEqual(unpinned_external_froms(texts, FROM_PIN_DEFERRED), [], "외부 FROM 은 이름:태그@sha256:<digest>")
+        self.assertEqual(unpinned_external_froms(texts), [], "외부 FROM 은 이름:태그@sha256:<digest>")
 
     def test_prod_compose_external_image_has_digest(self) -> None:
         text = (ROOT / "docker" / "compose.prod.yaml").read_text(encoding="utf-8")
@@ -566,9 +559,9 @@ class BaseImagePinTest(unittest.TestCase):
     def test_checker_rejects_tag_only_and_allows_stage_refs(self) -> None:
         digest = "a" * 64
         ok = f"FROM node:22@sha256:{digest} AS base\nFROM base AS dev\n"
-        self.assertEqual(unpinned_external_froms({"x.Dockerfile": ok}, set()), [])
+        self.assertEqual(unpinned_external_froms({"x.Dockerfile": ok}), [])
         self.assertEqual(
-            unpinned_external_froms({"x.Dockerfile": "FROM node:22 AS base\n"}, set()),
+            unpinned_external_froms({"x.Dockerfile": "FROM node:22 AS base\n"}),
             ["x.Dockerfile:1: node:22"],
         )
 
@@ -590,6 +583,25 @@ NEEDS_DOCKER = re.compile(
 def jobs_of(workflow: str) -> dict[str, str]:
     code = read(WORKFLOWS / workflow).split("\njobs:\n", 1)[1]
     return dict(re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", code))
+
+
+class BackendImageHasNoDevDependenciesTest(unittest.TestCase):
+    def test_backend_image_installs_without_the_dev_group(self) -> None:
+        text = (ROOT / "docker" / "backend.Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("UV_NO_DEV=1", text)
+        syncs = [line for line in text.splitlines() if "uv sync" in line and not line.lstrip().startswith("#")]
+        self.assertEqual([line.strip() for line in syncs], ["uv sync --locked --no-dev"])
+
+
+class EveryJobHasTimeoutTest(unittest.TestCase):
+    def test_every_job_with_a_runner_has_timeout_minutes(self) -> None:
+        missing = [
+            f"{path.name}:{name}"
+            for path in sorted(WORKFLOWS.glob("*.yml"))
+            for name, block in jobs_of(path.name).items()
+            if re.search(r"(?m)^    runs-on:", block) and not re.search(r"(?m)^    timeout-minutes:", block)
+        ]
+        self.assertEqual(missing, [])
 
 
 # 잡의 마지막 단계 — 첫 실패면 이 실행의 나머지를 멈춘다(#1638)

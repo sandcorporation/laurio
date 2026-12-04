@@ -60,6 +60,8 @@ export default defineConfig({
   use: {
     // 재시도가 없으니 "on-first-retry" 는 영영 남지 않는다 — 실패한 시험의 것만 남긴다.
     trace: "retain-on-failure",
+    // 브라우저는 루프백 밖의 이름을 풀지 못한다 — 외부 글꼴·스크립트·영상이 느리거나 죽어도 시험 시간이 흔들리지 않는다.
+    launchOptions: { args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost, EXCLUDE [::1]"] },
   },
   projects: [
     {

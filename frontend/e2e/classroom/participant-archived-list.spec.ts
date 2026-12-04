@@ -39,7 +39,7 @@ for (const viewport of [
   { name: "데스크톱", width: 1280, height: 900 },
   { name: "390px", width: 390, height: 844 },
 ]) {
-  test(`채점 대기 · 마감 기한 뒤 배지가 행 안에 머문다 (${viewport.name})`, async ({ page, browser }) => {
+  test(`채점 대기 · 마감 기한 뒤 배지가 행 안에 머문다 (${viewport.name})`, { tag: viewport.width < 1280 ? ["@nightly"] : [] }, async ({ page, browser }) => {
     const stamp = `${test.info().workerIndex}-${Date.now()}`;
     const seed = `participant-badge-${viewport.width}-${stamp}`;
     const klass = await setup(browser, test.info().project.use.baseURL, seed, `배지 클래스 ${stamp}`);

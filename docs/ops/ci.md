@@ -109,6 +109,7 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
   예전 앱 키(Dockerfile·lockfile 해시)는 그 키가 처음 생긴 커밋의 소스를 담은 채 묵어, 문서만 바뀐 커밋에서도 세 앱이 처음부터 빌드됐다
   (조각마다 셋이 140초 안팎, 실행 44784203397).
   `e2e`·`celery` 는 backend·세 앱 폴더를 모두 복원한다(compose 쪽 연결은 `docker/compose.ci-cache.yaml`).
+  `release-cache.yml` 이 내보내는 층은 zstd(수준 1)로 압축한다 — 복원 때 푸는 시간이 짧다.
 - **CI 이미지의 node_modules 층도 캐시에서 온다(#1081)**: `ci.Dockerfile` 은 워크스페이스 매니페스트만 먼저 넣고 `pnpm install` 한 뒤
   소스를 넣는다 — 의존이 같으면 설치 층이 캐시 적중이다. 워크스페이스 패키지를 더하면 그 `package.json` COPY 도 더한다
   (`scripts/test_ci_images.py` 가 어긋나면 막는다). 이미지를 한 번 굽어 잡들이 나눠 받는 길은 재 보니 걸림 경로가 늘어 접었다(#1081 댓글).
