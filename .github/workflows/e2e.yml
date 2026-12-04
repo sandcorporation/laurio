@@ -90,7 +90,7 @@ jobs:
       packages: read
     with:
       project: public
-      timeout: 4
+      timeout: 7
   e2e-operator:
     needs: gate
     if: needs.gate.outputs.run == '1'
@@ -100,7 +100,7 @@ jobs:
       packages: read
     with:
       project: operator
-      timeout: 4
+      timeout: 5
   e2e-classroom:
     needs: gate
     if: needs.gate.outputs.run == '1'
@@ -116,8 +116,9 @@ jobs:
   notify:
     needs: [gate, e2e-public, e2e-operator, e2e-classroom]
     # 실제 결과는 본 저장소 main 에서만 이슈로(포크는 알림 시험만, #1111). 알림 시험은 main 이면 어디서나.
+    # 잡 timeout 의 결과는 failure 가 아니라 cancelled 라 둘 다 실패로 본다(#1638). 사람이 run 을 취소하면 !cancelled() 가 걸러 알리지 않는다.
     # 실제 결과 이슈는 전체 실행(예약·병합 사건 dispatch)만 만든다(#1154) — 수동 dispatch 는 돌아도 이슈를 만들지 않는다.
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && ((needs.gate.outputs.run == '1' && (github.event_name == 'schedule' || inputs.source == 'merge') && github.repository == 'sandcorporation/laurio' && (contains(needs.*.result, 'failure') || (needs.e2e-public.result == 'success' && needs.e2e-operator.result == 'success' && needs.e2e-classroom.result == 'success'))) || (inputs.simulate || 'none') != 'none') }}  # leak-guard:allow — 본 저장소 이름(이미 공개된 워크플로 조건)
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && ((needs.gate.outputs.run == '1' && (github.event_name == 'schedule' || inputs.source == 'merge') && github.repository == 'sandcorporation/laurio' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || (needs.e2e-public.result == 'success' && needs.e2e-operator.result == 'success' && needs.e2e-classroom.result == 'success'))) || (inputs.simulate || 'none') != 'none') }}  # leak-guard:allow — 본 저장소 이름(이미 공개된 워크플로 조건)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -136,7 +137,7 @@ jobs:
           CI_RED_ASSIGNEE: ${{ vars.CI_RED_ASSIGNEE }}
           SHA: ${{ github.sha }}
           SIM: ${{ inputs.simulate || 'none' }}
-          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+          RESULT: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
           RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -154,7 +155,7 @@ jobs:
             bash scripts/ci/ci-issue.sh ok "$title" "복구됨 ${SHA} — ${RUN_URL}"
             exit 0
           fi
-          jobs=$(gh run view "$RUN_ID" --json jobs -q '[.jobs[]|select(.conclusion=="failure")|.name]|join(", ")' || true)
+          jobs=$(gh run view "$RUN_ID" --json jobs -q '[.jobs[]|select(.conclusion=="failure" or .conclusion=="cancelled")|.name]|join(", ")' || true)
           [ "$SIM" = none ] || jobs="(알림 시험 — 실제 실패 아님)"
           body="main \`${SHA}\` 의 e2e 가 실패했다. 실패한 잡: ${jobs:-?}. 실행: ${RUN_URL}"
           if [ -n "$green" ] && [ "$green" != "$SHA" ]; then

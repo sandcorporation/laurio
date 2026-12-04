@@ -594,7 +594,8 @@ def jobs_of(workflow: str) -> dict[str, str]:
 
 # 잡의 마지막 단계 — 첫 실패면 이 실행의 나머지를 멈춘다(#1638)
 class JobTimeoutTest(unittest.TestCase):
-    """PR 검사의 시험 잡 한도는 4분이다(대표 2026-12-04, #1638). main 전체 e2e 의 강의실 한 잡만 실측(408초)이 넘어 11분이다."""
+    """PR 검사의 시험 잡 한도는 4분이다(대표 2026-12-04, #1638). main 전체 e2e(`e2e.yml`)는 PR 검사가 아니라 그 규칙 대상이 아니다 —
+    잡 안에서 이미지를 굽는 식은 캐시 실행까지 들어가게 public 7 · operator 5 · classroom 11."""
 
     PR_TEST_JOBS = ("repo-checks", "static", "pytest", "web", "guard", "celery", "agent-grader")
 
@@ -607,12 +608,21 @@ class JobTimeoutTest(unittest.TestCase):
             with self.subTest(job=f"e2e-{app}"):
                 self.assertRegex(jobs[f"e2e-{app}"], r"(?m)^      timeout: 4$")
 
-    def test_main_e2e_limits_are_four_minutes_except_the_classroom_job(self) -> None:
+    def test_main_e2e_limits_leave_room_for_building_images_in_the_job(self) -> None:
         self.assertIn("timeout-minutes: ${{ inputs.timeout }}", read(WORKFLOWS / "e2e-app.yml"))
         jobs = jobs_of("e2e.yml")
-        for app, limit in (("public", 4), ("operator", 4), ("classroom", 11)):
+        for app, limit in (("public", 7), ("operator", 5), ("classroom", 11)):
             with self.subTest(app=app):
                 self.assertRegex(jobs[f"e2e-{app}"], rf"(?m)^      timeout: {limit}$")
+
+    def test_a_job_cut_off_by_its_limit_still_raises_the_main_e2e_alert(self) -> None:
+        # 잡 timeout 의 결론은 failure 가 아니라 cancelled 다 — failure 만 보면 알림 없이 지나간다(run 47256240175)
+        notify = job_block(read(WORKFLOWS / "e2e.yml"), "notify")
+        either = "contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')"
+        self.assertRegex(notify, r"(?m)^    if: .*!cancelled\(\)")  # 사람이 run 을 취소하면 알리지 않는다
+        self.assertRegex(notify, rf"(?m)^    if: .*{re.escape(either)}")
+        self.assertIn(f"RESULT: ${{{{ ({either}) && 'failure' || 'success' }}}}", notify)
+        self.assertIn('select(.conclusion=="failure" or .conclusion=="cancelled")', notify)
 
 
 class OutsideImagesTest(unittest.TestCase):
