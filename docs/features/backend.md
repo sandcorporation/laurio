@@ -1066,6 +1066,8 @@ OpenAI 판정 응답 스키마는 요청에 실은 requirement_id 를 키로 한
 정수로 되돌린다 — 강의실 문법 검사 AI 대체 항목(id -1)도 그대로 돌아오고, 모르는 키는 거절한다(#1059).
 Claude 는 항목마다 `requirement_id` 를 단 배열을 받는다 — 키 객체는 키 24개부터 Anthropic 의 문법 컴파일 한도를
 넘어 400 이 난다(#1273, ADR-0066 개정). 빠뜨림은 파서가 잡아 채점을 실패로 남기고, 요청에 없던 id 는 버린다.
+id 키 객체(전부 required·`additionalProperties: false`)는 OpenAI 판정(`core.llm_scoring`)에만 쓴다 — Claude
+판정(`core.llm_scoring_anthropic`)과 실행기 판정(`core.agent_prompt`)·완성도 판정(`core.quality_review`·`core.quality_review_agent`)은 배열이다.
 
 **자동 0% 는 자기 사유를 밝힌다.** 두 종류이고 책임 주체가 반대다 — 참가자가 저장소를 닫아
 채점 입력이 없었던 경우(ADR-0030)와 플랫폼이 채점하지 못한 경우(ADR-0031). 뒤엣것은 이의를
