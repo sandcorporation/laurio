@@ -85,5 +85,66 @@ class CheckTestClock(unittest.TestCase):
         self.assertNotIn("contests/search_opensearch.py", scanned)
 
 
+FRONT = "classroom/test/x.test.tsx"
+
+
+def front(source: str, allowed: dict[str, tuple[int, str]] | None = None) -> list[str]:
+    return ctc.check_frontend_text(FRONT, source, allowed or {})
+
+
+class CheckFrontendTestClock(unittest.TestCase):
+    def test_unfixed_now_fails(self) -> None:
+        for source in [
+            "const a = new Date();\n",
+            "const a = new Date ( ).toISOString();\n",
+            "const a = new Date;\n",
+            "const a = Date();\n",
+            "const a = Date.now() + 1000;\n",
+            "const a = `${new Date().getFullYear()}-01-01`;\n",
+            "const a = `${Date.now() + 86400000}`;\n",
+            "const re = /'/; const a = Date.now();\n",
+            "// vi.useFakeTimers()\nconst a = Date.now();\n",
+            'const s = "vi.setSystemTime(x)";\nconst a = Date.now();\n',
+        ]:
+            self.assertEqual(len(front(source)), 1, source)
+
+    def test_fixed_file_passes(self) -> None:
+        for fix in [
+            "vi.useFakeTimers();",
+            'vi.setSystemTime(new Date("2026-01-01"));',
+            "await page.clock.install();",
+            'await page.clock.setFixedTime("2026-01-01T00:00:00Z");',
+            "await context.clock.install();",
+        ]:
+            self.assertEqual(front(f"{fix}\nconst a = new Date();\nconst b = Date.now();\n"), [], fix)
+
+    def test_allows_what_is_not_reading_the_clock(self) -> None:
+        for source in [
+            'new Date("2026-01-01");\nnew Date(ms);\nnew Date(2026, 0, 1);\n',
+            'new Intl.DateTimeFormat("ko");\nDate.parse(x);\n',
+            "// new Date()\n/* Date.now() */\nconst s = 'Date.now()';\n",
+            "const slug = `e2e-${Date.now()}`;\nconst b = `x-${Date.now().toString(36)}`;\n",
+            "const f = { now: Date.now };\n",
+        ]:
+            self.assertEqual(front(source), [], source)
+
+    def test_allow_list_only_shrinks(self) -> None:
+        one = "const a = Date.now();\n"
+        self.assertEqual(front(one, {FRONT: (1, "까닭")}), [])
+        self.assertEqual(len(front(one + one, {FRONT: (1, "까닭")})), 1)
+        self.assertIn("줄인다", front("const a = 1;\n", {FRONT: (1, "까닭")})[0])
+        self.assertIn("까닭", front(one, {FRONT: (1, " ")})[0])
+
+    def test_line_numbers_survive_blanking(self) -> None:
+        source = "/*\n a\n*/\nconst t = `\n${x}\n`;\nconst a = Date.now();\n"
+        self.assertEqual(ctc.frontend_calls(source), [7])
+
+    def test_scans_tests_and_support_but_not_app_code(self) -> None:
+        scanned = set(ctc.frontend_test_files())
+        self.assertIn("operator/lib/payouts/payout-waiting.test.ts", scanned)
+        self.assertIn("frontend/e2e/lib/contests-api.ts", scanned)
+        self.assertNotIn("operator/lib/payouts/payout-waiting.ts", scanned)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -56,12 +56,13 @@ describe("누구 차례 (#422 AC, ADR-0020)", () => {
 });
 
 describe("며칠째 (#422 AC user story 16)", () => {
+  const now = new Date("2026-03-10T12:00:00Z");
+
   it("오늘 생긴 것은 '오늘'이다", () => {
-    expect(daysWaitingLabel(new Date().toISOString())).toBe("오늘");
+    expect(daysWaitingLabel("2026-03-10T12:00:00Z", now)).toBe("오늘");
   });
 
   it("N일 전이면 'N일째'다", () => {
-    const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
-    expect(daysWaitingLabel(threeDaysAgo)).toBe("3일째");
+    expect(daysWaitingLabel("2026-03-07T12:00:00Z", now)).toBe("3일째");
   });
 });

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""백엔드 시험이 현재 시각을 직접 부르지 못하게 막는다(#1550).
+"""시험이 현재 시각에 기대지 못하게 막는다 — 백엔드(#1550)와 프런트(#1639).
 
 시험이 오늘 날짜·지금 시각을 직접 부르면 그 시험은 날짜 폭탄이 된다 — 짠 날에는 초록이다가
 어느 날(UTC 자정·KST 23시·고정 시각 + N일)을 넘으면 빨개지고, 고칠 때마다 한 시험씩이라 다음
@@ -21,6 +21,16 @@ fixture `clock`(`backend/conftest.py`)에서 얻는다 — 그 fixture 가 앱�
 
 바꿀 수 없는 것(실제 시각과 비교하는 외부 라이브러리 — JWT `exp`·서명 만료 등)은 그 줄 끝에
 `# noqa: TID251 - <까닭>` 을 남긴다(ruff banned-api 의 코드를 빌렸다). 까닭이 비어 있으면 실패한다.
+
+프런트(#1639)
+- 훑는 곳: `*.test.ts(x)`·`*.spec.ts(x)` 와 `e2e/`·`test/` 아래 지원 파일. 앱 코드는 보지 않는다.
+- 막는 것: 인자 없는 `new Date()`(`new Date` 포함)·`Date()`·`Date.now()`.
+- 막지 않는 것: 템플릿의 `${Date.now()}`(겹치지 않는 이름의 접미사).
+- 고정으로 치는 것: `vi.useFakeTimers`·`vi.setSystemTime`·`page.clock.*`(`context.clock.*`).
+- 판정 단위는 **파일**이다 — AST 파서 없이 시험 블록의 경계(`beforeEach`·fixture 가 어느 시험에 닿는지)를
+  믿을 만하게 가를 수 없다. 파일 안에 고정 호출이 하나라도 있으면 그 파일은 통과한다.
+- 고정 없이 실제 시각을 쓰는 파일은 `FRONTEND_ALLOWED` 에 (건수, 까닭)으로 적는다. 건수가 늘면 실패하고,
+  줄었는데 표를 안 고쳐도 실패한다(표는 줄기만 한다).
 """
 
 from __future__ import annotations
@@ -29,6 +39,10 @@ import ast
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import check_test_waits  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 BACKEND = ROOT / "backend"
@@ -137,19 +151,128 @@ def check_text(path: str, text: str) -> list[str]:
     return sorted(problems, key=lambda p: int(p.split(":")[1]))
 
 
+# --- 프런트(#1639) ---
+
+FRONTEND_NOW_RE = re.compile(
+    r"\bnew\s+Date\b(?!\s*\(\s*[^\s)])(?!\s*[.\w])|(?<![\w.])Date\s*\.\s*now\s*\(|(?<![\w.])(?<!new )Date\s*\(\s*\)"
+)
+FRONTEND_FIXED_RE = re.compile(r"\bvi\s*\.\s*(?:useFakeTimers|setSystemTime)\s*\(|\b(?:page|context)\s*\.\s*clock\s*\.\s*\w+\s*\(")
+
+# 경로 → (현재 시각 호출 수, 까닭). 늘리지 않는다 — 새 시험은 시각을 고정한다. 줄이기는 후속 이슈.
+_RELATIVE = "지금 기준 상대 마감(앱이 보는 시각도 실제 시각) — 후속 이슈에서 고정"
+_MOCK_VALUE = "흉내 응답의 created_at 값 — 단언이 날짜에 기대지 않는다"
+_TOKEN_EXP = "토큰 exp 를 지금 기준으로 만든다 — 검증 쪽도 실제 시각을 본다"
+_DEADLINE = "공모전·문제 마감을 지금+N 으로 만든다 — 서버가 실제 시각과 견주므로 고정 날짜면 날짜 폭탄이 된다"
+FRONTEND_ALLOWED: dict[str, tuple[int, str]] = {
+    "classroom/lib/auth/cookies.test.ts": (1, _TOKEN_EXP),
+    "classroom/lib/auth/session-endpoint.test.ts": (1, _TOKEN_EXP),
+    "classroom/test/my-problems/my-problems.test.tsx": (3, _RELATIVE),
+    "classroom/test/submit/submit-screen.test.tsx": (3, _RELATIVE),
+    "frontend/e2e/accounts/profile-save-focus.spec.ts": (1, "겹치지 않는 이름의 접미사 — 날짜로 쓰지 않는다"),
+    "frontend/e2e/classroom/participant-archived-list.spec.ts": (1, _DEADLINE),
+    "frontend/e2e/classroom/participant-problem-list.spec.ts": (2, _DEADLINE),
+    "frontend/e2e/contests/certificates.spec.ts": (1, "UTC 오늘과 서버의 상한 중 이른 날을 시상일로 보낸다 — 언제나 상한 이하다"),
+    "frontend/e2e/contests/contest-images.spec.ts": (1, _DEADLINE),
+    "frontend/e2e/frontend/notifications-mark-all-read.spec.ts": (1, _MOCK_VALUE),
+    "frontend/e2e/global-setup.ts": (2, "예열에 걸린 시간 로그 — 시험 결과에 닿지 않는다"),
+    "frontend/e2e/lib/contests-api.ts": (1, _DEADLINE),
+    "frontend/e2e/operator/payouts/payouts.spec.ts": (2, _MOCK_VALUE),
+    "frontend/e2e/payments/payment.spec.ts": (1, _DEADLINE),
+    "frontend/e2e/payouts/payout.spec.ts": (1, _MOCK_VALUE),
+    "frontend/e2e/storage/upload.spec.ts": (1, _DEADLINE),
+    "frontend/e2e/submissions/submit.spec.ts": (3, _DEADLINE),
+    "frontend/lib/auth/cookies.test.ts": (1, _TOKEN_EXP),
+}
+
+# `${Date.now()}`(`.toString(36)` 포함)만 든 템플릿 자리는 겹치지 않는 이름의 접미사다 — 날짜로 읽히지 않는다.
+UNIQUE_SUFFIX_RE = re.compile(r"\$\{\s*Date\.now\(\)(?:\.toString\(\d*\))?\s*\}")
+
+JS_TOKEN_RE = re.compile(
+    r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""
+    r"""|(?<=[(,=:\[!&|?{};])[ \t]*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/"""
+    r"""|`(?:\\.|[^`\\])*`""",
+    re.S,
+)
+INTERPOLATION_RE = re.compile(r"\$\{((?:[^{}]|\{[^{}]*\})*)\}")
+
+
+def js_code(text: str) -> str:
+    """주석·문자열·정규식 내용을 지우고 줄 번호는 지킨다. 템플릿의 `${…}` 안은 코드라서 남긴다."""
+
+    def blank(m: re.Match[str]) -> str:
+        token = m.group(0)
+        kept = ""
+        if token.startswith("`"):
+            kept = " ".join(js_code(code) for code in INTERPOLATION_RE.findall(token))
+        return f' "" {kept}' + "\n" * (token.count("\n") - kept.count("\n"))
+
+    return JS_TOKEN_RE.sub(blank, UNIQUE_SUFFIX_RE.sub("", text))
+
+
+def frontend_calls(text: str) -> list[int]:
+    """시각을 고정하지 않은 파일의 현재 시각 호출 줄 번호. 고정하는 파일이면 빈 목록."""
+    code = js_code(text)
+    if FRONTEND_FIXED_RE.search(code):
+        return []
+    return [code.count("\n", 0, m.start()) + 1 for m in FRONTEND_NOW_RE.finditer(code)]
+
+
+def check_frontend_text(path: str, text: str, allowed: dict[str, tuple[int, str]]) -> list[str]:
+    lines = frontend_calls(text)
+    count, reason = allowed.get(path, (0, ""))
+    if path in allowed and not reason.strip():
+        return [f"{path}: 허용 목록에 까닭이 없다"]
+    if len(lines) > count:
+        where = ", ".join(map(str, lines))
+        return [
+            f"{path}:{lines[0]}: 시각을 고정하지 않고 현재 시각을 쓴다(줄 {where}; 허용 {count}건) — "
+            "vi.setSystemTime·page.clock 으로 고정한다"
+        ]
+    if len(lines) < count:
+        return [f"{path}: 허용 {count}건인데 {len(lines)}건이다 — FRONTEND_ALLOWED 를 줄인다"]
+    return []
+
+
+def frontend_test_files() -> list[str]:
+    """고정 대기 검사의 파일 목록에 `test/` 지원 파일을 더한다."""
+    support = [
+        p.relative_to(ROOT).as_posix()
+        for app in ("frontend", "operator", "classroom", "packages")
+        for p in (ROOT / app).glob("**/*.ts*")
+        if "node_modules" not in p.parts and ".next" not in p.parts and "test" in p.relative_to(ROOT).parts[:-1]
+    ]
+    return sorted(set(check_test_waits.test_files()) | set(support))
+
+
+def check_frontend() -> tuple[list[str], int]:
+    files = frontend_test_files()
+    problems: list[str] = []
+    for path in files:
+        problems += check_frontend_text(path, (ROOT / path).read_text(encoding="utf-8"), FRONTEND_ALLOWED)
+    problems += [f"{path}: 허용 목록에 있는데 시험 파일이 없다 — 항목을 지운다" for path in FRONTEND_ALLOWED if path not in files]
+    return problems, len(files)
+
+
 def main() -> int:
     problems: list[str] = []
     files = test_files()
     for f in files:
         problems += check_text(f.relative_to(ROOT).as_posix(), f.read_text(encoding="utf-8"))
+    front_problems, front_count = check_frontend()
     if problems:
         print("시험의 현재 시각 검사 실패 (#1550) — 시험 시계 fixture `clock`(backend/conftest.py)으로 옮기거나,")
         print("정말 실제 시각이어야 하면 그 줄 끝에 `# noqa: TID251 - <까닭>` 을 남긴다:")
         for p in problems:
             print("  " + p)
         print(f"{len(problems)}건")
+    if front_problems:
+        print("프런트 시험의 현재 시각 검사 실패 (#1639) — 시각을 고정하거나, 결과에 영향이 없으면")
+        print("scripts/check_test_clock.py 의 FRONTEND_ALLOWED 에 까닭과 함께 적는다:")
+        for p in front_problems:
+            print("  " + p)
+    if problems or front_problems:
         return 1
-    print(f"시험의 현재 시각 검사 통과 ({len(files)}개 시험 파일)")
+    print(f"시험의 현재 시각 검사 통과 (백엔드 {len(files)}개 · 프런트 {front_count}개 시험 파일)")
     return 0
 
 
