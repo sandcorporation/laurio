@@ -2,7 +2,7 @@
 
     python3 scripts/ci/fail_fast.py summary --skip 결과 --skip "결과(초안)"
 
-실행을 멈추는 일은 실패한 잡 자신이 한다(마지막 단계의 `gh run cancel`, #1638) — 취소된 잡들에 처음 실패가 묻히지 않게
+실행을 멈추는 일은 잡마다 뒤따르는 `cancel-<잡>` 이 한다(`gh run cancel`, #1638) — 취소된 잡들에 처음 실패가 묻히지 않게
 이 스크립트가 이름을 앞에 적는다. 판정하지 않는다 — 판정은 「결과」가 needs 로만 한다.
 토큰은 `GITHUB_TOKEN`(`actions: read`). 조회가 실패하면 경고로 끝낸다.
 """

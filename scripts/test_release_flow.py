@@ -327,7 +327,8 @@ class ReleaseFlowTest(unittest.TestCase):
     def test_one_failed_job_stops_the_run_and_result_still_judges(self) -> None:
         """잡 하나가 실패하면 실행을 멈추고 「결과」가 곧바로 실패로 난다(#1139, 방식은 #1638).
 
-        - matrix 안은 GitHub 의 fail-fast, 잡 사이는 실패한 잡 자신이 마지막 단계에서 이 실행을 취소한다 — 감시 잡은 없다.
+        - matrix 안은 GitHub 의 fail-fast, 잡 사이는 잡마다 뒤따르는 작은 취소 잡이 이 실행을 취소한다 — 감시 잡은 없다.
+        - 취소를 실패한 잡 안의 단계로 넣지 않는다: 그 잡 자신이 cancelled 로 닫혀 `--log-failed`·실패 요약이 그 잡을 놓친다(run 47248828274).
         - 「결과」는 취소돼도 돈다(잡·단계 모두 always()) — 필수 검사가 기다리는 중으로 남지 않고 거짓 초록도 없다.
         - merge_group 실행마다 따로: 취소 대상은 github.run_id 하나다.
         """
@@ -337,18 +338,21 @@ class ReleaseFlowTest(unittest.TestCase):
         for workflow in sorted(WORKFLOWS.glob("*.yml")):
             with self.subTest(workflow=workflow.name):
                 self.assertNotIn("fail_fast.py watch", read(workflow))
-        self.assertNotIn("fail-fast", jobs_of("pr-check.yml"))
-        for name, block in jobs_of("pr-check.yml").items():
-            if name == "result":
-                continue
+        jobs = jobs_of("pr-check.yml")
+        self.assertNotIn("fail-fast", jobs)
+        self.assertNotIn("gh run cancel", read(WORKFLOWS / "e2e-app.yml"))
+        watched = [n for n in jobs if n != "result" and not n.startswith("cancel-")]
+        self.assertEqual(sorted(n for n in jobs if n.startswith("cancel-")), sorted(f"cancel-{n}" for n in watched))
+        for name in watched:
             with self.subTest(job=name):
-                self.assertRegex(block, r"(?m)^      actions: write$")
-                if "\n    steps:\n" in block:
-                    self.assertTrue(last_step(block).startswith(CANCEL_STEP.format(when="failure()")), "마지막 단계가 취소다")
-                else:
-                    self.assertRegex(block, r"(?m)^      cancel_on_failure: true$")
-        app = jobs_of("e2e-app.yml")["e2e"]
-        self.assertTrue(last_step(app).startswith(CANCEL_STEP.format(when="failure() && inputs.cancel_on_failure")))
+                self.assertNotIn("gh run cancel", jobs[name])
+                self.assertNotIn("actions: write", jobs[name])
+                cancel = jobs[f"cancel-{name}"]
+                self.assertRegex(cancel, rf"(?m)^    needs: {name}$")
+                self.assertIn(f"    if: ${{{{ always() && needs.{name}.result == 'failure' }}}}\n", cancel)
+                self.assertRegex(cancel, r"(?m)^    permissions:\n      actions: write$")
+                self.assertNotIn("uses:", cancel)
+                self.assertIn("gh run cancel ${{ github.run_id }} -R ${{ github.repository }}", cancel)
         result = job_block(code, "result")
         self.assertIn("&& '결과(초안)' || '결과' }}", result)
         needs = re.search(r"needs: \[([^\]]*)\]", result)
@@ -589,17 +593,6 @@ def jobs_of(workflow: str) -> dict[str, str]:
 
 
 # 잡의 마지막 단계 — 첫 실패면 이 실행의 나머지를 멈춘다(#1638)
-CANCEL_STEP = """- name: 실패 — 이 실행의 나머지 잡 취소
-        if: {when}
-        env:
-          GH_TOKEN: ${{{{ github.token }}}}
-        run: gh run cancel ${{{{ github.run_id }}}} -R ${{{{ github.repository }}}}"""
-
-
-def last_step(job: str) -> str:
-    return re.split(r"(?m)^      (?=- )", job.split("\n    steps:\n", 1)[1])[-1]
-
-
 class JobTimeoutTest(unittest.TestCase):
     """잡 한도는 실측 상한이다(#1638) — 60·75 분 한도는 3분 규칙(대표 2026-12-02)을 넘긴 잡도, 멈춘 잡도 오래 붙들었다."""
 

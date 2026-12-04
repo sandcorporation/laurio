@@ -126,7 +126,7 @@ SAVEPOINT·RELEASE 13%(쓰기 핸들러의 `atomic`)·인증(차단 토큰 + 사
 
 - `e2e-app.yml` 의 한도는 부르는 워크플로가 `timeout` 으로 넘긴다.
 - PR 검사의 e2e 가 이미지를 못 받아 잡 안에서 굽는 길(포크 PR 의 새 이미지)은 이 한도를 넘을 수 있다.
-- 한도에 걸려 끊긴 잡은 같은 실행의 다른 잡을 멈추지 않는다([CI](ci.md) 의 첫 실패 취소는 `failure()` 에서만 돈다).
+- 첫 실패 취소 잡(`cancel-*`, [CI](ci.md))의 한도는 2분이다 — `gh run cancel` 한 줄뿐이라 실측 표에 넣지 않는다.
 - 구조 시험 `scripts/test_release_flow.py`(`JobTimeoutTest`): 시험 워크플로의 한도는 30분 이하.
 
 ## 줄일 길 (3분 안으로 — 예상 초)
