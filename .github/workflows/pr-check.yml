@@ -329,8 +329,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: 시험(#1638) — 일부러 실패
-        run: sleep 45; exit 1
       - run: bash scripts/ci/docker-ready.sh
       # 의존 이미지를 레지스트리에서 받는다(#1572) — 굽는 잡을 기다리지 않는다. 못 받으면(포크 PR 의 새 의존) sub-checks.sh 가 처음부터 굽는다
       - id: deps
