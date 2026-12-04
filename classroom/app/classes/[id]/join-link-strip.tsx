@@ -4,6 +4,8 @@
 // 보관된 클래스는 새 가입을 받지 않으므로(#351) 주소를 보이지 않고 배지만 둔다 — 되돌리기는 설정의 「보관과 삭제」(#636).
 import { useState } from "react";
 
+import { copyToClipboard } from "@codemit/markdown/clipboard";
+
 import { Badge, ErrorNote, buttonClass } from "@/app/components/ui";
 
 function joinLinkUrl(joinCode: string): string {
@@ -29,13 +31,12 @@ export function JoinLinkStrip({
   const url = joinLinkUrl(joinCode);
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
+    if (!(await copyToClipboard(url))) {
       setCopied(false);
+      return;
     }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
   };
 
   if (archived) {

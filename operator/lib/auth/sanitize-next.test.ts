@@ -83,3 +83,17 @@ describe("sanitizeNextPath — 다섯 거부 종류(전수)", () => {
     );
   });
 });
+
+// 열린 리다이렉트 점검(#1638) — 주소창의 `?next=` 가 풀린 값 그대로 검사에 들어온다.
+describe("주소창에 적힌 next", () => {
+  test.each(["/\\evil.com", "\\\\evil.com", "//evil.com", "/%5Cevil.com", "https:evil.com"])("?next=%s 는 거부된다", (query) => {
+    const next = new URLSearchParams(`next=${query}`).get("next");
+    expect(sanitizeNextPath(next)).toBe("/");
+  });
+
+  test("풀리지 않고 남은 %5C 는 이 오리진 안의 경로다", () => {
+    const raw = "/%5Cevil.com";
+    expect(sanitizeNextPath(raw)).toBe(raw);
+    expect(new URL(raw, "https://codemit.kr").host).toBe("codemit.kr");
+  });
+});

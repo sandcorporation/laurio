@@ -17,6 +17,14 @@ function stubClipboard() {
   return writeText;
 }
 
+// HTTP(비보안 문맥)에는 `navigator.clipboard` 가 없다(#1638).
+function stubInsecureContext() {
+  Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+  const execCommand = vi.fn(() => true);
+  Object.defineProperty(document, "execCommand", { value: execCommand, configurable: true });
+  return execCommand;
+}
+
 const app = (id: number, name: string) => ({ connected_at: "2026-12-03T00:00:00Z", id, last_used_at: null, name });
 
 describe("연결 주소 복사", () => {
@@ -32,6 +40,21 @@ describe("연결 주소 복사", () => {
     expect(copied).toBeEmptyDOMElement();
     await user.click(screen.getByTestId("connected-apps-mcp-url-copy"));
     await waitFor(() => expect(statusContaining("복사됨")).toBeInTheDocument());
+  });
+
+  it("navigator.clipboard 가 없어도 복사하고 초점은 단추에 남는다", async () => {
+    const user = userEvent.setup();
+    const execCommand = stubInsecureContext();
+    const bff = mockBff();
+    bff.on("get", "/api/classroom/connected-apps", []);
+    renderScreen(<ConnectedAppsPage />, { bff, route: { pathname: "/connected-apps" } });
+
+    const button = await screen.findByTestId("connected-apps-mcp-url-copy");
+    await user.click(button);
+
+    await waitFor(() => expect(statusContaining("복사됨")).toBeInTheDocument());
+    expect(execCommand).toHaveBeenCalledWith("copy");
+    expect(button).toHaveFocus();
   });
 });
 

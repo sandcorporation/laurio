@@ -13,11 +13,13 @@ import * as Sentry from "@sentry/nextjs";
 import Link from "next/link";
 
 import { PageHeader, PageShell, buttonClass } from "@/app/components/ui";
+import { reloadOnceForChunkError } from "@/lib/rendering/chunk-reload";
 
 
 export default function ErrorScreen({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
     Sentry.captureException(error);
+    reloadOnceForChunkError(error);
   }, [error]);
 
   return (

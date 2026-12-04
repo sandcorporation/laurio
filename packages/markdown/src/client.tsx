@@ -18,7 +18,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { copyToClipboard } from "./code-copy";
+import { copyToClipboard } from "./clipboard";
 
 type CopyState = "idle" | "copied" | "failed";
 

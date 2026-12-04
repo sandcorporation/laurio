@@ -590,6 +590,38 @@ def test_two_anonymous_visitors_with_different_ips_both_count(client, category, 
 
 
 @pytest.mark.django_db
+def test_a_forged_leftmost_forwarded_for_does_not_make_a_new_visitor(client, category, landing_type):
+    """`X-Forwarded-For` 는 믿는 프록시가 덧붙인 오른쪽만 읽는다(#1638) — 왼쪽은 보낸 쪽이 지어낼 수 있다."""
+
+    sponsor, contest = _publish_contest(client, category=category, deliverable_type=landing_type)
+
+    for forged in ("198.51.100.1", "198.51.100.2"):
+        _record_view(
+            client, contest["id"],
+            HTTP_X_FORWARDED_FOR=f"{forged}, 203.0.113.5",
+            REMOTE_ADDR="10.0.0.2", HTTP_USER_AGENT="anon-browser",
+        )
+
+    metrics = _view_metrics(client, sponsor["access"], contest["id"])
+    assert metrics["view_count"] == 1
+
+
+@pytest.mark.django_db
+def test_two_visitors_behind_the_proxy_are_told_apart_by_the_rightmost_address(client, category, landing_type):
+    sponsor, contest = _publish_contest(client, category=category, deliverable_type=landing_type)
+
+    for address in ("203.0.113.5", "203.0.113.9"):
+        _record_view(
+            client, contest["id"],
+            HTTP_X_FORWARDED_FOR=address,
+            REMOTE_ADDR="10.0.0.2", HTTP_USER_AGENT="anon-browser",
+        )
+
+    metrics = _view_metrics(client, sponsor["access"], contest["id"])
+    assert metrics["view_count"] == 2
+
+
+@pytest.mark.django_db
 def test_the_sponsors_own_view_of_their_contest_is_not_counted(client, category, landing_type):
     """자기가 새로고침한 것이 자기 지표를 부풀리면 그 지표는 쓸모가 없다."""
 

@@ -6,6 +6,8 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { copyToClipboard } from "@codemit/markdown/clipboard";
+
 import { Card, CardHeader, buttonClass } from "@/app/components/ui";
 import type { ClassRow } from "@/lib/classes/api";
 import { connectStepNote } from "@/lib/classes/connect-step-note";
@@ -70,13 +72,12 @@ export function GettingStartedCard({ classroom, joinUrl }: { classroom: ClassRow
   const currentStep = !steps.connected ? 1 : !steps.hasProblem ? 2 : 3;
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(joinUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
+    if (!(await copyToClipboard(joinUrl))) {
       setCopied(false);
+      return;
     }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
   };
 
   return (

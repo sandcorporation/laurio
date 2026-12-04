@@ -4,6 +4,8 @@
 // 읽기 전용 칸이라 고르거나 복사할 수 있고, 복사 단추는 한 번에 담는다.
 import { useState } from "react";
 
+import { copyToClipboard } from "@codemit/markdown/clipboard";
+
 import { ErrorNote, FieldLabel, INPUT_CLASS, Note, buttonClass } from "@/app/components/ui";
 import type { ClassNamesPatch } from "@/lib/classes/name-patch";
 
@@ -16,12 +18,8 @@ export function UnsavedNames({ patch, error }: { patch: ClassNamesPatch; error: 
   }
 
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(rows.map((r) => r.value).join("\n"));
-      setCopyResult("복사했습니다.");
-    } catch {
-      setCopyResult("복사하지 못했습니다. 값을 직접 선택해 복사하세요.");
-    }
+    const ok = await copyToClipboard(rows.map((r) => r.value).join("\n"));
+    setCopyResult(ok ? "복사했습니다." : "복사하지 못했습니다. 값을 직접 선택해 복사하세요.");
   }
 
   return (
