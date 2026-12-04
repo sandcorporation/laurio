@@ -14,6 +14,10 @@ on:
         description: "잡 한도(분) — 실측 상한 × 1.5(docs/ops/ci-speed.md 「잡 한도」). PR 검사와 main 전체는 조건이 달라 부르는 쪽이 정한다"
         type: number
         required: true
+      cancel_on_failure:
+        description: "true 면 이 잡이 실패할 때 실행 전체를 취소한다(PR 검사의 첫 실패 취소) — main 전체 e2e 는 끝까지 돌아 앱마다 결과를 알린다"
+        type: boolean
+        default: false
       project:
         description: "public · operator · classroom"
         type: string
@@ -51,6 +55,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -173,3 +178,8 @@ jobs:
           path: test-results/stack/
           retention-days: 3
           if-no-files-found: ignore
+      - name: 실패 — 이 실행의 나머지 잡 취소
+        if: failure() && inputs.cancel_on_failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }}

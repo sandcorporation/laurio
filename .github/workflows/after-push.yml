@@ -12,7 +12,7 @@
 # 되돌리기는 하지 않는다 — 대장이 정한다.
 #
 # 보안 규칙(공개 저장소, scripts/test_public_repo.py 가 본다): push(main)만, 호스팅 실행기만, secrets 없음, 액션은 SHA 고정.
-# 기본 권한 contents: read. actions: read 는 kind·notify(실행 조회), actions: write 는 check 에만(pr-check.yml 의 빨리 멈춤이
+# 기본 권한 contents: read. actions: read 는 kind·notify(실행 조회), actions: write 는 check 에만(pr-check.yml 의 첫 실패 취소가
 # 실행을 취소한다 — 부르는 쪽이 그 권한을 줘야 한다), issues: write 는 alert·notify 에만.
 name: main 뒤따른 검사
 

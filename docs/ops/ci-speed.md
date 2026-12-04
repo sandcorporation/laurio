@@ -123,11 +123,11 @@ SAVEPOINT·RELEASE 13%(쓰기 핸들러의 `atomic`)·인증(차단 토큰 + 사
 | e2e public — PR · main | 178 (47050824303) · 191 (47049018045) | 5 · 5 |
 | e2e operator — PR · main | 121 (47047750306) · 149 (47075960901) | 4 · 4 |
 | e2e classroom — PR 조각 하나 · main 한 잡 | 148 (47072287380) · 408 (47073959181) | 4 · 11 |
-| 빨리 멈춤 | 감시가 840초에 스스로 끝난다 | 15 |
 
 - `e2e-app.yml` 의 한도는 부르는 워크플로가 `timeout` 으로 넘긴다.
 - PR 검사의 e2e 가 이미지를 못 받아 잡 안에서 굽는 길(포크 PR 의 새 이미지)은 이 한도를 넘을 수 있다.
-- 구조 시험 `scripts/test_release_flow.py`(`JobTimeoutTest`): 시험 워크플로의 한도는 30분 이하, 빨리 멈춤은 15분 이하.
+- 한도에 걸려 끊긴 잡은 같은 실행의 다른 잡을 멈추지 않는다([CI](ci.md) 의 첫 실패 취소는 `failure()` 에서만 돈다).
+- 구조 시험 `scripts/test_release_flow.py`(`JobTimeoutTest`): 시험 워크플로의 한도는 30분 이하.
 
 ## 줄일 길 (3분 안으로 — 예상 초)
 
@@ -146,7 +146,7 @@ SAVEPOINT·RELEASE 13%(쓰기 핸들러의 `atomic`)·인증(차단 토큰 + 사
 - **`scoring-notification.spec.ts:125`**: 채점 폴링(그레이더 간격) 두 번을 기다리는 시험이라 정상 1.3~2.1초, 흔들리면 3.3초다. 쪼개지 않은 classroom 잡에서 연달아 두 번 3초를 넘겼다(서버 요청은 모두 수십 ms).
   classroom 시험 줄이기(#1577) 담당에게 넘긴다.
 - pytest 한 프로세스에서 CPU 1.50초 한도(시험 본문 CPU)가 러너가 느린 날 두 건을 넘긴 적이 있다(`tests/integration/test_source_readings.py`·`tests/test_kit_operator_login.py`). 한도는 올리지 않는다 — 시험을 줄인다(#1575).
-- GitHub Actions 장애 때 ghcr 가 EOF·503 을 냈다(받기·올리기를 다섯 번까지 다시 한다). `빨리 멈춤`(ubuntu-slim)은 플랫폼 한도 15분 때문에 14분에 스스로 끝난다.
+- GitHub Actions 장애 때 ghcr 가 EOF·503 을 냈다(받기·올리기를 다섯 번까지 다시 한다).
 
 ## 잴 때
 

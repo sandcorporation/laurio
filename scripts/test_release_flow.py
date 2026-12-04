@@ -325,22 +325,30 @@ class ReleaseFlowTest(unittest.TestCase):
         self.assertRegex(on.group(1), r"(?m)^  merge_group:")
 
     def test_one_failed_job_stops_the_run_and_result_still_judges(self) -> None:
-        """잡 하나가 실패하면 실행을 멈추고 「결과」가 곧바로 실패로 난다(#1139).
+        """잡 하나가 실패하면 실행을 멈추고 「결과」가 곧바로 실패로 난다(#1139, 방식은 #1638).
 
-        - matrix 안은 GitHub 의 fail-fast, 잡 사이는 `fail-fast` 잡(fail_fast.py watch)이 이 실행만 취소한다.
-        - 감시는 「결과」의 needs 가 아니다 — 판정에 끼지 않는다. 쓰기 권한(actions: write)은 이 잡에만.
+        - matrix 안은 GitHub 의 fail-fast, 잡 사이는 실패한 잡 자신이 마지막 단계에서 이 실행을 취소한다 — 감시 잡은 없다.
         - 「결과」는 취소돼도 돈다(잡·단계 모두 always()) — 필수 검사가 기다리는 중으로 남지 않고 거짓 초록도 없다.
-        - merge_group 실행마다 따로: 취소 대상은 GITHUB_RUN_ID 하나다.
+        - merge_group 실행마다 따로: 취소 대상은 github.run_id 하나다.
         """
         pr = read(WORKFLOWS / "pr-check.yml")
         code = "\n".join(re.sub(r"(^|\s)#.*", "", line) for line in pr.splitlines())
         self.assertNotIn("fail-fast: false", code)
-        watcher = job_block(code, "fail-fast")
-        self.assertIn("fail_fast.py watch --skip 결과 --skip \"결과(초안)\" --skip \"빨리 멈춤\"", watcher)
-        self.assertIn("name: 빨리 멈춤", watcher)
-        self.assertRegex(watcher, r"(?m)^\s+actions: write$")
-        self.assertNotIn("sub-checks.sh", watcher)
-        self.assertNotRegex(watcher, r"(?m)^    needs:", "plan 과 함께 떠야 실행기 줄에서 늦지 않는다")
+        for workflow in sorted(WORKFLOWS.glob("*.yml")):
+            with self.subTest(workflow=workflow.name):
+                self.assertNotIn("fail_fast.py watch", read(workflow))
+        self.assertNotIn("fail-fast", jobs_of("pr-check.yml"))
+        for name, block in jobs_of("pr-check.yml").items():
+            if name == "result":
+                continue
+            with self.subTest(job=name):
+                self.assertRegex(block, r"(?m)^      actions: write$")
+                if "\n    steps:\n" in block:
+                    self.assertTrue(last_step(block).startswith(CANCEL_STEP.format(when="failure()")), "마지막 단계가 취소다")
+                else:
+                    self.assertRegex(block, r"(?m)^      cancel_on_failure: true$")
+        app = jobs_of("e2e-app.yml")["e2e"]
+        self.assertTrue(last_step(app).startswith(CANCEL_STEP.format(when="failure() && inputs.cancel_on_failure")))
         result = job_block(code, "result")
         self.assertIn("&& '결과(초안)' || '결과' }}", result)
         needs = re.search(r"needs: \[([^\]]*)\]", result)
@@ -351,11 +359,6 @@ class ReleaseFlowTest(unittest.TestCase):
         self.assertEqual(len(re.findall(r"(?m)^      - ", steps)), len(re.findall(r"(?m)^        if: always\(\)$|^      - if: always\(\)$", steps)))
         self.assertNotIn("write", result)
         self.assertIn("fail_fast.py summary", result)
-        for name in ("plan", "repo-checks", "static", "pytest", "web", "guard", "celery", "agent-grader", "e2e-public", "e2e-operator", "e2e-classroom"):
-            with self.subTest(job=name):
-                self.assertNotIn("write", job_block(code, name))
-        script = (ROOT / "scripts" / "ci" / "fail_fast.py").read_text(encoding="utf-8")
-        self.assertIn("/actions/runs/{env['GITHUB_RUN_ID']}", script)
 
     def test_result_fails_pull_requests_from_exp_branches(self) -> None:
         """exp/ 갈래에서 온 PR 은 「결과」가 실패한다(#1361) — 실험 갈래는 병합하지 않는다.
@@ -585,6 +588,18 @@ def jobs_of(workflow: str) -> dict[str, str]:
     return dict(re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", code))
 
 
+# 잡의 마지막 단계 — 첫 실패면 이 실행의 나머지를 멈춘다(#1638)
+CANCEL_STEP = """- name: 실패 — 이 실행의 나머지 잡 취소
+        if: {when}
+        env:
+          GH_TOKEN: ${{{{ github.token }}}}
+        run: gh run cancel ${{{{ github.run_id }}}} -R ${{{{ github.repository }}}}"""
+
+
+def last_step(job: str) -> str:
+    return re.split(r"(?m)^      (?=- )", job.split("\n    steps:\n", 1)[1])[-1]
+
+
 class JobTimeoutTest(unittest.TestCase):
     """잡 한도는 실측 상한이다(#1638) — 60·75 분 한도는 3분 규칙(대표 2026-12-02)을 넘긴 잡도, 멈춘 잡도 오래 붙들었다."""
 
@@ -593,10 +608,6 @@ class JobTimeoutTest(unittest.TestCase):
             for value in re.findall(r"(?m)^\s+timeout-minutes: *(\d+)", read(WORKFLOWS / workflow)):
                 with self.subTest(workflow=workflow, value=value):
                     self.assertLessEqual(int(value), 30)
-
-    def test_watcher_stays_within_slim_runner_limit(self) -> None:
-        watcher = jobs_of("pr-check.yml")["fail-fast"]
-        self.assertLessEqual(int(re.search(r"timeout-minutes: *(\d+)", watcher)[1]), 15)
 
     def test_every_e2e_caller_states_its_limit(self) -> None:
         self.assertIn("timeout-minutes: ${{ inputs.timeout }}", read(WORKFLOWS / "e2e-app.yml"))

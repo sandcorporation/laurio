@@ -11,8 +11,8 @@
 #   celery  `celery-broker.sh` — 실제 Redis 브로커로 beat → worker
 #   agent-grader  `agent-grader-check.sh` — 에이전트 채점 실행기 이미지를 arm64 실행기에서 굽고, 운영과 같은 격리 설정으로
 #           가짜 벤더(`llm-proxy` 자리)에 Claude Code·Codex 를 한 번씩 돌린다(#999). 진짜 벤더·키 없음
-#   빨리 멈춤  (#1139) 잡 하나가 실패하면 이 실행을 바로 취소한다(`fail_fast.py watch`) — matrix 의 fail-fast 는 같은 matrix
-#           안만 멈추고, 잡 사이는 이 잡이 멈춘다. 「결과」의 needs 가 아니다 — 판정에 끼지 않고, 죽어도 느려질 뿐 틀리지 않는다
+#   첫 실패 (#1139·#1638) 실패한 잡이 마지막 단계에서 이 실행을 취소한다(`gh run cancel`) — matrix 의 fail-fast 는 같은 matrix
+#           안만 멈춘다. 새 잡에도 같은 마지막 단계와 actions: write 를 단다(test_release_flow.py 가 본다). 감시 잡은 두지 않는다
 #   초안    (#1636) 초안 PR 은 plan·저장소 검사·static·pytest·web 만 돌고 celery·agent-grader·e2e 를 뺀다. 집계 잡 이름이 「결과(초안)」이라
 #           필수 검사를 채우지 않는다 — `gh pr ready`(ready_for_review)가 전체를 다시 돈다
 #   결과    위가 모두 초록(또는 문서만이라 건너뜀)이면 초록 — 브랜치 보호의 필수 검사로 걸 이름 하나.
@@ -37,9 +37,9 @@
 # 포크 PR 은 읽기만 한다(없는 이미지는 조각이 직접 굽는다). 아티팩트로 넘기지 않는다(받기가 6~93초 흔들렸다).
 #
 # 보안(공개 저장소): `pull_request` 만(`pull_request_target` 금지), 호스팅 실행기만, secrets 를 쓰지 않는다(값은
-# scripts/ci/*.env 의 CI 전용 가짜 값), 권한은 contents: read, 액션은 SHA 로 고정한다. 잡 권한을 넓히는 곳은 둘뿐(#1139):
-# `빨리 멈춤` 의 actions: write(실행 취소 — 시험 코드를 돌리지 않는 잡이고, 스크립트 하나만 체크아웃한다),
-# 「결과」의 actions: read(처음 실패한 잡 찾기). 포크 PR 은 토큰이 읽기 전용이라 취소가 안 된다 — 그때는 지금처럼 끝까지 돈다.
+# scripts/ci/*.env 의 CI 전용 가짜 값), 권한 기본은 contents: read, 액션은 SHA 로 고정한다. 「결과」 밖의 잡은 actions: write 를
+# 갖는다(첫 실패 취소, #1638) — 토큰은 취소 단계의 env 에만 넣는다. 「결과」는 actions: read(처음 실패한 잡 찾기).
+# 포크 PR 은 토큰이 읽기 전용이라 취소가 안 된다 — 끝까지 돈다.
 name: PR 검사
 
 on:
@@ -75,6 +75,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: write
     outputs:
       tests: ${{ steps.plan.outputs.tests }}
       # 바뀐 경로가 고르는 묶음(#1082, changed.sh) — back: pytest·celery·agent-grader, front: web
@@ -207,12 +208,20 @@ jobs:
             done <"$tmp/list"
           fi
           { echo "ci_deps_have=$have"; echo "e2e_build=$build"; } >>"$GITHUB_OUTPUT"
+      - name: 실패 — 이 실행의 나머지 잡 취소
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }}
 
   # 저장소 검사 — 예전엔 plan 의 끝에 있었다. 잡의 출력은 잡이 끝나야 다음 잡에 가니, 25초짜리 시험 스크립트들이 모든 조각의 시작을 늦췄다(#1572).
   repo-checks:
     name: 저장소 검사
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -256,6 +265,11 @@ jobs:
           bash scripts/ci/e2e_stale_test.sh
           bash scripts/ci/cpu_reference_watch_test.sh
           bash scripts/ci/e2e_gate_test.sh
+      - name: 실패 — 이 실행의 나머지 잡 취소
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }}
 
   # CI 이미지의 의존 단계(`deps`)를 레지스트리에 올린다(#1572) — 태그가 의존 파일의 내용 해시라 의존이 안 바뀐 PR 에서는 이 잡이 아예 돌지 않는다
   # (plan 이 레지스트리에 있나 보고 건너뛴다). 의존이 바뀐 PR 만 한 번 굽고 올리며, 조각은 그동안 기다린다. 포크 PR 은 쓰기 토큰이 없어
@@ -270,6 +284,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      actions: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -290,6 +305,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/ci-image.sh push
+      - name: 실패 — 이 실행의 나머지 잡 취소
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }}
 
   # 검사 묶음 셋(#932) — 묶음마다 잡 하나다(static·pytest·web). 시험 묶음을 잡 여러 개로 나누지 않는다: 잡 하나는 3분 이하여야 하고 그 한도는
   # 시험·준비를 줄여 맞춘다(docs/ops/ci-speed.md). 어느 묶음·어느 시험을 돌지는 plan 이 바뀐 경로로 고른다(#1082·#1088).
@@ -304,6 +324,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -329,6 +350,11 @@ jobs:
           name: static-test-results
           path: test-results/
           retention-days: 7
+      - name: 실패 — 이 실행의 나머지 잡 취소
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }}
 
   pytest:
     name: ${{ matrix.name }}
@@ -348,6 +374,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -391,6 +418,11 @@ jobs:
           name: pytest-junit-${{ matrix.name }}
           path: test-results/backend-junit-*.xml
           retention-days: 3
+      - name: 실패 — 이 실행의 나머지 잡 취소
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }}
 
   web:
     name: web
@@ -403,6 +435,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -428,12 +461,20 @@ jobs:
           name: web-test-results
           path: test-results/
           retention-days: 7
+      - name: 실패 — 이 실행의 나머지 잡 취소
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }}
 
   guard:
     needs: plan
     if: needs.plan.outputs.tests == '1' && needs.plan.outputs.guard == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
     strategy:
       fail-fast: true
       matrix:
@@ -465,11 +506,19 @@ jobs:
           CODEMIT_GUARD_ARCH: amd64
           CODEMIT_GUARD_IMAGE: codemit-${{ matrix.app }}:gha-guard
         run: bash scripts/ci/deploy-guard.sh "${{ matrix.app }}"
+      - name: 실패 — 이 실행의 나머지 잡 취소
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }}
   celery:
     needs: plan
     if: needs.plan.outputs.tests == '1' && needs.plan.outputs.back == '1' && needs.plan.outputs.heavy == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -510,6 +559,11 @@ jobs:
       - name: celery 브로커(celery-broker.sh)
         timeout-minutes: 8
         run: bash scripts/ci/celery-broker.sh
+      - name: 실패 — 이 실행의 나머지 잡 취소
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }}
 
   agent-grader:
     needs: plan
@@ -517,6 +571,9 @@ jobs:
     # 운영 호스트와 같은 arm64 — Codex 의 bubblewrap 샌드박스가 이 커널·docker 에서 도는지까지 본다.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -530,6 +587,11 @@ jobs:
       - name: agent-grader 이미지·두 CLI(agent-grader-check.sh)
         timeout-minutes: 8
         run: bash scripts/ci/agent-grader-check.sh
+      - name: 실패 — 이 실행의 나머지 잡 취소
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }}
   # e2e 이미지를 서비스마다 한 번 굽는다(#1572) — 앱 잡마다 같은 Next 빌드를 되풀이하지 않는다. 태그가 그 앱의 빌드 문맥 해시라
   # 안 바뀐 앱은 plan 이 레지스트리에 이미 있다고 보고 만들지 않는다(e2e_build 에는 없는 앱만). 포크 PR 은 쓰기 토큰이 없어
   # 이 잡이 돌지 않는다 — e2e 잡이 직접 굽는다(e2e.sh 의 굽는 길). 서비스 넷과 마이그레이션이 적용된 DB(db)는 서로 다른 이미지다 — 시험을 나누는 matrix 가 아니다.
@@ -543,6 +605,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      actions: write
     strategy:
       fail-fast: true
       matrix:
@@ -588,6 +651,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/e2e-images.sh push ${{ matrix.app }}
+      - name: 실패 — 이 실행의 나머지 잡 취소
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }}
 
   # e2e — 앱(프로젝트)마다 잡 하나(e2e-app.yml). 같은 앱의 시험을 잡 여러 개로 나누지 않는다. 이미지는 e2e-images 가 레지스트리에 올린 것을 받는다.
   e2e-public:
@@ -597,11 +665,13 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: write
     with:
       project: public
       paths: ${{ needs.plan.outputs.e2e_public_paths }}
       prebuilt: true
       timeout: 5
+      cancel_on_failure: true
   e2e-operator:
     needs: [plan, e2e-images]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.e2e_operator == '1' && contains(fromJSON('["success","skipped"]'), needs.e2e-images.result) }}
@@ -609,11 +679,13 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: write
     with:
       project: operator
       paths: ${{ needs.plan.outputs.e2e_operator_paths }}
       prebuilt: true
       timeout: 4
+      cancel_on_failure: true
   e2e-classroom:
     needs: [plan, e2e-images]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.e2e_classroom == '1' && contains(fromJSON('["success","skipped"]'), needs.e2e-images.result) }}
@@ -621,46 +693,22 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: write
     with:
       project: classroom
       paths: ${{ needs.plan.outputs.e2e_classroom_paths }}
       prebuilt: true
       timeout: 4
+      cancel_on_failure: true
       # 쪼개기 예외 둘 중 하나(docs/ops/ci-speed.md) — 강의실 한 잡이 ~410초라 조각으로 맞춘다. 조각은 e2e_plan.py 가 시험 시간 기록(e2e-classroom-durations.json)으로 나눈다(전부면 4).
       shards: ${{ needs.plan.outputs.e2e_classroom_shards }}
-
-  # 잡 하나가 실패하면 실행을 취소한다(#1139) — 가장 긴 잡(e2e 조각 5~6분)을 기다리지 않고 「결과」가 곧바로 실패로 난다.
-  # 「결과」의 needs 가 아니다: 판정에 끼지 않는다. 대기열의 merge_group 실행은 저마다 run id 가 따로라 남의 실행을 멈추지 않는다.
-  # needs 가 없다 — plan 과 함께 실행 첫머리에 실행기를 받는다. plan 뒤에 만들면 matrix 잡 십여 개와 한 줄에 서서
-  # 실행기를 몇 분 늦게 받는다(시험 PR 에서 5분 — 그동안 실패를 못 본다).
-  fail-fast:
-    name: 빨리 멈춤
-    # 실행 내내 API 를 10초마다 보며 기다리기만 한다 — 표준 실행기 슬롯(공개 저장소 동시 20)을 하나 쥐고 있으면 한 실행의 동시 잡이
-    # 한도를 넘어 조각이 큐에서 기다렸다(최대 87~136초, #1572). 1코어 컨테이너 실행기 ubuntu-slim 은 슬롯 풀이 따로다.
-    runs-on: ubuntu-slim
-    # 아래 감시가 840초에 스스로 끝난다(ubuntu-slim 플랫폼 한도 15분) — 감시가 먼저 끝나면 빨라지지 않을 뿐이다
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts/ci/fail_fast.py
-          sparse-checkout-cone-mode: false
-      - name: 실패를 보면 실행 취소
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        # ubuntu-slim 잡은 15분이 플랫폼 한도라(넘으면 실행 전체가 cancelled 로 보인다) 14분에 스스로 끝낸다 — 시험을 나누지 않는 지금 가장 긴 잡이 그에 가깝다
-        run: timeout 840 python3 scripts/ci/fail_fast.py watch --skip 결과 --skip "결과(초안)" --skip "빨리 멈춤" || [ $? = 124 ]
 
   result:
     # 초안 실행은 필수 검사 「결과」를 채우지 않는다(#1636) — 같은 sha 의 가벼운 초록이 남아 있으면 `gh pr ready` 직후
     # 전체 검사(e2e)가 끝나기 전에 대기열에 들어갈 수 있고, 대기열은 e2e 를 돌지 않는다(#1111).
     name: ${{ github.event.pull_request.draft == true && '결과(초안)' || '결과' }}
     needs: [plan, repo-checks, static, pytest, web, guard, celery, agent-grader, e2e-public, e2e-operator, e2e-classroom]
-    # 실행이 취소돼도(빨리 멈춤·새 push) 돈다 — 필수 검사가 「기다리는 중」으로 남지 않는다. 단계도 always() 다:
+    # 실행이 취소돼도(첫 실패 취소·새 push) 돈다 — 필수 검사가 「기다리는 중」으로 남지 않는다. 단계도 always() 다:
     # 취소된 실행에서 기본 조건(success())인 단계가 건너뛰어지면 잡이 초록으로 끝날 수 있다(거짓 초록).
     if: always()
     runs-on: ubuntu-latest
@@ -682,7 +730,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          lines=$(python3 scripts/ci/fail_fast.py summary --skip 결과 --skip "결과(초안)" --skip "빨리 멈춤")
+          lines=$(python3 scripts/ci/fail_fast.py summary --skip 결과 --skip "결과(초안)")
           [ -n "$lines" ] || exit 0
           echo "$lines"
           # 주석(annotation) 한 줄 — PR 검사 화면에 이 줄이 먼저 보인다

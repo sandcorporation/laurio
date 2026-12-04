@@ -11,7 +11,7 @@
 # main 에서 붉으면 고정 제목 이슈 「e2e 실패 — main 의 화면이 깨졌을 수 있다」를 열거나 댓글을 달고(직전 초록 sha … 이번 sha 비교 링크와
 # 그 사이 커밋), 초록이 되면 「복구됨」 댓글을 달고 닫는다. **제목을 바꾸지 않는다** — 조율자 점검(stall-check.sh)이 이 제목으로 찾는다.
 # 실제 실패 이슈는 본 저장소에서만 만든다(포크 #1084 는 알림 시험만).
-# 보안(공개 저장소): secrets 없음(github.token 하나), 호스팅 실행기, 액션 SHA 고정, 쓰기 권한은 notify 잡의 issues 하나(부르는 쪽 release.yml 의 e2e_dispatch 는 actions: write 하나).
+# 보안(공개 저장소): secrets 없음(github.token 하나), 호스팅 실행기, 액션 SHA 고정, 쓰기 권한은 notify 잡의 issues 와 e2e 잡의 actions(e2e-app.yml 의 취소 단계 몫 — 여기서는 단계가 돌지 않는다)(부르는 쪽 release.yml 의 e2e_dispatch 는 actions: write 하나).
 name: e2e
 
 # 실행 이름 — gh 는 입력으로 실행을 거를 수 없어 종류를 이름에 새긴다(scripts/ci/e2e-gate.sh·e2e-stale.sh 가 앞부분으로 거른다)
@@ -88,6 +88,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: write
     with:
       project: public
       timeout: 5
@@ -98,6 +99,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: write
     with:
       project: operator
       timeout: 4
@@ -108,6 +110,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: write
     with:
       project: classroom
       # 여기 강의실은 조각 없이 한 잡이다 — 실측 상한 408초 × 1.5
