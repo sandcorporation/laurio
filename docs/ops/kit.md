@@ -108,7 +108,7 @@ Django 상한(`<6.0`)을 올리지 않는다(스펙 E11) — 올리는 것은 �
 | (c) 키트 전부 뺀 판, `kit_*` 표·`django_migrations` 잔여 행이 남은 DB | 같음, `CODEMIT_REHEARSAL_SRC=<(c) backend/>` | A 200 · B 200 · 새 로그인 200 · `django_migrations` 의 `kit_*` 잔여 행 14 · `kit_audit_event` 표 그대로 |
 
 세 단계 모두 **운영자는 다시 로그인하지 않았다** — 처음 받은 쿠키 둘이 단계마다 200 이었다. (b)·(c) 에서 `migrate` 는 코드에 없는 적용 기록(`core 0012`·`accounts 0005`·`kit_*`)을 그대로 두고 지나갔고 앱은 정상으로 떴다.
-이 기록은 시험이 아니라 리허설로 증명한 것이다 — 시험(`tests/test_kit_rollback.py`)은 그 판의 설정에서 세션이 산다는 것(`INSTALLED_APPS` 에서 앱을 빼는 것은 시험 안에서 못 한다 — 앱 레지스트리가 다시 채워져 스캔 등록이 겹친다)과
+이 기록은 시험이 아니라 리허설로 증명한 것이다 — 시험(`accounts/tests/test_kit_rollback.py`)은 그 판의 설정에서 세션이 산다는 것(`INSTALLED_APPS` 에서 앱을 빼는 것은 시험 안에서 못 한다 — 앱 레지스트리가 다시 채워져 스캔 등록이 겹친다)과
 스위치가 `legacy` 면 `kit_*` 행 유무와 무관하게 응답이 같다는 것을 지킨다. 리허설을 다시 하려면 판을 만든 뒤 스크립트를 부른다. 끝나면 `sh docker/dev-env.sh down` 으로 dev 스택을 내린다(주 워크트리면 `--shared`).
 
 
