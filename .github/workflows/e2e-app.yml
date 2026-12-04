@@ -59,10 +59,14 @@ jobs:
       # Playwright 이미지(1.4GB)는 잡 첫머리에서 배경으로 받기 시작한다(#1572) — 스택이 17초면 떠서 스택 뒤에 받으면 받기(19~23초)가 시험 시작을 늦췄다.
       # e2e.sh 의 받기는 이미 받는 중이면 그 받기에 붙고 받았으면 곧바로 끝난다. 이미지가 없으면 e2e.sh 가 다시 받는다.
       - if: inputs.prebuilt
-        name: Playwright 이미지 미리 받기(배경)
+        name: Playwright·바깥 이미지 미리 받기(배경)
         run: |
           img=$(python3 scripts/ci/playwright_image.py)
           CODEMIT_PULL_LIMIT=120 nohup bash scripts/ci/pull.sh "$img" >/tmp/playwright-pull.log 2>&1 &
+          # 바깥 이미지(redis·minio·mc)도 앱 이미지 받기·pnpm 설치와 겹친다 — 받기가 한 번 멎어도 그 사이에 흡수된다. 못 받으면 e2e.sh 가 다시 받는다
+          infra=$(docker compose -f docker/compose.dev.yaml -f docker/compose.ci.yaml config --images redis minio minio-init)
+          # shellcheck disable=SC2086
+          nohup bash scripts/ci/pull.sh $infra >/tmp/infra-pull.log 2>&1 &
       # 이미지는 레지스트리에서 받는다(#1572) — 이 프로젝트가 쓰는 앱만(e2e.sh 의 앱 고르기와 같다): public→backend·frontend, operator→backend·operator,
       # classroom→backend·frontend·classroom. 못 받으면(포크 PR 의 새 이미지) e2e.sh 가 직접 굽는다.
       - id: imgs

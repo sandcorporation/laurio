@@ -140,6 +140,7 @@ PR 검사의 시험 잡은 **4분**이다(대표 2026-12-04, #1638) — 넘으�
 ## 시험 밖에서 겹치는 것·검사
 
 - `web`: 세 앱의 타입 검사는 배경에서 단위 시험과 겹쳐 돈다(`sub-checks-inside.sh`).
+- `e2e`: Playwright 이미지와 바깥 이미지(redis·minio·mc)는 잡 첫머리에서 배경으로 받는다(`e2e-app.yml`).
 - `static`: `makemigrations --check --dry-run` 이 마이그레이션 누락·충돌을 막는다.
 
 ## 줄일 길 (예상 초 — 목표가 3분이던 때 잰 것)
