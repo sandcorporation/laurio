@@ -259,7 +259,8 @@ cd <worktree>
   약 720KB 해제 — react-dom·Sentry 가 든 것, Turbopack 은 청크 분할 설정이 없고 `error.tsx` 두 조각이 라우트마다 따로 붙는다)은 #1588 의 PR 본문에 있다.
 - **서버 쪽 비용** — dev·CI 는 빠른 비밀번호 해셔를 쓴다(운영자 시드 1.06 → 0.08초,
   로그인 0.55 → 0.23초; 배포는 PBKDF2 그대로, `config/settings.py`). dev·CI 의 Postgres 는
-  `synchronous_commit=off`(시드 하나가 커밋 대기로 1.5초를 썼다). CI 의 e2e 백엔드는
+  `synchronous_commit=off`(시드 하나가 커밋 대기로 1.5초를 썼다). CI 의 e2e·celery 스택 DB(`compose.ci.yaml`)는 자료 폴더를 tmpfs 에 두고
+  `fsync`·`full_page_writes`·`jit` 도 끈다(#1636) — 컨테이너를 다시 만들면 자료가 사라진다. 미리 구운 DB 이미지(`compose.ci-db.yaml`)는 설정만 물려받는다. CI 의 e2e 백엔드는
   `runserver` 가 아니라 gunicorn 넷이다(`compose.ci.yaml`). Playwright 일꾼은 하나다(`playwright.config.ts` 의 `workers: 1`, `e2e.sh`·`test.sh` 도 1 로 고정 — 늘리는 길이 없다, #1572).
 
 **e2e 시드는 입구에서 줄을 선다**(2026-09-18, CI #242). Playwright 는 시드를 스펙 파일마다

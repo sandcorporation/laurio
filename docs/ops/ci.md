@@ -21,6 +21,7 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
   `결과`(모두 초록이면 초록 — 필수 검사로 걸 이름). **병합 기준은 「결과」 잡이다** — `gh pr checks <PR>`·`gh run watch` 로 본다.
   **PR 에서는 `guard` 를 건너뛴다**(#1015, 줄 서기 단축). **`e2e` 는 PR 에서만 바뀐 앱의 시험을 앱마다 잡으로(강의실만 조각) 돌고 「결과」에 필수다. 병합 대기열(`merge_group`)은 e2e 를 돌지 않고, 전부는 main 병합 사건이 부르는(예약은 보조) `e2e.yml` 이 돈다**(#1089·#1111·#1154).
   `guard` 는 `plan` 잡 출력 `guard`(PR 이벤트면 빔)를 `if` 가 본다. 잡 이름·`결과` 는 그대로다.
+  - **초안 PR 은 가벼운 칸만(#1636)**: 저장소 검사(린트·구조)·static·pytest(바뀐 앱, `pytest_plan.py`)·web(타입·단위 시험)만 돌고 celery·agent-grader·e2e(와 e2e 이미지)를 뺀다(plan 출력 `heavy`). 집계 잡 이름이 **「결과(초안)」** 이라 필수 검사 「결과」를 채우지 않는다 — 같은 sha 의 가벼운 초록으로 대기열(e2e 없음, #1111)에 들어가지 못한다. `gh pr ready`(`ready_for_review`)가 전체를 다시 돈다. `.github/`·`scripts/` 처럼 공통 경로를 바꾼 PR 은 초안이어도 pytest 전부·web 이 돈다.
   - **`결과` 는 skipped 를 통과로 세지 않는다**: plan 이 시험 없음(문서만)이면 나머지가 skipped, 아니면 checks·celery 는 success, guard 는 PR 이 아닐 때 success(PR 에서만 skipped)여야 통과다. 조건을 잘못 걸어 필수 잡이 통째로 건너뛰어도 초록이던 구멍을 막는다.
   - **`exp/` 갈래의 PR 은 「결과」가 실패한다 — 실험 갈래는 병합하지 않는다(#1361)**: 「결과」의 단계 「실험 갈래가 아닌가」가 `pull_request` 사건에서 `head_ref` 가 `exp/` 로 시작하면 실패한다(대기열·main 뒤따른 검사에서는 보지 않는다). 운영에 들이기로 정해지면 평소 갈래에서 PR 을 다시 낸다.
   - **잡 하나가 실패하면 실행을 바로 멈춘다(#1139)**: matrix(`checks`·`guard`·`e2e`)는 `fail-fast: true` 로 같은 matrix 안을, 잡 사이는 `빨리 멈춤` 잡(`scripts/ci/fail_fast.py watch`)이 멈춘다 — 이 실행의 잡 목록을 10초마다 읽어 하나가 failure·timed_out 이면 그 실행(`GITHUB_RUN_ID` 하나 — 대기열의 merge_group 실행은 저마다 따로)을 취소한다. 이 잡은 `ubuntu-slim`(1코어 컨테이너 실행기 — 표준 실행기와 슬롯 풀이 따로라, 실행 내내 기다리기만 하는 이 잡이 표준 실행기 슬롯 하나를 쥐지 않는다, #1572)에서 needs 없이 plan 과 함께 뜬다 — plan 뒤에 matrix 잡 십여 개와 한 줄에 서면 실행기를 몇 분 늦게 받아(시험 PR 에서 5분) 그동안 실패를 못 본다. `actions: write` 는 이 잡에만 있고, 이 잡은 스크립트 하나만 체크아웃해 시험 코드를 돌리지 않는다. 「결과」의 needs 가 아니라 판정에 끼지 않는다(죽으면 느려질 뿐). **포크 PR** 은 토큰이 읽기 전용이라 취소가 403 — 경고만 남고 지금처럼 끝까지 돈다.
@@ -251,7 +252,7 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
   | Docker Desktop 버전 · macOS 버전 · 호스트 RAM | (적을 자리) | |
 
 - **home 의 Jenkins 는 컨테이너라 node·pnpm·uv 가 없다** — 그래서 home 쪽은 저장소를 담은
-  시험 이미지(`docker/ci.Dockerfile`)를 굽고 사이드카 postgres(tmpfs·fsync 끔)와 같은 망에서
+  시험 이미지(`docker/ci.Dockerfile`)를 굽고 사이드카 postgres(tmpfs·`fsync`·`full_page_writes`·`jit` 끔)와 같은 망에서
   `scripts/ci/sub-checks-inside.sh` 를 돈다. 바인드 마운트는 쓰지 않는다(컨테이너와 호스트의
   경로가 다르다, 아래 「Jenkins 는 home 호스트에 있다」). 그 이미지는 루트
   `.dockerignore` 대신 `docker/ci.Dockerfile.dockerignore` 를 읽어 **문서를 들인다** — 문서 검사와

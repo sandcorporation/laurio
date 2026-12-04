@@ -30,7 +30,7 @@ docker network create "$net" >/dev/null
 { bash scripts/ci/pull.sh postgres:17-alpine && docker run -d --name "$pg" --network "$net" --network-alias postgres --tmpfs /var/lib/postgresql/data \
   -e POSTGRES_DB=codemit -e POSTGRES_USER=codemit -e POSTGRES_PASSWORD=codemit \
   --health-cmd "pg_isready -U codemit -d codemit" --health-interval 1s \
-  postgres:17-alpine -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null; } &
+  postgres:17-alpine -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c jit=off >/dev/null; } &
 pg_pid=$!
 pg_wait() {
   wait "$pg_pid" || { echo "postgres 를 띄우지 못했다"; exit 1; }

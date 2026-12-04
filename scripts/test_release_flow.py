@@ -306,6 +306,19 @@ class ReleaseFlowTest(unittest.TestCase):
             self.assertNotIn("--event schedule", script)
         self.assertIn("E2E_WINDOW_MINUTES:-50", gate_sh)
 
+    def test_draft_pr_runs_light_cells_and_never_satisfies_the_required_check(self) -> None:
+        # #1636: 초안은 가벼운 칸만. 집계 잡 이름이 달라 필수 검사 「결과」를 채우지 않는다(대기열은 e2e 를 안 돌아 새면 안 된다)
+        pr = read(WORKFLOWS / "pr-check.yml")
+        self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", pr)
+        plan = job_block(pr, "plan")
+        self.assertIn('if [ "$DRAFT" = true ]; then e2e_plan=""; fi', plan)
+        self.assertIn("heavy: ${{ github.event.pull_request.draft != true && '1' || '' }}", plan)
+        for job in ("celery", "agent-grader"):
+            self.assertIn("needs.plan.outputs.heavy == '1'", job_block(pr, job))
+        for job in ("repo-checks", "static", "pytest", "web"):
+            self.assertNotIn("heavy", job_block(pr, job))
+        self.assertIn("name: ${{ github.event.pull_request.draft == true && '결과(초안)' || '결과' }}", job_block(pr, "result"))
+
     def test_pr_check_also_judges_the_merge_queue(self) -> None:
         on = re.search(r"(?ms)^on:\n(.*?)(?=^\S)", read(WORKFLOWS / "pr-check.yml"))
         assert on
@@ -323,13 +336,13 @@ class ReleaseFlowTest(unittest.TestCase):
         code = "\n".join(re.sub(r"(^|\s)#.*", "", line) for line in pr.splitlines())
         self.assertNotIn("fail-fast: false", code)
         watcher = job_block(code, "fail-fast")
-        self.assertIn("fail_fast.py watch --skip 결과 --skip \"빨리 멈춤\"", watcher)
+        self.assertIn("fail_fast.py watch --skip 결과 --skip \"결과(초안)\" --skip \"빨리 멈춤\"", watcher)
         self.assertIn("name: 빨리 멈춤", watcher)
         self.assertRegex(watcher, r"(?m)^\s+actions: write$")
         self.assertNotIn("sub-checks.sh", watcher)
         self.assertNotRegex(watcher, r"(?m)^    needs:", "plan 과 함께 떠야 실행기 줄에서 늦지 않는다")
         result = job_block(code, "result")
-        self.assertIn("name: 결과", result)
+        self.assertIn("&& '결과(초안)' || '결과' }}", result)
         needs = re.search(r"needs: \[([^\]]*)\]", result)
         assert needs
         self.assertEqual([n.strip() for n in needs.group(1).split(",")], ["plan", "repo-checks", "static", "pytest", "web", "guard", "celery", "agent-grader", "e2e-public", "e2e-operator", "e2e-classroom"])
