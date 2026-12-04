@@ -585,6 +585,14 @@ def jobs_of(workflow: str) -> dict[str, str]:
     return dict(re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", code))
 
 
+class BackendImageHasNoDevDependenciesTest(unittest.TestCase):
+    def test_backend_image_installs_without_the_dev_group(self) -> None:
+        text = (ROOT / "docker" / "backend.Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("UV_NO_DEV=1", text)
+        syncs = [line for line in text.splitlines() if "uv sync" in line and not line.lstrip().startswith("#")]
+        self.assertEqual([line.strip() for line in syncs], ["uv sync --locked --no-dev"])
+
+
 class EveryJobHasTimeoutTest(unittest.TestCase):
     def test_every_job_with_a_runner_has_timeout_minutes(self) -> None:
         missing = [

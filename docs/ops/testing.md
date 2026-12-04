@@ -67,7 +67,7 @@ docker/compose.dev.yaml exec backend uv run pytest`(또는 컨테이너 안 셸�
 돌리면 12건 안팎이 실패한다 — 회귀가 아니라 어댑터 불일치다. 테스트는
 `STORAGE_BACKEND=fake`(기본값)를 기대하는데, dev compose의 backend 서비스는
 `STORAGE_BACKEND=s3`로 실제 MinIO를 물려서 띄운다(업로드 e2e가 실물 스토리지를
-쳐야 하기 때문 — FE-09, #34). 항상 호스트에서 돌린다:
+쳐야 하기 때문 — FE-09, #34). backend 이미지에는 dev 의존(pytest)도 없다(운영 이미지와 같다). 항상 호스트에서 돌린다:
 
 ```bash
 scripts/test.sh backend tests/test_x.py   # 호스트에서 돈다 — 포트는 dev-env.sh 가 고른다

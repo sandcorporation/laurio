@@ -430,6 +430,9 @@ compose 의 digest 를 커밋으로 바꾸고, 호스트에서 `sh ./deploy.sh p
 같은 런타임 판 올리기는 따로 티켓으로 한다). `search.Dockerfile`·`pgbouncer.Dockerfile` 의 digest 가 바뀌는 병합은 `deploy.sh` 가 이미지를 새로 구워 운영
 search·pgbouncer 컨테이너를 바꿔 끼운다 — 그 Dependabot PR 은 때를 골라 넣는다.
 
+**backend 이미지에는 dev 의존이 없다.** `docker/backend.Dockerfile` 이 `uv sync --locked --no-dev` 로 설치하고
+`UV_NO_DEV=1` 을 남긴다 — 시험은 호스트와 CI 이미지(`docker/ci.Dockerfile`)에서 돈다.
+
 **backend·events 는 겹쳐 바꾼다 — 배포 중에도 요청이 끊기지 않는다**(#485, 2026-09-22).
 예전에는 컨테이너를 내리고 새로 올려, 배포마다 공개 앱이 13~16초 동안 500 을 냈다(당시 staging
 실측, GlitchTip 64·74·75 — BFF 재시도 예산 약 15.8초보다 길었다). 지금은 `deploy.sh` 의
