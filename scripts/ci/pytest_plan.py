@@ -8,7 +8,7 @@
 - `backend/tests/**/test_*.py`     → 그 시험 파일만(시험만 고친 것)
 - 그 밖의 backend(config·conftest·시험 도우미·pyproject·uv.lock) · docker/ · scripts/ · .github/ · 루트 → 전부
 - 문서(.md·docs/) · 앞단(frontend/·operator/·classroom/·packages/) → pytest 없음(changed.sh 의 BACK=0)
-- 앱 사이 시험(`tests/integration/`)은 **닿는 앱**(import·주소 — `tests_layout.py` 가 자리를 정한 규칙 그대로)이 고른
+- 앱 사이 시험(`tests/integration/`)은 **닿는 앱**(import·주소 — `tests_layout.py` 의 `touched()`)이 고른
   앱과 겹칠 때만 돈다. 다 안 보이는 파일(전체 주소·손으로 자리를 정한 것)은 늘 돈다.
 - 구조·전체 주소 시험(`tests/` 바로 아래)은 pytest 가 돌면 늘 돈다 — 경계 시험이 여기 있다.
 

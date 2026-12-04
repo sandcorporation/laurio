@@ -58,9 +58,9 @@
 - 픽스처·훅은 `backend/conftest.py`(루트)에 있고, 한 앱의 여러 파일이 같은 몸으로 쓰는 픽스처는 그 앱의
   `tests/conftest.py` 에 둔다(autouse 가 아닌 것으로 — 켜는 파일이 `usefixtures` 로 고른다). 헬퍼(`tests/classroom_scenarios.py` 등)는 `from tests.… import`
   로 그대로 쓴다.
-- 자리는 `python3 scripts/tests_layout.py plan` 이 정하고 `apply` 가 옮긴다 — 본 저장소를 당겨 `backend/tests/` 에
-  새 시험이 생기면 다시 돌린다. 닿는 앱은 import(헬퍼·다른 시험 파일을 거친 것 포함)와 부르는 주소로 센다. 손으로
-  정할 파일은 스크립트의 `OVERRIDES` 에 적는다.
+- 시험 파일의 자리(앱 폴더·`tests/integration/`·`tests/`)는 사람이 정한다 — 한 앱만 보는 시험은 앱 폴더, 여러 앱·배포·설정 시험은 공용이다.
+  `scripts/tests_layout.py` 는 옮기지 않고 파일이 닿는 앱(import·부르는 주소)만 읽어 선택 실행(`pytest_plan.py`)에 준다.
+  정적으로 안 보이는 파일은 그 스크립트의 `OVERRIDES` 에 적으면 늘 돈다.
 
 **`backend` pytest를 dev 컨테이너 안에서 돌리지 마라.** `docker compose -f
 docker/compose.dev.yaml exec backend uv run pytest`(또는 컨테이너 안 셸에서 직접)로
