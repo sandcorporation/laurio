@@ -354,6 +354,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      # 시험 마감 — 잡 한도(4분)보다 30초 앞에서 pytest 가 스스로 멈춰 느린 시험 목록과 junit 을 남긴다
+      - run: echo "CODEMIT_TEST_DEADLINE=$(( $(date +%s) + 210 ))" >>"$GITHUB_ENV"
       - run: bash scripts/ci/docker-ready.sh
       # 의존 이미지를 레지스트리에서 받는다(#1572) — 굽는 잡을 기다리지 않는다. 못 받으면(포크 PR 의 새 의존) sub-checks.sh 가 처음부터 굽는다
       - id: deps
@@ -386,6 +388,9 @@ jobs:
           name: pytest-test-results-${{ matrix.name }}
           path: test-results/
           retention-days: 7
+      - if: ${{ !cancelled() }}
+        name: 느린 시험 요약
+        run: python3 scripts/ci/test_summary.py test-results/backend-junit*.xml >>"$GITHUB_STEP_SUMMARY"
       # 시험별 시간(junit) — 몫을 가리는 데 쓴다(docs/ops/ci-speed.md). 초록이어도 올린다
       - if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

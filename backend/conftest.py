@@ -116,9 +116,46 @@ def _local_limit_applies() -> bool:
     return not (os.environ.get("CI") or os.environ.get("CODEMIT_FULL_TESTS"))
 
 
+def _django_order_rank(item) -> int:
+    """pytest-django 의 순서 묶음 — 롤백 시험(0) → transactional 시험(1) → DB 를 안 쓰는 시험(2)."""
+    from django.test import TestCase, TransactionTestCase
+
+    cls = getattr(item, "cls", None)
+    if cls is not None and issubclass(cls, TransactionTestCase):
+        return 0 if issubclass(cls, TestCase) else 1
+    marker = item.get_closest_marker("django_db")
+    names = getattr(item, "fixturenames", ())
+    if "transactional_db" in names or "live_server" in names:
+        return 1
+    if marker is not None:
+        transactional = marker.kwargs.get("transaction") or (marker.args and marker.args[0])
+        return 1 if transactional or marker.kwargs.get("serialized_rollback") else 0
+    return 0 if "db" in names else 2
+
+
+@pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(session, config, items):
     if _local_limit_applies() and len(items) > _LOCAL_TEST_LIMIT:
         raise pytest.UsageError(_local_limit_message(len(items)))
+    # 무작위 순서(`--random-order`, CI 첫 조각)는 pytest-django 의 묶음 안에서만 섞는다 — transactional 시험의
+    # flush 뒤에 롤백 시험이 돌면 안 된다. 안정 정렬이라 섞지 않은 실행에서는 아무것도 바꾸지 않는다.
+    if config.getoption("random_order_enabled", False):
+        items.sort(key=_django_order_rank)
+
+
+# --- 시험 마감 --------------------------------------------------------------
+#
+# `CODEMIT_TEST_DEADLINE`(유닉스 시각, 초)을 넘으면 지금 시험을 마치고 멈춘다 — CI 잡 한도에 잘리기 전에
+# pytest 가 끝나 `--durations`·junit 이 남는다. 비었거나 0 이면 끔.
+_DEADLINE = float(os.environ.get("CODEMIT_TEST_DEADLINE") or 0)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    result = yield
+    if _DEADLINE and nextitem is not None and time.time() > _DEADLINE:  # noqa: TID251 - 잡의 실제 마감 시각과 견준다
+        item.session.shouldstop = f"시험 마감(CODEMIT_TEST_DEADLINE)을 넘어 {item.nodeid} 뒤에서 멈췄다"
+    return result
 
 
 @pytest.hookimpl(wrapper=True)

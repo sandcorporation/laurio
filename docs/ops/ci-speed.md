@@ -137,6 +137,11 @@ PR 검사의 시험 잡은 **4분**이다(대표 2026-12-04, #1638) — 넘으�
 - 첫 실패 취소 잡(`cancel-*`, [CI](ci.md))의 한도는 2분이다 — `gh run cancel` 한 줄뿐이라 표에 넣지 않는다.
 - 구조 시험 `scripts/test_release_flow.py`(`JobTimeoutTest`)가 한도를 본다.
 
+## 시험 밖에서 겹치는 것·검사
+
+- `web`: 세 앱의 타입 검사는 배경에서 단위 시험과 겹쳐 돈다(`sub-checks-inside.sh`).
+- `static`: `makemigrations --check --dry-run` 이 마이그레이션 누락·충돌을 막는다.
+
 ## 줄일 길 (예상 초 — 목표가 3분이던 때 잰 것)
 
 | 잡 | 몫 | 길 | 예상 |

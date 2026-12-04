@@ -73,12 +73,17 @@ package = false
 dev = [
     "pytest>=8.3",
     "pytest-django>=4.9",
+    "pytest-random-order>=1.1",
+    "pytest-timeout>=2.3",
 ]
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
 python_files = ["test_*.py"]
 testpaths = ["."]
+# 시험 본문 하나의 벽시계 한도 — 멈춘 시험이 잡 한도까지 끌고 가지 않게. 준비(첫 시험의 마이그레이션)는 재지 않는다.
+timeout = 10
+timeout_func_only = true
 # live_vendor(#83, ADR-0007): 벤더를 실제로 치는 선택적 테스트. 기본 실행에서
 # 제외한다 — 자격증명 없는 신선한 체크아웃이 이 때문에 빨개지면 안 된다.
 # `-m live_vendor`로만 선택 실행한다(tests/live.py 참고).
