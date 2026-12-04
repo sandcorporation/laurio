@@ -69,9 +69,12 @@ pytest_run() {
   # 시험 시간 기록(scripts/ci/pytest-durations.json)으로 고르게 나눈다(#1083) — 기록 없는 새 파일은 평균값
   files=$(python3 scripts/ci/pytest_shards.py pick "$idx" "$total")
   [ -n "$files" ] || { echo "조각 $shard 에 시험 파일이 없다"; return 1; }
-  # 첫 조각만 순서를 섞는다 — 시험끼리의 순서 의존을 드러낸다(시드는 로그의 `--random-order-seed`)
+  # 첫 조각만 순서를 섞는다 — 시험끼리의 순서 의존을 드러낸다. `-q` 는 플러그인 머리말을 감추므로 시드를 여기서 정해 적는다
   local order=""
-  [ "$idx" = 1 ] && order="--random-order"
+  if [ "$idx" = 1 ]; then
+    order="--random-order --random-order-seed=$RANDOM"
+    echo "시험 순서: $order"
+  fi
   # shellcheck disable=SC2086
   ( cd backend && CODEMIT_TEST_CPU_LIMIT=1.5 uv run pytest -p no:cacheprovider --durations=10 --assert=plain $order \
       --junitxml="/repo/test-results/backend-junit-${idx}of${total}.xml" $files )
