@@ -33,6 +33,11 @@
 `scripts/check_test_clock.py` 가 커밋 훅과 PR 검사(static)에서 막는다. 실제 시각이어야 하는 것(TLS
 인증서 유효기간, 벽시계로 세는 운영 지표 기록기)만 그 줄 끝에 `# noqa: TID251 - <까닭>`.
 
+**프런트 시험도 같은 검사가 본다**(#1639). `*.test.ts(x)`·`*.spec.ts(x)`·`e2e/`·`test/` 에서 인자 없는 `new Date()`·`Date()`·`Date.now()` 를
+쓰는데 그 **파일**에 `vi.useFakeTimers`·`vi.setSystemTime`·`page.clock` 이 없으면 실패한다(AST 파서가 없어 판정은 파일 단위다).
+템플릿의 `${Date.now()}`(겹치지 않는 이름)는 세지 않는다. 결과에 닿지 않는 사용만 스크립트의 `FRONTEND_ALLOWED` 에 (건수, 까닭)으로 적는다 —
+건수는 줄기만 한다.
+
 **요청 안에서 `Clock.now()` 는 `ClockOverride` 행을 한 번만 읽는다**(#1575 여섯째, `core/clock.py` 의 `ClockRequestScopeMiddleware`).
 행이 비었거나 값이 없으면 부를 때마다 `timezone.now()` 를 새로 읽고, 값이 있으면 그 값이다 — 시각의 뜻은 그대로다.
 요청 밖(시험 본문·스캔)은 부를 때마다 읽는다. 요청 **한가운데서** 행을 `.update()`(신호 없음)로 바꾸면 그 요청은 처음 본

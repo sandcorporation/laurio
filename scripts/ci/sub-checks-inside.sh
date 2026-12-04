@@ -105,7 +105,7 @@ if want static; then
   step "백엔드 오류 문구 언어" python3 scripts/check_backend_error_language.py
   step "시험의 고정 대기 금지" python3 scripts/check_test_waits.py
   step "고정 대기 검사기 자체" python3 scripts/test_check_test_waits.py
-  step "시험의 현재 시각 직접 호출 금지" python3 scripts/check_test_clock.py
+  step "시험의 현재 시각 검사(백엔드·프런트)" python3 scripts/check_test_clock.py
   step "현재 시각 검사기 자체" python3 scripts/test_check_test_clock.py
   step "dev-server 메모리 여유 검사" python3 scripts/test_dev_server.py
   step "dev-env 오프셋 지정" python3 scripts/test_dev_env.py
