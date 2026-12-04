@@ -10,6 +10,10 @@ name: e2e 앱
 on:
   workflow_call:
     inputs:
+      timeout:
+        description: "잡 한도(분) — 실측 상한 × 1.5(docs/ops/ci-speed.md 「잡 한도」). PR 검사와 main 전체는 조건이 달라 부르는 쪽이 정한다"
+        type: number
+        required: true
       project:
         description: "public · operator · classroom"
         type: string
@@ -39,7 +43,7 @@ jobs:
   e2e:
     name: e2e ${{ inputs.project }}${{ strategy.job-total > 1 && format(' {0}/{1}', matrix.shard, strategy.job-total) || '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: ${{ inputs.timeout }}
     strategy:
       matrix:
         # allow-split: 항목 123 대표 허락 — #1575/#1584 줄이면 걷음

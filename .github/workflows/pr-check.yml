@@ -299,7 +299,8 @@ jobs:
     # ci-deps 는 의존이 레지스트리에 이미 있으면 건너뛴다 — 건너뛴 것과 성공만 통과다
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tests == '1' && contains(fromJSON('["success","skipped"]'), needs.ci-deps.result) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 한도 = 실측 상한 89초 × 1.5(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 3
     permissions:
       contents: read
       packages: read
@@ -335,7 +336,8 @@ jobs:
     # ci-deps 는 의존이 레지스트리에 이미 있으면 건너뛴다 — 건너뛴 것과 성공만 통과다
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tests == '1' && needs.plan.outputs.back == '1' && needs.plan.outputs.pytest == '1' && contains(fromJSON('["success","skipped"]'), needs.ci-deps.result) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 한도 = 조각 하나의 실측 상한 163초 × 1.5(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 5
     # 쪼개기 예외 둘 중 하나(docs/ops/ci-speed.md) — pytest 한 잡이 3분을 넘어(~9분) 조각으로 맞춘다. 조각마다 일꾼 하나(xdist 없음).
     # 조각 수는 시험 시간 기록(pytest-durations.json)으로 pytest_plan.py 가 정한다(전부면 6). #1575 가 줄여 한 잡이 4분 안에 두 run 연속 들면 걷는다.
     strategy:
@@ -396,7 +398,8 @@ jobs:
     # ci-deps 는 의존이 레지스트리에 이미 있으면 건너뛴다 — 건너뛴 것과 성공만 통과다
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tests == '1' && needs.plan.outputs.front == '1' && contains(fromJSON('["success","skipped"]'), needs.ci-deps.result) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 한도 = 실측 상한 155초 × 1.5(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 4
     permissions:
       contents: read
       packages: read
@@ -598,6 +601,7 @@ jobs:
       project: public
       paths: ${{ needs.plan.outputs.e2e_public_paths }}
       prebuilt: true
+      timeout: 5
   e2e-operator:
     needs: [plan, e2e-images]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.e2e_operator == '1' && contains(fromJSON('["success","skipped"]'), needs.e2e-images.result) }}
@@ -609,6 +613,7 @@ jobs:
       project: operator
       paths: ${{ needs.plan.outputs.e2e_operator_paths }}
       prebuilt: true
+      timeout: 4
   e2e-classroom:
     needs: [plan, e2e-images]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.e2e_classroom == '1' && contains(fromJSON('["success","skipped"]'), needs.e2e-images.result) }}
@@ -620,6 +625,7 @@ jobs:
       project: classroom
       paths: ${{ needs.plan.outputs.e2e_classroom_paths }}
       prebuilt: true
+      timeout: 4
       # 쪼개기 예외 둘 중 하나(docs/ops/ci-speed.md) — 강의실 한 잡이 ~410초라 조각으로 맞춘다. 조각은 e2e_plan.py 가 시험 시간 기록(e2e-classroom-durations.json)으로 나눈다(전부면 4).
       shards: ${{ needs.plan.outputs.e2e_classroom_shards }}
 
@@ -632,8 +638,8 @@ jobs:
     # 실행 내내 API 를 10초마다 보며 기다리기만 한다 — 표준 실행기 슬롯(공개 저장소 동시 20)을 하나 쥐고 있으면 한 실행의 동시 잡이
     # 한도를 넘어 조각이 큐에서 기다렸다(최대 87~136초, #1572). 1코어 컨테이너 실행기 ubuntu-slim 은 슬롯 풀이 따로다.
     runs-on: ubuntu-slim
-    # plan(5분) 뒤 가장 긴 잡의 한도(60분)를 넘겨 본다 — 이 잡이 먼저 끝나면 빨라지지 않을 뿐이다
-    timeout-minutes: 75
+    # 아래 감시가 840초에 스스로 끝난다(ubuntu-slim 플랫폼 한도 15분) — 감시가 먼저 끝나면 빨라지지 않을 뿐이다
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: write

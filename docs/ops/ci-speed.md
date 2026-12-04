@@ -111,6 +111,24 @@ SAVEPOINT·RELEASE 13%(쓰기 핸들러의 `atomic`)·인증(차단 토큰 + 사
 - **시험 전에 backend gunicorn 워커를 모두 데운다**(`e2e.sh` 의 `warm_backend`): 워커마다 첫 요청이 0.8~1.2초(URLconf·뷰 import)라 3초 한도 시험 안에서 일어나던 것이 3초 실패 5건 중 둘이었다.
 - **조각·xdist·일꾼 걷기**: `pytest-xdist`·`addopts -n`·`e2e_durations.py`·씨앗 기록을 삭제하고 e2e 는 앱마다 잡 하나(`e2e-app.yml` 재사용 워크플로, 매시 `e2e.yml` 도 같이 쓴다)로 했다. 조각은 위 「쪼개기 예외」의 두 잡만 남았다(`pytest_shards.py`·`pytest-durations.json` 도 그 pytest 조각 몫으로 남는다). Playwright·vitest 일꾼은 1 로 고정(`workers: 1`·`maxWorkers: 1`, 늘리는 환경변수 없음).
 
+## 잡 한도 (`timeout-minutes`)
+
+실측 상한 × 1.5, 분 올림(#1638). 실측 상한은 2026-12-03 05:34~09:41Z 의 성공 run 24개(`e2e.yml` 은 05:42~09:44Z 12개)에서 잡마다 가장 긴 값이다.
+
+| 잡 | 실측 상한(초, run) | 한도(분) |
+| --- | --- | --- |
+| static | 89 (47061083450) | 3 |
+| pytest 조각 하나 | 163 (47078489355) | 5 |
+| web | 155 (47047750306) | 4 |
+| e2e public — PR · main | 178 (47050824303) · 191 (47049018045) | 5 · 5 |
+| e2e operator — PR · main | 121 (47047750306) · 149 (47075960901) | 4 · 4 |
+| e2e classroom — PR 조각 하나 · main 한 잡 | 148 (47072287380) · 408 (47073959181) | 4 · 11 |
+| 빨리 멈춤 | 감시가 840초에 스스로 끝난다 | 15 |
+
+- `e2e-app.yml` 의 한도는 부르는 워크플로가 `timeout` 으로 넘긴다.
+- PR 검사의 e2e 가 이미지를 못 받아 잡 안에서 굽는 길(포크 PR 의 새 이미지)은 이 한도를 넘을 수 있다.
+- 구조 시험 `scripts/test_release_flow.py`(`JobTimeoutTest`): 시험 워크플로의 한도는 30분 이하, 빨리 멈춤은 15분 이하.
+
 ## 줄일 길 (3분 안으로 — 예상 초)
 
 | 잡 | 몫 | 길 | 예상 |

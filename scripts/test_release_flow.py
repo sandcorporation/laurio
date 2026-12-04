@@ -585,6 +585,27 @@ def jobs_of(workflow: str) -> dict[str, str]:
     return dict(re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", code))
 
 
+class JobTimeoutTest(unittest.TestCase):
+    """잡 한도는 실측 상한이다(#1638) — 60·75 분 한도는 3분 규칙(대표 2026-12-02)을 넘긴 잡도, 멈춘 잡도 오래 붙들었다."""
+
+    def test_no_test_job_limit_is_over_thirty_minutes(self) -> None:
+        for workflow in TEST_WORKFLOWS:
+            for value in re.findall(r"(?m)^\s+timeout-minutes: *(\d+)", read(WORKFLOWS / workflow)):
+                with self.subTest(workflow=workflow, value=value):
+                    self.assertLessEqual(int(value), 30)
+
+    def test_watcher_stays_within_slim_runner_limit(self) -> None:
+        watcher = jobs_of("pr-check.yml")["fail-fast"]
+        self.assertLessEqual(int(re.search(r"timeout-minutes: *(\d+)", watcher)[1]), 15)
+
+    def test_every_e2e_caller_states_its_limit(self) -> None:
+        self.assertIn("timeout-minutes: ${{ inputs.timeout }}", read(WORKFLOWS / "e2e-app.yml"))
+        for workflow in ("pr-check.yml", "e2e.yml"):
+            for app in ("public", "operator", "classroom"):
+                with self.subTest(workflow=workflow, app=app):
+                    self.assertRegex(jobs_of(workflow)[f"e2e-{app}"], r"(?m)^      timeout: \d+$")
+
+
 class OutsideImagesTest(unittest.TestCase):
     """시험 잡이 run 마다 Docker Hub 에 기대지 않는다(#1615) — auth.docker.io 의 TLS 멈춤 하나가 대기열 검사를 통째로 취소시켰다."""
 
