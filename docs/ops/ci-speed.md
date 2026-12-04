@@ -1,6 +1,6 @@
-# PR 검사 시간 — 작업마다 3분, 시험을 쪼개지 않고 줄인다 (두 잡만 예외)
+# PR 검사 시간 — 작업마다 4분, 시험을 쪼개지 않고 줄인다 (두 잡만 예외)
 
-`CLAUDE.md` 의 부록이다. 규칙은 하나다: **PR 검사의 작업(job) 하나는 3분 이하이고, 시험을 쪼개서 맞추지 않는다(#1572).** matrix 조각·pytest-xdist·`-n`·`--numprocesses`·
+`CLAUDE.md` 의 부록이다. 규칙은 하나다: **codemit 은 잡당 4분(대표 2026-12-04) — PR 검사의 작업(job) 하나는 4분 이하이고, 시험을 쪼개서 맞추지 않는다(#1572).** matrix 조각·pytest-xdist·`-n`·`--numprocesses`·
 Playwright `--shard`·한 잡 안의 Playwright `workers>1`·vitest `maxWorkers>1` 이 모두 쪼개기다. 한도는 시험과 준비를 빠르게 해서 맞춘다.
 앱(프로젝트)마다 잡을 따로 두는 것은 쪼개기가 아니다 — 서로 다른 앱의 시험이다. 구조는 [CI](ci.md), 시험 한도는 [테스트](testing.md).
 
@@ -9,7 +9,7 @@ xdist·`-n`·`--shard`·일꾼 수를 막는다. 판을 올릴 때는 `pr-check.
 
 ## 쪼개기 예외 — `pytest` 와 `e2e classroom` 두 잡만 (대표 허락)
 
-이 둘만 한 잡이 3분을 넘는다(pytest ~420~540초, classroom ~410~540초). 줄이기(pytest #1575, classroom #1584)가 진행 중이라 그동안 조각을 유지한다.
+이 둘만 한 잡이 4분을 넘는다(pytest ~420~540초, classroom ~410~540초). 줄이기(pytest #1575, classroom #1584)가 진행 중이라 그동안 조각을 유지한다.
 **걷는 조건: 한 잡이 4분 안에 두 run 연속 들어오면 그 잡의 조각을 걷는다**(matrix·기록·예외 주석을 함께 지운다). 다른 잡은 쪼개지 않는다.
 
 - 조각을 만드는 줄마다 예외 주석이 붙는다 — `# allow-split: 항목 123 대표 허락 — #1575/#1584 줄이면 걷음`. 자리는 둘이다: `pr-check.yml` 의 `pytest` 잡 `matrix.include`,
@@ -111,7 +111,32 @@ SAVEPOINT·RELEASE 13%(쓰기 핸들러의 `atomic`)·인증(차단 토큰 + 사
 - **시험 전에 backend gunicorn 워커를 모두 데운다**(`e2e.sh` 의 `warm_backend`): 워커마다 첫 요청이 0.8~1.2초(URLconf·뷰 import)라 3초 한도 시험 안에서 일어나던 것이 3초 실패 5건 중 둘이었다.
 - **조각·xdist·일꾼 걷기**: `pytest-xdist`·`addopts -n`·`e2e_durations.py`·씨앗 기록을 삭제하고 e2e 는 앱마다 잡 하나(`e2e-app.yml` 재사용 워크플로, 매시 `e2e.yml` 도 같이 쓴다)로 했다. 조각은 위 「쪼개기 예외」의 두 잡만 남았다(`pytest_shards.py`·`pytest-durations.json` 도 그 pytest 조각 몫으로 남는다). Playwright·vitest 일꾼은 1 로 고정(`workers: 1`·`maxWorkers: 1`, 늘리는 환경변수 없음).
 
-## 줄일 길 (3분 안으로 — 예상 초)
+## 잡 한도 (`timeout-minutes`)
+
+PR 검사의 시험 잡은 **4분**이다(대표 2026-12-04, #1638) — 넘으면 실패한다. 실측이 4분을 넘는 잡이 생기면 한도를 올리지 않고 시험을 빠르게 한다.
+평상시 실측 최댓값은 2026-12-03 05:34~09:41Z 의 성공 run 24개(`e2e.yml` 은 05:42~09:44Z 12개)에서 잡마다 가장 긴 값이다.
+
+| 잡 | 평상시 실측 최댓값(초, run) | 한도(분) |
+| --- | --- | --- |
+| 저장소 검사 | 40 (47078489355) | 4 |
+| static | 89 (47061083450) | 4 |
+| pytest 조각 하나 | 163 (47078489355) | 4 |
+| web | 155 (47047750306) | 4 |
+| guard | 111 (47043739481) | 4 |
+| celery | 84 (47043592611) | 4 |
+| agent-grader | 56 (47078489355) | 4 |
+| e2e public — PR · main | 178 (47050824303) · 191 (47049018045) | 4 · 4 |
+| e2e operator — PR · main | 121 (47047750306) · 149 (47075960901) | 4 · 4 |
+| e2e classroom — PR 조각 하나 | 148 (47072287380) | 4 |
+| e2e classroom — main 한 잡(`e2e.yml`, PR 검사가 아니다) | 408 (47073959181) | 11 |
+
+- 시험이 아닌 잡은 이 규칙 밖이다: plan(실측 18초, 5분) · CI 의존 이미지(15분) · e2e 이미지(98초, 15분) · 결과(8초, 5분).
+- `e2e-app.yml` 의 한도는 부르는 워크플로가 `timeout` 으로 넘긴다.
+- PR 검사 잡이 의존·e2e 이미지를 못 받아 잡 안에서 굽는 길(포크 PR 의 새 이미지)은 이 한도를 넘을 수 있다.
+- 첫 실패 취소 잡(`cancel-*`, [CI](ci.md))의 한도는 2분이다 — `gh run cancel` 한 줄뿐이라 표에 넣지 않는다.
+- 구조 시험 `scripts/test_release_flow.py`(`JobTimeoutTest`)가 한도를 본다.
+
+## 줄일 길 (예상 초 — 목표가 3분이던 때 잰 것)
 
 | 잡 | 몫 | 길 | 예상 |
 | --- | --- | --- | --- |
@@ -128,7 +153,7 @@ SAVEPOINT·RELEASE 13%(쓰기 핸들러의 `atomic`)·인증(차단 토큰 + 사
 - **`scoring-notification.spec.ts:125`**: 채점 폴링(그레이더 간격) 두 번을 기다리는 시험이라 정상 1.3~2.1초, 흔들리면 3.3초다. 쪼개지 않은 classroom 잡에서 연달아 두 번 3초를 넘겼다(서버 요청은 모두 수십 ms).
   classroom 시험 줄이기(#1577) 담당에게 넘긴다.
 - pytest 한 프로세스에서 CPU 1.50초 한도(시험 본문 CPU)가 러너가 느린 날 두 건을 넘긴 적이 있다(`tests/integration/test_source_readings.py`·`tests/test_kit_operator_login.py`). 한도는 올리지 않는다 — 시험을 줄인다(#1575).
-- GitHub Actions 장애 때 ghcr 가 EOF·503 을 냈다(받기·올리기를 다섯 번까지 다시 한다). `빨리 멈춤`(ubuntu-slim)은 플랫폼 한도 15분 때문에 14분에 스스로 끝난다.
+- GitHub Actions 장애 때 ghcr 가 EOF·503 을 냈다(받기·올리기를 다섯 번까지 다시 한다).
 
 ## 잴 때
 

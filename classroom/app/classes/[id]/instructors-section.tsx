@@ -22,6 +22,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 
 import { useBackendQuery } from "@codemit/bff-client";
+import { copyToClipboard } from "@codemit/markdown/clipboard";
 
 import { Badge, Card, ErrorNote, buttonClass } from "@/app/components/ui";
 import { INSTRUCTORS_CHANGED, isClassSignal } from "@/lib/events/types";
@@ -664,13 +665,12 @@ export function InstructorsSection({
   }
 
   async function copy(inviteId: number, url: string) {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedId(inviteId);
-      window.setTimeout(() => setCopiedId((current) => (current === inviteId ? null : current)), 2000);
-    } catch {
+    if (!(await copyToClipboard(url))) {
       setCopiedId(null);
+      return;
     }
+    setCopiedId(inviteId);
+    window.setTimeout(() => setCopiedId((current) => (current === inviteId ? null : current)), 2000);
   }
 
   const invites = invitesState.status === "ready" ? invitesState.data : [];

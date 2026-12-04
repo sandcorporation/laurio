@@ -4,6 +4,8 @@
 // AI 앱의 목록과 끊기. 계정 메뉴에서 들어온다. 끊으면 그 앱의 토큰이 곧바로 거절된다.
 import { useEffect, useRef, useState } from "react";
 
+import { copyToClipboard } from "@codemit/markdown/clipboard";
+
 import { Card, CardHeader, EmptyState, ErrorNote, PageHeader, PageShell, buttonClass } from "@/app/components/ui";
 import {
   appDisplayName,
@@ -29,13 +31,12 @@ function ConnectAddress({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
+    if (!(await copyToClipboard(url))) {
       setCopied(false);
+      return;
     }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
   };
 
   return (

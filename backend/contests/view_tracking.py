@@ -50,6 +50,7 @@ Redis가 재시작되거나 캐시가 비워지면 이 숫자는 그 시점에 �
 import hashlib
 from datetime import timedelta
 
+from django.conf import settings
 from django.core.cache import caches
 from django.http import HttpRequest
 from django.utils import timezone
@@ -75,9 +76,12 @@ def _cache():
 
 
 def _client_ip(request: HttpRequest) -> str:
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+    """믿는 프록시가 적은 주소만 읽는다(#1638) — `X-Forwarded-For` 의 왼쪽은 보낸 쪽이 지어낼 수 있다."""
+
+    hops = [hop.strip() for hop in request.META.get("HTTP_X_FORWARDED_FOR", "").split(",") if hop.strip()]
+    trusted = settings.TRUSTED_PROXY_COUNT
+    if 0 < trusted <= len(hops):
+        return hops[-trusted]
     return request.META.get("REMOTE_ADDR", "")
 
 

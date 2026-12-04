@@ -84,7 +84,7 @@ function clientAddress(request: NextRequest): string | null {
  * (`contests.view_tracking`)가 비로그인 방문자를 그 둘로 가르는데, 싣지 않으면
  * 백엔드에는 모든 방문이 「앱 컨테이너 주소 + Node 의 User-Agent」 하나로 보여
  * 비로그인 조회가 하루 전부 합쳐 1건으로 뭉쳤다. 주소는 믿을 수 있는 값 하나만
- * `X-Forwarded-For` 로 넘긴다(백엔드는 그 첫 항목을 읽는다). */
+ * `X-Forwarded-For` 로 넘긴다(백엔드는 오른쪽에서 `TRUSTED_PROXY_COUNT` 번째를 읽는다). */
 export function buildForwardHeaders(request: NextRequest): Headers {
   const headers = new Headers();
   const contentType = request.headers.get("content-type");

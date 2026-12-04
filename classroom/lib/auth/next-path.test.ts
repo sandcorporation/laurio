@@ -118,3 +118,17 @@ describe("resolveNextPath — 어떤 입력에도 결과가 '/'로 시작한다"
     expect(resolveNextPath("/a\\b")).toBe("/a\\b");
   });
 });
+
+// 열린 리다이렉트 점검(#1638) — 주소창의 `?next=` 가 풀린 값 그대로 검사에 들어온다.
+describe("주소창에 적힌 next", () => {
+  test.each(["/\\evil.com", "\\\\evil.com", "//evil.com", "/%5Cevil.com", "https:evil.com"])("?next=%s 는 거부된다", (query) => {
+    const next = new URLSearchParams(`next=${query}`).get("next");
+    expect(isSafeNextPath(next)).toBe(false);
+  });
+
+  test("풀리지 않고 남은 %5C 는 이 오리진 안의 경로다", () => {
+    const raw = "/%5Cevil.com";
+    expect(isSafeNextPath(raw)).toBe(true);
+    expect(new URL(raw, "https://codemit.kr").host).toBe("codemit.kr");
+  });
+});

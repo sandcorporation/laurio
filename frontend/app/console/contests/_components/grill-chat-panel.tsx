@@ -11,6 +11,7 @@ import { useState } from "react";
 import { ErrorNote, PageHeader, buttonClass } from "@/app/components/ui";
 import type { ChatProposal, ParsedChatTurn } from "@/lib/contests/chat-response";
 import { CHAT_MESSAGE_MAX_LENGTH } from "@/lib/contests/grill-types";
+import { isSendKey } from "@/lib/ui/send-key";
 
 export interface GrillChatPanelProps {
   messages: ParsedChatTurn[];
@@ -146,7 +147,7 @@ export function GrillChatPanel({
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (isSendKey(event)) {
               event.preventDefault();
               void handleSubmit();
             }

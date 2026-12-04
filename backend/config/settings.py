@@ -152,6 +152,11 @@ if IS_PRODUCTION_DEPLOYMENT and (
 
 ALLOWED_HOSTS = [h for h in _env("DJANGO_ALLOWED_HOSTS", "*").split(",") if h]
 
+# 백엔드 앞에서 `X-Forwarded-For` 를 덧붙이거나 새로 쓰는 믿는 프록시의 수(#1638) — 클라이언트 주소는 오른쪽에서
+# 이 번째를 읽는다. 지금은 앱 BFF 하나다: 앞단 TLS 프록시가 본 주소 하나만 골라 새 헤더로 보낸다
+# (`packages/bff-shared/src/forward.ts`). 백엔드는 운영에서 호스트 포트가 없다.
+TRUSTED_PROXY_COUNT = 1
+
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",

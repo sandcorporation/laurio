@@ -34,6 +34,7 @@ import type ToastEditor from "@toast-ui/editor";
 import { nameUnlabeledEditorButtons } from "@/lib/editor/toolbar-names";
 import { resolveEffectiveTheme } from "@/lib/theme/preference";
 import { subscribeToThemeChange } from "@/lib/theme/theme-bus";
+import { reloadOnceForChunkError } from "@/lib/rendering/chunk-reload";
 
 import "@toast-ui/editor/dist/toastui-editor.css";
 import "@toast-ui/editor/dist/theme/toastui-editor-dark.css";
@@ -124,7 +125,10 @@ export function MarkdownEditor({
         namesObserver = new MutationObserver(() => nameUnlabeledEditorButtons(root));
         namesObserver.observe(root, { childList: true, subtree: true });
       },
-    );
+    ).catch((error: unknown) => {
+      // 배포로 청크가 사라졌으면 새 문서를 받는다(#1638) — 그 밖의 실패는 그대로 올려 Sentry 가 잡는다.
+      if (!reloadOnceForChunkError(error)) throw error;
+    });
 
     return () => {
       cancelled = true;
