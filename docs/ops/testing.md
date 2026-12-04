@@ -216,6 +216,8 @@ CI 의 `--durations=10` 이 느린 시험 상위 10 을 로그에 남기고, pyt
 - **벽시계 한도**: 시험 본문 하나 10초(`pytest-timeout`, 준비는 재지 않는다 — `backend/pyproject.toml`). 멈춘 시험을 잡는 것이고 느린 시험은 CPU 한도가 잡는다.
 - **시험 마감**: `CODEMIT_TEST_DEADLINE`(유닉스 초)을 넘으면 지금 시험을 마치고 멈춘다. PR 검사의 pytest 잡이 잡 시작 210초 뒤를 준다.
 - **CI 의 pytest 는 `--assert=plain`** — 실패 문구에 값 비교가 풀려 나오지 않는다. 값은 로컬에서 같은 시험을 `scripts/test.sh backend` 로 돌려 본다.
+- **바깥 주소는 풀리지 않는다**: 점이 든 호스트 이름의 `getaddrinfo` 가 실패한다(`backend/conftest.py`).
+- **좁은 폭 되풀이는 `@nightly`**: 같은 e2e 를 폭만 바꿔 도는 항목의 390px 은 PR 검사에서 빠지고(`E2E_SKIP_NIGHTLY`) 매시 main 전체가 돈다. 로컬은 전부 돈다.
 - **첫 조각은 `--random-order`**: pytest-django 의 묶음(롤백 → transactional → DB 안 쓰는) 안에서만 섞는다. 순서 때문에 붉으면 로그의 `--random-order-seed` 를 붙여 재현한다.
 - **e2e 브라우저는 루프백 밖의 이름을 풀지 못한다**(`frontend/playwright.config.ts` `--host-resolver-rules`) — 외부 글꼴·스크립트는 곧바로 실패한다. 아래 `-n` 실측과 템플릿 DB 의 xdist 이야기는 프로세스를 가르던 때의 기록이다.
 

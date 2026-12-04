@@ -27,7 +27,7 @@ for (const viewport of [
   { width: 1280, height: 900 },
   { width: 390, height: 844 },
 ]) {
-  test(`${viewport.width}px — 소유자가 보관하면 「클래스가 보관됐습니다」가 읽히고 「떠나기」 초점은 그대로, 해제하면 해제가 읽힌다`, async ({ page, browser }) => {
+  test(`${viewport.width}px — 소유자가 보관하면 「클래스가 보관됐습니다」가 읽히고 「떠나기」 초점은 그대로, 해제하면 해제가 읽힌다`, { tag: viewport.width < 1280 ? ["@nightly"] : [] }, async ({ page, browser }) => {
     await page.setViewportSize(viewport);
     const seed = `archived-${viewport.width}-${test.info().workerIndex}-${Date.now()}`;
     const { classId, ownerApi, close } = await helperOnOwnerClass(page, browser, seed);

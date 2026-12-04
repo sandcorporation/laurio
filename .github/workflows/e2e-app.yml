@@ -153,6 +153,8 @@ jobs:
           # 굽지 않고 받아 온 이미지를 띄운다(#1572, 위 이미지 받기) — 못 받았거나 직접 굽는 길이면 비어 e2e.sh 가 직접 굽는다
           CODEMIT_E2E_PREBUILT: ${{ steps.imgs.outputs.prebuilt }}
           CODEMIT_E2E_TARGETS: ${{ inputs.project }}
+          # PR 검사(prebuilt)는 한 폭만 — 좁은 폭의 되풀이(`@nightly`)는 매시 main 전체(e2e.yml)가 돈다
+          E2E_SKIP_NIGHTLY: ${{ inputs.prebuilt && '1' || '' }}
           # 조각이면 그 조각의 시험 파일(matrix.paths), 아니면 계획이 고른 파일(inputs.paths — 비면 프로젝트 전부)
           CODEMIT_E2E_PATHS: ${{ matrix.paths || inputs.paths }}
         run: bash scripts/ci/e2e.sh

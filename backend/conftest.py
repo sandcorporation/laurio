@@ -13,8 +13,10 @@
 전후 비운다.
 """
 
+import ipaddress
 import os
 import resource
+import socket
 import sys
 import time
 
@@ -524,3 +526,23 @@ def _privacy_policy_already_in_effect(settings):
     시험(`test_privacy_policy_lock.py`)만 시행일을 미래로 되돌린다."""
 
     settings.PRIVACY_POLICY_EFFECTIVE_DATE = date(2000, 1, 1)
+
+
+# --- 바깥 망 해석 차단 --------------------------------------------------------
+#
+# 시험이 실수로 바깥을 부르면 느려지거나 흔들린다 — 점이 든 호스트 이름의 해석을 실패시킨다. 점 없는 이름
+# (localhost·postgres 같은 사이드카)과 IP 주소는 그대로다. 해석 결과가 필요한 시험은 스스로 `getaddrinfo` 를 갈아 끼운다.
+_real_getaddrinfo = socket.getaddrinfo
+
+
+def _getaddrinfo_inside_only(host, *args, **kwargs):
+    name = host.decode() if isinstance(host, bytes) else host
+    if name and "." in name and not name.endswith(".localhost"):
+        try:
+            ipaddress.ip_address(name.split("%", 1)[0])
+        except ValueError:
+            raise socket.gaierror(socket.EAI_NONAME, f"시험은 바깥 주소를 풀지 않는다: {name}") from None
+    return _real_getaddrinfo(host, *args, **kwargs)
+
+
+socket.getaddrinfo = _getaddrinfo_inside_only

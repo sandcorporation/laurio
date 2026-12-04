@@ -59,7 +59,7 @@ test("장면마다 클래스·계정이 달라 시험끼리 상태가 새지 않
 });
 
 for (const viewport of viewports) {
-  test(`${viewport.width}px — 거절 안내는 20초 뒤 걷히고 초점은 제목이 받는다`, async ({ page }) => {
+  test(`${viewport.width}px — 거절 안내는 20초 뒤 걷히고 초점은 제목이 받는다`, { tag: viewport.width < 1280 ? ["@nightly"] : [] }, async ({ page }) => {
     await page.setViewportSize(viewport);
     const { classId } = await classWithRequestForHelper(page, `timer-${viewport.width}`);
     await page.clock.install();
@@ -73,7 +73,7 @@ for (const viewport of viewports) {
     await expect(page.getByTestId("classroom-detail-heading")).toBeFocused();
   });
 
-  test(`${viewport.width}px — 채점 키 안내는 20초가 지나도 걷히지 않고 초점도 그대로, 닫으면 제목이 초점을 받는다`, async ({ page }) => {
+  test(`${viewport.width}px — 채점 키 안내는 20초가 지나도 걷히지 않고 초점도 그대로, 닫으면 제목이 초점을 받는다`, { tag: viewport.width < 1280 ? ["@nightly"] : [] }, async ({ page }) => {
     await page.setViewportSize(viewport);
     const { classId } = await classWithRequestForHelper(page, `key-${viewport.width}`);
     await page.clock.install();
@@ -93,7 +93,7 @@ for (const viewport of viewports) {
     await expect(page.getByTestId("classroom-detail-heading")).toBeFocused();
   });
 
-  test(`${viewport.width}px — 초점이 안내 밖이면 거절 안내를 걷어도 초점을 빼앗지 않는다`, async ({ page }) => {
+  test(`${viewport.width}px — 초점이 안내 밖이면 거절 안내를 걷어도 초점을 빼앗지 않는다`, { tag: viewport.width < 1280 ? ["@nightly"] : [] }, async ({ page }) => {
     await page.setViewportSize(viewport);
     const { classId } = await classWithRequestForHelper(page, `outside-${viewport.width}`);
     await page.clock.install();
@@ -108,7 +108,7 @@ for (const viewport of viewports) {
     await expect(settings).toBeFocused();
   });
 
-  test(`${viewport.width}px — 거절 안내에 초점이 있을 때 새 이전 요청이 오면 새 요청 카드가 초점을 받는다`, async ({ page, browser }) => {
+  test(`${viewport.width}px — 거절 안내에 초점이 있을 때 새 이전 요청이 오면 새 요청 카드가 초점을 받는다`, { tag: viewport.width < 1280 ? ["@nightly"] : [] }, async ({ page, browser }) => {
     await page.setViewportSize(viewport);
     const { seed, classId } = await classWithRequestForHelper(page, `new-${viewport.width}`);
     await openWithStream(page, `/classes/${classId}`);
@@ -134,7 +134,7 @@ for (const viewport of viewports) {
     await expect(page.getByRole("region", { name: "소유권 이전 요청" })).toBeFocused();
   });
 
-  test(`${viewport.width}px — 넘겨받은 안내에 초점이 있을 때 새 이전 요청을 보내면 제목이 초점을 받는다`, async ({ page }) => {
+  test(`${viewport.width}px — 넘겨받은 안내에 초점이 있을 때 새 이전 요청을 보내면 제목이 초점을 받는다`, { tag: viewport.width < 1280 ? ["@nightly"] : [] }, async ({ page }) => {
     await page.setViewportSize(viewport);
     const { classId } = await classWithRequestForHelper(page, `new-owner-${viewport.width}`);
     await openWithStream(page, `/classes/${classId}`);
@@ -159,7 +159,7 @@ for (const viewport of viewports) {
 
 // 넘겨받은 안내의 「채점 키 넣기」는 키가 들어와 채점 연결이 확인되면 걷힌다(#1532 ②).
 for (const viewport of viewports) {
-  test(`${viewport.width}px — 다른 탭에서 키를 넣고 다시 불러오면 키 안내가 걷히고 완료를 한 번 알리며 초점은 제목이 받는다`, async ({ page }) => {
+  test(`${viewport.width}px — 다른 탭에서 키를 넣고 다시 불러오면 키 안내가 걷히고 완료를 한 번 알리며 초점은 제목이 받는다`, { tag: viewport.width < 1280 ? ["@nightly"] : [] }, async ({ page }) => {
     await page.setViewportSize(viewport);
     const { classId } = await classWithRequestForHelper(page, `keyadded-${viewport.width}`);
     await openWithStream(page, `/classes/${classId}`);
@@ -183,7 +183,7 @@ for (const viewport of viewports) {
 
 // 오류 뒤 회복(#1535 ①)과 완료 status 비우기(#1535 ③).
 for (const viewport of viewports) {
-  test(`${viewport.width}px — 다시 불러오기가 한 번 실패한 뒤 회복해도 키 안내가 걷히고 완료를 알린다`, async ({ page }) => {
+  test(`${viewport.width}px — 다시 불러오기가 한 번 실패한 뒤 회복해도 키 안내가 걷히고 완료를 알린다`, { tag: viewport.width < 1280 ? ["@nightly"] : [] }, async ({ page }) => {
     await page.setViewportSize(viewport);
     const { classId } = await classWithRequestForHelper(page, `keyerr-${viewport.width}`);
     await openWithStream(page, `/classes/${classId}`);
@@ -206,7 +206,7 @@ for (const viewport of viewports) {
     await expect(page.getByTestId("classroom-detail-heading")).toBeFocused();
   });
 
-  test(`${viewport.width}px — 다른 탭에서 키를 지우면 지난 완료 status 가 비워진다`, async ({ page }) => {
+  test(`${viewport.width}px — 다른 탭에서 키를 지우면 지난 완료 status 가 비워진다`, { tag: viewport.width < 1280 ? ["@nightly"] : [] }, async ({ page }) => {
     await page.setViewportSize(viewport);
     const { classId } = await classWithRequestForHelper(page, `keygone-${viewport.width}`);
     await openWithStream(page, `/classes/${classId}`);

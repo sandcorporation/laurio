@@ -219,7 +219,7 @@ if [ -n "$pw_image" ]; then
   wait "$pw_pull" || { cat test-results/playwright-pull.log; echo "Playwright 이미지를 받지 못했다"; exit 1; }
   echo "Playwright 이미지 $(tail -n 1 test-results/playwright-pull.log), 스택 뒤 기다림 $((SECONDS - pw_waited))초"
 else
-  pnpm --dir frontend exec playwright install chromium >/dev/null || { echo "Playwright 브라우저를 받지 못했다"; exit 1; }
+  pnpm --dir frontend exec playwright install --only-shell chromium >/dev/null || { echo "Playwright 브라우저를 받지 못했다"; exit 1; }
 fi
 
 # 두 패스(`@exclusive` 는 일꾼 하나로 따로)는 package.json 의 `test:*`·scripts/test.sh 와 같은
