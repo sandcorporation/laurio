@@ -12,3 +12,5 @@ services:
     environment:
       PGDATA: /pgdata
     volumes: !reset []
+    # 자료가 이미지 안에 있다 — `compose.ci.yaml` 의 tmpfs 는 걷고 설정(-c)만 물려받는다(#1636)
+    tmpfs: !reset []

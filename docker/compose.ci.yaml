@@ -43,6 +43,11 @@ services:
     # 서브프로세스 시드 둘이 HTTP 로 옮겨졌다 — pytest 는 이 스택을 쓰지 않고
     # (GitHub `services:` 의 postgres 를 쓴다) 나머지는 전부 컨테이너 안이다.
     ports: !reset []
+    # **버릴 시험 DB 는 디스크에 쓰지 않는다**(#1636) — 자료 폴더는 메모리(tmpfs)이고 디스크 동기화·JIT 를 끈다.
+    # dev 의 이름 붙은 볼륨은 걷는다(같은 자리에 둘을 얹을 수 없다). 미리 구운 DB 이미지는 `compose.ci-db.yaml` 이 tmpfs 를 걷는다.
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql/data
     # **느린 질의와 잠금 대기를 적는다**(#699). e2e 시험 하나는 3초 한도라, 스택이 몇 초
     # 멈추면 여러 시험이 한꺼번에 붉어지는데(열차 #1840) 무엇이 멈췄는지 남는 줄이 없었다.
     # 300ms 넘는 문장과 300ms 넘게 잠금을 기다린 세션을 적는다 — 잠금 대기 줄은
@@ -52,6 +57,12 @@ services:
       - postgres
       - -c
       - synchronous_commit=off
+      - -c
+      - fsync=off
+      - -c
+      - full_page_writes=off
+      - -c
+      - jit=off
       - -c
       - log_min_duration_statement=300
       - -c
