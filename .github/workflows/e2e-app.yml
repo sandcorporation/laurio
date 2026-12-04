@@ -64,7 +64,8 @@ jobs:
           img=$(python3 scripts/ci/playwright_image.py)
           CODEMIT_PULL_LIMIT=120 nohup bash scripts/ci/pull.sh "$img" >/tmp/playwright-pull.log 2>&1 &
           # 바깥 이미지(redis·minio·mc)도 앱 이미지 받기·pnpm 설치와 겹친다 — 받기가 한 번 멎어도 그 사이에 흡수된다. 못 받으면 e2e.sh 가 다시 받는다
-          infra=$(docker compose -f docker/compose.dev.yaml -f docker/compose.ci.yaml config --images redis minio minio-init)
+          # compose 파일은 프로젝트 이름을 요구한다 — 이미지 이름만 읽으므로 아무 이름이면 된다
+          infra=$(COMPOSE_PROJECT_NAME=codemit-pull docker compose -f docker/compose.dev.yaml -f docker/compose.ci.yaml config --images redis minio minio-init)
           # shellcheck disable=SC2086
           nohup bash scripts/ci/pull.sh $infra >/tmp/infra-pull.log 2>&1 &
       # 이미지는 레지스트리에서 받는다(#1572) — 이 프로젝트가 쓰는 앱만(e2e.sh 의 앱 고르기와 같다): public→backend·frontend, operator→backend·operator,
