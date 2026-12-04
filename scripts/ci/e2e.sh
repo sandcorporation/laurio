@@ -82,7 +82,7 @@ apps=()
 [ "$want_operator" = 1 ] && apps+=(operator)
 [ "$want_classroom" = 1 ] && apps+=(classroom)
 echo "앱: ${apps[*]}"
-# Playwright 일꾼은 하나다 — 시험을 일꾼으로 갈라 돌리지 않는다(PR 검사 잡 하나는 3분 이하이고 시험을 쪼개 맞추지 않는다, docs/ops/ci-speed.md). 늘리는 길이 없다(playwright.config.ts 도 workers: 1).
+# Playwright 일꾼은 하나다 — 시험을 일꾼으로 갈라 돌리지 않는다(PR 검사 잡 하나는 4분 이하이고 시험을 쪼개 맞추지 않는다, docs/ops/ci-speed.md). 늘리는 길이 없다(playwright.config.ts 도 workers: 1).
 echo "코어 $(getconf _NPROCESSORS_ONLN) · Playwright 일꾼 1"
 
 # 스택 로그는 **서비스마다 통째로** `test-results/stack/<서비스>.log` 에 남긴다(#699). 예전의

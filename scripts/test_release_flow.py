@@ -594,20 +594,25 @@ def jobs_of(workflow: str) -> dict[str, str]:
 
 # 잡의 마지막 단계 — 첫 실패면 이 실행의 나머지를 멈춘다(#1638)
 class JobTimeoutTest(unittest.TestCase):
-    """잡 한도는 실측 상한이다(#1638) — 60·75 분 한도는 3분 규칙(대표 2026-12-02)을 넘긴 잡도, 멈춘 잡도 오래 붙들었다."""
+    """PR 검사의 시험 잡 한도는 4분이다(대표 2026-12-04, #1638). main 전체 e2e 의 강의실 한 잡만 실측(408초)이 넘어 11분이다."""
 
-    def test_no_test_job_limit_is_over_thirty_minutes(self) -> None:
-        for workflow in TEST_WORKFLOWS:
-            for value in re.findall(r"(?m)^\s+timeout-minutes: *(\d+)", read(WORKFLOWS / workflow)):
-                with self.subTest(workflow=workflow, value=value):
-                    self.assertLessEqual(int(value), 30)
+    PR_TEST_JOBS = ("repo-checks", "static", "pytest", "web", "guard", "celery", "agent-grader")
 
-    def test_every_e2e_caller_states_its_limit(self) -> None:
+    def test_pr_check_test_jobs_are_limited_to_four_minutes(self) -> None:
+        jobs = jobs_of("pr-check.yml")
+        for name in self.PR_TEST_JOBS:
+            with self.subTest(job=name):
+                self.assertRegex(jobs[name], r"(?m)^    timeout-minutes: 4$")
+        for app in ("public", "operator", "classroom"):
+            with self.subTest(job=f"e2e-{app}"):
+                self.assertRegex(jobs[f"e2e-{app}"], r"(?m)^      timeout: 4$")
+
+    def test_main_e2e_limits_are_four_minutes_except_the_classroom_job(self) -> None:
         self.assertIn("timeout-minutes: ${{ inputs.timeout }}", read(WORKFLOWS / "e2e-app.yml"))
-        for workflow in ("pr-check.yml", "e2e.yml"):
-            for app in ("public", "operator", "classroom"):
-                with self.subTest(workflow=workflow, app=app):
-                    self.assertRegex(jobs_of(workflow)[f"e2e-{app}"], r"(?m)^      timeout: \d+$")
+        jobs = jobs_of("e2e.yml")
+        for app, limit in (("public", 4), ("operator", 4), ("classroom", 11)):
+            with self.subTest(app=app):
+                self.assertRegex(jobs[f"e2e-{app}"], rf"(?m)^      timeout: {limit}$")
 
 
 class OutsideImagesTest(unittest.TestCase):

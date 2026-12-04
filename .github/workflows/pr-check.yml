@@ -213,14 +213,15 @@ jobs:
   repo-checks:
     name: 저장소 검사
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 한도 4분(대표 2026-12-04) — 평상시 실측 최댓값 40초(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 4
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
           persist-credentials: false
       # 시험 쪼개기 금지(split-lint) — 워크플로·시험 설정의 matrix 샤드·동적 matrix(fromJSON)·pytest xdist/-n/--numprocesses·--shard 를 막는다.
-      # PR 검사 잡 하나는 3분 이하이고 그 한도는 시험을 줄여 맞춘다(docs/ops/ci-speed.md). 예외 주석(allow-split)은 쓰지 않는다.
+      # PR 검사 잡 하나는 4분 이하이고 그 한도는 시험을 줄여 맞춘다(docs/ops/ci-speed.md). 예외 주석(allow-split)은 쓰지 않는다.
       # 검사기는 공개 저장소의 ops-shared/split-lint.py — 받는 커밋을 고정한다(판 8f7ae65: 일꾼 수 검사 포함. 올리려면 이 SHA 와 docs/ops/ci-speed.md 를 함께 고친다).
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -292,7 +293,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/ci-image.sh push
 
-  # 검사 묶음 셋(#932) — 묶음마다 잡 하나다(static·pytest·web). 시험 묶음을 잡 여러 개로 나누지 않는다: 잡 하나는 3분 이하여야 하고 그 한도는
+  # 검사 묶음 셋(#932) — 묶음마다 잡 하나다(static·pytest·web). 시험 묶음을 잡 여러 개로 나누지 않는다: 잡 하나는 4분 이하여야 하고 그 한도는
   # 시험·준비를 줄여 맞춘다(docs/ops/ci-speed.md). 어느 묶음·어느 시험을 돌지는 plan 이 바뀐 경로로 고른다(#1082·#1088).
   static:
     name: static
@@ -300,8 +301,8 @@ jobs:
     # ci-deps 는 의존이 레지스트리에 이미 있으면 건너뛴다 — 건너뛴 것과 성공만 통과다
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tests == '1' && contains(fromJSON('["success","skipped"]'), needs.ci-deps.result) }}
     runs-on: ubuntu-latest
-    # 한도 = 실측 상한 89초 × 1.5(docs/ops/ci-speed.md 「잡 한도」)
-    timeout-minutes: 3
+    # 한도 4분(대표 2026-12-04) — 평상시 실측 최댓값 89초(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 4
     permissions:
       contents: read
       packages: read
@@ -337,9 +338,9 @@ jobs:
     # ci-deps 는 의존이 레지스트리에 이미 있으면 건너뛴다 — 건너뛴 것과 성공만 통과다
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tests == '1' && needs.plan.outputs.back == '1' && needs.plan.outputs.pytest == '1' && contains(fromJSON('["success","skipped"]'), needs.ci-deps.result) }}
     runs-on: ubuntu-latest
-    # 한도 = 조각 하나의 실측 상한 163초 × 1.5(docs/ops/ci-speed.md 「잡 한도」)
-    timeout-minutes: 5
-    # 쪼개기 예외 둘 중 하나(docs/ops/ci-speed.md) — pytest 한 잡이 3분을 넘어(~9분) 조각으로 맞춘다. 조각마다 일꾼 하나(xdist 없음).
+    # 한도 4분(대표 2026-12-04) — 평상시 실측 최댓값 조각 하나 163초(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 4
+    # 쪼개기 예외 둘 중 하나(docs/ops/ci-speed.md) — pytest 한 잡이 4분을 넘어(~9분) 조각으로 맞춘다. 조각마다 일꾼 하나(xdist 없음).
     # 조각 수는 시험 시간 기록(pytest-durations.json)으로 pytest_plan.py 가 정한다(전부면 6). #1575 가 줄여 한 잡이 4분 안에 두 run 연속 들면 걷는다.
     strategy:
       fail-fast: true
@@ -399,7 +400,7 @@ jobs:
     # ci-deps 는 의존이 레지스트리에 이미 있으면 건너뛴다 — 건너뛴 것과 성공만 통과다
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tests == '1' && needs.plan.outputs.front == '1' && contains(fromJSON('["success","skipped"]'), needs.ci-deps.result) }}
     runs-on: ubuntu-latest
-    # 한도 = 실측 상한 155초 × 1.5(docs/ops/ci-speed.md 「잡 한도」)
+    # 한도 4분(대표 2026-12-04) — 평상시 실측 최댓값 155초(docs/ops/ci-speed.md 「잡 한도」)
     timeout-minutes: 4
     permissions:
       contents: read
@@ -434,7 +435,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.tests == '1' && needs.plan.outputs.guard == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 한도 4분(대표 2026-12-04) — 평상시 실측 최댓값 111초(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 4
     strategy:
       fail-fast: true
       matrix:
@@ -470,7 +472,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.tests == '1' && needs.plan.outputs.back == '1' && needs.plan.outputs.heavy == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 한도 4분(대표 2026-12-04) — 평상시 실측 최댓값 84초(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 4
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -517,7 +520,8 @@ jobs:
     if: needs.plan.outputs.tests == '1' && needs.plan.outputs.back == '1' && needs.plan.outputs.heavy == '1'
     # 운영 호스트와 같은 arm64 — Codex 의 bubblewrap 샌드박스가 이 커널·docker 에서 도는지까지 본다.
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    # 한도 4분(대표 2026-12-04) — 평상시 실측 최댓값 56초(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 4
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -602,7 +606,7 @@ jobs:
       project: public
       paths: ${{ needs.plan.outputs.e2e_public_paths }}
       prebuilt: true
-      timeout: 5
+      timeout: 4
   e2e-operator:
     needs: [plan, e2e-images]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.e2e_operator == '1' && contains(fromJSON('["success","skipped"]'), needs.e2e-images.result) }}

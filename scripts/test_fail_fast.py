@@ -38,6 +38,14 @@ class Summary(unittest.TestCase):
         self.assertEqual(summary([job("plan"), job("celery", conclusion="cancelled")], SKIP), [])
 
 
+class CancelJobs(unittest.TestCase):
+    def test_cancel_jobs_are_not_listed(self) -> None:
+        """첫 실패 취소 잡(「취소: <잡>」, #1638)은 같이 닫혀 cancelled 가 된다 — 취소된 시험 잡 목록에 섞지 않는다."""
+        jobs = [job("check / plan"), job("check / static", conclusion="failure"), job("check / web", conclusion="cancelled"),
+                job("check / 취소: web", conclusion="cancelled"), job("check / 결과", conclusion="failure")]
+        self.assertEqual(summary(jobs, SKIP)[1:], ["취소된 잡 1개(처음 실패로 멈춤): check / web"])
+
+
 class CalledWorkflow(unittest.TestCase):
     def test_summary_reads_only_its_own_jobs(self) -> None:
         """after-push.yml 이 workflow_call 로 부르면(#1325) 잡 이름에 「check / 」 머리가 붙는다 — 「결과」는 머리를 떼고

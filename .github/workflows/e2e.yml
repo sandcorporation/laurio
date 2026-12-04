@@ -90,7 +90,7 @@ jobs:
       packages: read
     with:
       project: public
-      timeout: 5
+      timeout: 4
   e2e-operator:
     needs: gate
     if: needs.gate.outputs.run == '1'
@@ -110,7 +110,7 @@ jobs:
       packages: read
     with:
       project: classroom
-      # 여기 강의실은 조각 없이 한 잡이다 — 실측 상한 408초 × 1.5
+      # 여기 강의실은 조각 없이 한 잡이다 — 평상시 실측 408초라 4분 밖이다(PR 검사 잡이 아니다, #1638). 408초 × 1.5
       timeout: 11
 
   notify:

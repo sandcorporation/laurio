@@ -41,11 +41,11 @@ def call_prefix(jobs: Iterable[Job], skip: Sequence[str]) -> str:
 
 
 def watched(jobs: Iterable[Job], skip: Sequence[str]) -> list[Job]:
+    """요약이 보는 잡 — skip 과 첫 실패 취소 잡(「취소: <잡>」, pr-check.yml)을 뺀다."""
     jobs = list(jobs)
     prefix = call_prefix(jobs, skip)
-    if prefix:
-        return [j for j in jobs if j["name"].startswith(prefix) and j["name"][len(prefix):] not in skip]
-    return [j for j in jobs if j["name"] not in skip]
+    return [j for j in jobs if j["name"].startswith(prefix)
+            and (name := j["name"][len(prefix):]) not in skip and not name.startswith("취소: ")]
 
 
 def first_failure(jobs: Iterable[Job], skip: Sequence[str]) -> Job | None:
