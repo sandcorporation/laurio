@@ -35,7 +35,6 @@ scripts/test.sh backend accounts/tests               # 한 앱 시험만(로컬�
 이슈·명세·브랜치·커밋·PR 규칙은 project-bootstrap `references/6-git-conventions.md` 를 따른다. PR 본문 틀은 `.github/pull_request_template.md`.
 
 **예외 (이 저장소만)**
-- 병합은 `gh pr merge` 가 아니라 `bash scripts/ci/enqueue.sh <PR>` 의 병합 대기열이다(자동 병합이 꺼졌다). 대기열이 squash 로 병합한다.
 - 스펙 티켓은 PR 없이 `spec/<이름>` 브랜치에 커밋하고 `scripts/spec/spec.py push` 로 올린다(제목 끝 `(#N)`, 꼬리말 `Spec-Ticket: #N`). 마지막 PR 의 `Closes` 가 닫는다 — [스펙 브랜치](docs/ops/spec-branch.md).
 - 핫픽스 길은 PR 이 없다(`scripts/hotfix.py`, 대장만 정한다) — [배포 길 셋](docs/ops/deploy-paths.md).
 - staging 병합 PR 의 Closes 는 이슈를 닫지 않으니 staging → main PR 본문에 Closes 를 모은다(`pr-check.yml` 은 staging 갈래 PR 에서 돌지 않는다).
@@ -53,7 +52,7 @@ scripts/test.sh backend accounts/tests               # 한 앱 시험만(로컬�
 - [프론트엔드](docs/ops/frontend.md) — 워크스페이스·e2e 시임·워크트리 dev 서버·남길 e2e·토큰·Docker 함정.
 - [Next 프로덕션 빌드](docs/ops/next-build.md) — Turbopack, 지우면 안 되는 의존성 둘.
 - [e2e 시험 층](docs/ops/e2e-layers.md) — classroom e2e 의 흐름·권한·실시간만 e2e 에 남기고 화면 단언은 컴포넌트·API 시험으로 내리는 분류표(#1584).
-- [CI](docs/ops/ci.md) — PR 검사는 GitHub Actions(`pr-check.yml`, 이미지 층 캐시는 main 저장·PR 복원, #932), Jenkins PR 검사는 꺼졌다(2026-11-09). PR → 대기열(`bash scripts/ci/enqueue.sh <N>` 이 넣는다 — 자동 병합이 꺼져 `gh pr merge` 는 거절된다, 검사는 대기열 한 번 #1090·#1118) → `release.yml` 은 이미지·승격만(arm64 이미지 → `production`, #938) → `production` push 하나가 Jenkins 배포 하나.
+- [CI](docs/ops/ci.md) — PR 검사는 GitHub Actions(`pr-check.yml`, 이미지 층 캐시는 main 저장·PR 복원, #932), Jenkins PR 검사는 꺼졌다(2026-11-09). PR(「결과」 초록이면 `gh pr merge <N> --squash --match-head-commit <sha>`, #1657) → main 뒤따른 검사(`after-push.yml`, 전부 + guard) · `release.yml` 은 이미지·승격만(arm64 이미지 → `production`, #938) → `production` push 하나가 Jenkins 배포 하나.
 - [PR 검사 시간](docs/ops/ci-speed.md) — 잡 한도 10분: 지금 조각 수·단계별 시간·조각 줄이기 계획, 이미지는 한 번 굽고 조각은 받아 불러온다(#1572).
 - [배포 길 셋](docs/ops/deploy-paths.md) — 핫픽스(대장이 정함, `scripts/hotfix.py`, 검사는 배포 뒤 따라 돈다)·스펙·낱개 이슈.
 - [배포](docs/ops/deploy.md) — PR → main → production(= prod 배포) 체인, 되돌리기(revert PR · `ROLLBACK_SHA`), deploy.sh, 겹쳐 바꾸기, 풀러, 제품 스위치.

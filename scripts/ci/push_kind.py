@@ -5,12 +5,11 @@
 
 표준출력에 `kind=…` 와 `unmarked=…`(빈칸으로 나눈 짧은 sha) 두 줄을 낸다 — 워크플로가 그대로 GITHUB_OUTPUT 에 붙인다.
 
-- queue   병합 대기열이 올린 커밋. 그 sha 그대로 `merge_group` 실행(PR 검사)이 있었다 — 대기열은 검사한 머지 커밋으로
-          main 을 앞으로 옮기므로 push 머리 = 대기열이 검사한 sha 다. 뒤따른 검사를 다시 돌리지 않는다(#1090).
-- hotfix  대기열 커밋이 아니고, before..after 의 커밋이 모두 `Hotfix:` 꼬리말을 달았다(scripts/hotfix.py 가 단다).
+- merged  PR 을 squash 병합한 커밋(#1657 — 병합 대기열을 걷었다). 그 sha 가 병합된 PR 의 merge_commit_sha 다. 알리지 않는다.
+- hotfix  PR 병합이 아니고, before..after 의 커밋이 모두 `Hotfix:` 꼬리말을 달았다(scripts/hotfix.py 가 단다).
 - direct  그 밖 — 표식 없는 main 직접 push. 뒤따른 검사를 돌리고 대장에게 알린다.
 
-대기열 실행 조회가 실패하면 direct 로 본다(조용히 넘어가지 않게 — 시끄러운 쪽으로 틀린다).
+PR 조회가 실패하면 direct 로 본다(조용히 넘어가지 않게 — 시끄러운 쪽으로 틀린다).
 GH_REPO·GH_TOKEN 은 환경에서(actions: read).
 """
 
@@ -40,9 +39,10 @@ def _git(cwd: Path | None, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=False)
 
 
-def queue_ran(sha: str, repo: str, gh: Gh = _gh) -> bool:
-    """이 sha 로 병합 대기열 실행이 있었나. 조회 실패는 RuntimeError."""
-    out = gh(["api", f"repos/{repo}/actions/runs?head_sha={sha}&event=merge_group&per_page=1", "-q", ".total_count"])
+def pr_merged(sha: str, repo: str, gh: Gh = _gh) -> bool:
+    """이 sha 가 병합된 PR 의 병합 커밋인가. 조회 실패는 RuntimeError."""
+    out = gh(["api", f"repos/{repo}/commits/{sha}/pulls", "-q",
+              f'[.[] | select(.merged_at != null and .merge_commit_sha == "{sha}")] | length'])
     return int(out.strip() or "0") > 0
 
 
@@ -63,10 +63,10 @@ def marked(commit: str, cwd: Path | None = None) -> bool:
 def classify(sha: str, before: str, repo: str, cwd: Path | None = None, gh: Gh = _gh) -> tuple[str, list[str]]:
     """(kind, 표식 없는 커밋의 짧은 sha 목록)."""
     try:
-        if queue_ran(sha, repo, gh):
-            return "queue", []
+        if pr_merged(sha, repo, gh):
+            return "merged", []
     except (RuntimeError, ValueError) as e:
-        print(f"::warning::대기열 실행 조회 실패 — 표식 없는 push 로 본다: {e}", file=sys.stderr)
+        print(f"::warning::PR 조회 실패 — 표식 없는 push 로 본다: {e}", file=sys.stderr)
         return "direct", [sha[:12]]
     unmarked = [c[:12] for c in pushed_commits(sha, before, cwd) if not marked(c, cwd)]
     return ("direct" if unmarked else "hotfix"), unmarked

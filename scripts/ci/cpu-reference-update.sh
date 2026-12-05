@@ -1,7 +1,7 @@
 #!/bin/bash
 # 시험 CPU 한도 배율의 기준(backend/tests/cpu_reference.json)을 다시 쓴다(#1211). 사람이 돌리고 결과를 커밋한다.
 #
-#   cpu-reference-update.sh        최근 초록 병합 대기열 실행 8번(전부를 돈다, #1090)의 junit 에서
+#   cpu-reference-update.sh        최근 초록 main 뒤따른 검사 실행 8번(전부를 돈다, #1657)의 junit 에서
 #   cpu-reference-update.sh N      최근 N번에서
 #
 # 시험마다 CPU 초의 중앙값을 낸다 — 실행기 셋이 섞인 값이라 배율 1.0 이 가운데 무리다(`backend/tests/cpu_speed.py`).

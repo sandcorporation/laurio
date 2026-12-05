@@ -20,7 +20,7 @@
 | 따라잡기 | 조율자 | `spec/<이름>` 워크트리에서 `spec.py sync <이름>` — `git merge origin/main` → 보통 push. 충돌이면 파일을 찍고 멈춘다 |
 | 마감 | 조율자 | 마지막 티켓이 올라오면 `spec.py finish <이름>` — `spec/<이름>` → main PR 하나(티켓별 커밋·`Closes #…`) |
 | 붉음 | 조율자 → 작업자 | `spec.py blame <이름> <실행 번호\|시험 경로>` → 그 티켓의 작업자가 고쳐 커밋(꼬리말 `Spec-Ticket: #그 티켓`) → `spec.py push <이름>` → 같은 PR 이 다시 검사된다 |
-| 병합 | 조율자 | 「결과」 초록 → `bash scripts/ci/enqueue.sh <PR> --wait` → 배포 하나 |
+| 병합 | 조율자 | 「결과」 초록 → `gh pr merge <PR> --squash --match-head-commit <sha>` → 배포 하나 |
 | 보기 | 누구나 | `spec.py dev <이름> [--offset N]` — `../codemit-wt/spec-<이름>` 워크트리 + 오프셋 dev 스택 |
 | 숫자 | 조율자 | `spec.py report <이름>` · 비교는 `spec.py report --prs 1179,1180,…` |
 
@@ -39,11 +39,11 @@ fetch 와 push 사이에 다른 사슬이 먼저 올려 앞질러졌으면 다�
 
 ## 검사 — 스펙 브랜치 push 로는 돌지 않는다, PR 에서 한 번
 
-`pr-check.yml` 은 `pull_request`·`merge_group` 만 듣는다(`push` 없음, [CI](ci.md)). 그래서 `spec.py push`·`sync` 는 검사를
+`pr-check.yml` 은 `pull_request` 만 듣는다(`push` 없음 — main push 는 `after-push.yml` 이 부른다, [CI](ci.md)). 그래서 `spec.py push`·`sync` 는 검사를
 부르지 않는다. `release.yml` 은 `push: main` 만 들어 스펙 브랜치 push 로 배포되지도 않는다.
 
 - **티켓 사이의 안전망은 로컬의 빠른 것뿐이다**: 고친 곳의 시험, 타입·린트, [커밋 훅](commit-hooks.md).
-- **스펙 → main PR**: pull_request 실행이 main 과의 차이 = 스펙 전체로 pytest·e2e 를 고른다. 대기열은 pytest 전부와
+- **스펙 → main PR**: pull_request 실행이 main 과의 차이 = 스펙 전체로 pytest·e2e 를 고른다. main 뒤따른 검사는 pytest 전부와
   guard 를 돌고 e2e 는 돌지 않는다(#1111) — 스펙이 건드린 앱의 e2e 는 PR 실행이 이미 돌았고, 공통 경로(`packages/`·
   `scripts/`·루트)를 건드렸으면 경로 표가 전부를 고른다. 매시 `e2e.yml` 이 전부를 돈다.
 - 붉으면 같은 브랜치에 고친 커밋을 `push` 한다 — 같은 PR 의 새 실행이다. 새 PR 을 열지 않는다. 시험 재실행으로 넘기지 않는다.
@@ -57,7 +57,7 @@ fetch 와 push 사이에 다른 사슬이 먼저 올려 앞질러졌으면 다�
   `git add` · `git commit --no-edit` · 다시 `sync` 하면 그대로 남는다(메시지를 고쳐 쓰지 않는다).
 
 `report` 가 내는 것(gh API): 착수 → 배포(`sandcorp/deploy` success) 시각, 티켓 수, 전체 검사 횟수(스펙 → main PR 의
-`pr-check.yml` 실행: PR · 대기열), 배포 횟수, 마지막 전체 검사의 실패 잡 수, main 충돌 수(sync 횟수). `--prs` 는 같은 칸을
+`pr-check.yml` 실행), 배포 횟수, 마지막 전체 검사의 실패 잡 수, main 충돌 수(sync 횟수). `--prs` 는 같은 칸을
 「티켓마다 main PR」 방식(#1178)으로 낸다(착수 = 가장 이른 커밋, 충돌은 「—」).
 
 ## 위험과 대비
@@ -79,7 +79,7 @@ playwright `› e2e/…`)를 줍고, 파일마다 `origin/main..origin/spec/<이
 
 ## 마이그레이션·되돌리기 — 배포가 한 번이라 생기는 것
 
-- 마이그레이션 호환 검사(`migration_compat.py`)는 스펙 → main PR·대기열에서 main(= 직전 운영 판)과 견준다 — 스펙 전체
+- 마이그레이션 호환 검사(`migration_compat.py`)는 스펙 → main PR·main 뒤따른 검사에서 main(= 직전 운영 판)과 견준다 — 스펙 전체
   마이그레이션이 직전 운영 판 코드와 호환돼야 통과한다.
 - **파괴적 변경의 두 단계([마이그레이션](migrations.md))는 한 스펙 안에서 끝낼 수 없다.** 티켓 둘로 나눠도 스펙 → main
   PR 에서 하나가 되어 거절된다. 첫 단계(코드·상태)는 이 스펙, 정리 단계는 **다음 스펙·다음 배포**다.

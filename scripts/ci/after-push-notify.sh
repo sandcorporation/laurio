@@ -4,8 +4,7 @@
 #
 #   direct   표식 없는 main 직접 push — 커밋마다 이슈 하나(제목에 sha). 환경: SHA·UNMARKED·RUN_URL
 #   result   뒤따른 검사의 결과 — 「핫픽스 뒤 검사 실패」 이슈 하나를 열고(이어지면 댓글) 초록이면 닫는다.
-#            환경: KIND(queue|hotfix|direct)·RESULT(needs.check.result)·SHA·RUN_URL·RUN_ID(실패 잡 찾기, 없어도 된다)
-#            queue 면 검사를 다시 돌지 않았지만 대기열의 같은 검사가 이 sha 에서 초록이었다 — 열린 이슈가 있으면 닫는다.
+#            환경: KIND(merged|hotfix|direct)·RESULT(needs.check.result)·SHA·RUN_URL·RUN_ID(실패 잡 찾기, 없어도 된다)
 #            cancelled 인데 실패한 잡이 없으면(새 push 가 밀어냄) 아무것도 하지 않는다.
 # GH_TOKEN·GH_REPO 는 환경에서, issues: write·actions: read.
 set -euo pipefail
@@ -18,15 +17,11 @@ RESULT_TITLE="핫픽스 뒤 검사 실패 — main 붉음"
 case "$mode" in
   direct)
     title="표식 없는 main 직접 push — ${SHA:0:7}"
-    body="main 에 대기열도 핫픽스 표식(\`Hotfix:\` 꼬리말)도 없이 오른 커밋 \`${SHA}\`. 표식 없는 커밋: ${UNMARKED:-?}. 뒤따른 검사는 그대로 돈다. 핫픽스 길은 \`scripts/hotfix.py\` 다(docs/ops/deploy-paths.md). 읽었으면 닫는다. 실행: ${RUN_URL}"
+    body="main 에 PR 병합도 핫픽스 표식(\`Hotfix:\` 꼬리말)도 없이 오른 커밋 \`${SHA}\`. 표식 없는 커밋: ${UNMARKED:-?}. 뒤따른 검사는 그대로 돈다. 핫픽스 길은 \`scripts/hotfix.py\` 다(docs/ops/deploy-paths.md). 읽었으면 닫는다. 실행: ${RUN_URL}"
     bash "$here/ci-issue.sh" fail "$title" "$body"
     ;;
   result)
     kind=${KIND:-}; result=${RESULT:-}
-    if [ "$kind" = queue ]; then
-      bash "$here/ci-issue.sh" ok "$RESULT_TITLE" "복구됨 \`${SHA}\` — 병합 대기열 커밋(대기열의 PR 검사가 이 sha 에서 초록). 실행: ${RUN_URL}"
-      exit 0
-    fi
     if [ "$result" = success ]; then
       bash "$here/ci-issue.sh" ok "$RESULT_TITLE" "복구됨 \`${SHA}\` — 뒤따른 검사 초록. 실행: ${RUN_URL}"
       exit 0

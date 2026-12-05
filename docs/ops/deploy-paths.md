@@ -7,8 +7,8 @@
 | --- | --- | --- | --- |
 | 대상 | 운영에서 사용자가 지금 피해를 보는 장애 | 한 목표에 티켓이 둘 이상인 일 | 그 밖(독립 고침 한 건) |
 | 정하는 사람 | 대장 — 지시서에 「핫픽스 길」이라 적는다. 조율자가 스스로 고르지 않는다 | 조율자 | 기본 |
-| 명령 | `python3 scripts/hotfix.py push --issue <N>` | `scripts/spec/spec.py` — [스펙 브랜치](spec-branch.md) | PR → `bash scripts/ci/enqueue.sh <N>` — [티켓을 닫는 기준](ticket-done.md) |
-| 검사 | **배포와 나란히 뒤따라** — `after-push.yml` 이 PR 검사(`pr-check.yml`)를 부른다 | 스펙 PR 하나에서 한 번, 병합 대기열에서 한 번 | PR 에서, 병합 대기열에서 한 번 |
+| 명령 | `python3 scripts/hotfix.py push --issue <N>` | `scripts/spec/spec.py` — [스펙 브랜치](spec-branch.md) | PR → `gh pr merge <N> --squash --match-head-commit <sha>` — [티켓을 닫는 기준](ticket-done.md) |
+| 검사 | **배포와 나란히 뒤따라** — `after-push.yml` 이 PR 검사(`pr-check.yml`)를 부른다 | 스펙 PR 하나에서 한 번, 병합 뒤 `after-push.yml` 에서 한 번 | PR 에서, 병합 뒤 `after-push.yml` 에서 한 번 |
 | 검사가 실패하면 | 운영은 그대로. ci-red 이슈 → 대장 메일함. 고치는 커밋을 같은 길로 다시 | 병합되지 않는다 | 병합되지 않는다 |
 
 ## 핫픽스 길
@@ -22,7 +22,7 @@ python3 scripts/hotfix.py runs <sha>                    # 나중에 다시 보�
 - 워크트리는 `origin/main` 에서 따고 고침을 **커밋 하나**로 만든다. 고친 곳의 시험·타입·린트는 로컬에서 돌린다(검사를 뒤로 미룰 뿐 건너뛰지 않는다).
 - `push` 는 깨끗한지·커밋 하나인지 보고, `Hotfix: #<N>` 꼬리말을 달고(amend), main 이 앞서 있으면 그 위로 rebase 해
   `git push origin HEAD:main` 한다. 충돌이면 되돌리고 거절한다. force push 는 없다.
-- 배포는 낱개 이슈 길과 같다 — `release.yml` 은 main push 만 듣고(`main_only` 는 ref 만 본다) 대기열을 따지지 않으며, `promote.sh ff` 의
+- 배포는 낱개 이슈 길과 같다 — `release.yml` 은 main push 만 듣고(`main_only` 는 ref 만 본다) 검사 결과를 따지지 않으며, `promote.sh ff` 의
   전제는 「`production` 이 이 sha 의 조상」뿐이다. 핫픽스 커밋은 main 머리 위 보통 커밋이라 그대로 승격된다.
 - 되돌림은 대장이 정한다. 자동 되돌림은 없다 — [배포](deploy.md) 「되돌리기」.
 
@@ -30,13 +30,13 @@ python3 scripts/hotfix.py runs <sha>                    # 나중에 다시 보�
 
 main push 마다 `kind` 잡이 push 를 가른다(`scripts/ci/push_kind.py`).
 
-- **대기열 커밋** — 그 sha 로 `merge_group` 실행이 있었다(대기열은 검사한 머지 커밋으로 main 을 옮기므로 push 머리 = 검사한 sha).
-  PR 검사를 다시 돌리지 않는다(#1090). 열린 「핫픽스 뒤 검사 실패」 이슈가 있으면 닫는다 — main 이 다시 초록으로 검사됐다.
-- **핫픽스** — 올라온 커밋이 모두 `Hotfix:` 꼬리말을 달았다. `pr-check.yml` 을 workflow_call 로 부른다 — 대기열과 같은 묶음(pytest 전부·
+- **PR 병합 커밋**(`merged`, #1657) — 그 sha 가 병합된 PR 의 `merge_commit_sha` 다(`commits/<sha>/pulls`). 알리지 않고, `pr-check.yml` 을
+  workflow_call 로 부른다(pytest 전부·amd64 부팅 가드, e2e 는 매시 `e2e.yml`). 초록이면 열린 「핫픽스 뒤 검사 실패」 이슈를 닫는다.
+- **핫픽스** — 올라온 커밋이 모두 `Hotfix:` 꼬리말을 달았다. `pr-check.yml` 을 workflow_call 로 부른다 — 같은 묶음(pytest 전부·
   amd64 부팅 가드, e2e 는 매시 `e2e.yml`).
 - **표식 없는 직접 push** — 그 밖. 검사는 핫픽스와 똑같이 돌고, 곧바로 「표식 없는 main 직접 push — <sha>」 ci-red 이슈를 연다(커밋마다 하나).
   우회 권한은 그 계정을 쓰는 모든 세션에 열리므로 핫픽스 길이 아닌 push 가 조용히 지나가지 않게 한다. 읽은 대장이 닫는다.
-  대기열 실행 조회가 실패해도 이쪽으로 본다.
+  PR 조회가 실패해도 이쪽으로 본다.
 
 검사 결과는 `notify` 잡이 「핫픽스 뒤 검사 실패 — main 붉음」 ci-red 이슈 하나로 낸다(`scripts/ci/after-push-notify.sh`) —
 실패면 열고, 이어지는 실패는 댓글, 초록이면 「복구됨」 댓글로 닫는다. 실패한 잡·sha·run 링크가 본문에 있다.

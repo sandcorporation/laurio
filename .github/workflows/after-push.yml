@@ -1,13 +1,12 @@
-# main 뒤따른 검사(#1325) — 병합 대기열을 거치지 않고 main 에 오른 커밋에 PR 검사(pr-check.yml)를 뒤따라 돌리고, 실패·표식 없는
-# push 를 ci-red 이슈로 알린다. 배포는 막지 않는다 — release.yml 이 같은 push 로 따로 돈다(이미지 → production 승격 → Jenkins 배포).
+# main 뒤따른 검사(#1325) — main 에 오른 커밋마다 PR 검사(pr-check.yml)를 뒤따라 돌리고(pytest 전부·guard — 병합 대기열을 걷은 뒤 이 한 번이
+# 배포 판정이다, #1657), 실패·표식 없는 push 를 ci-red 이슈로 알린다. 배포는 막지 않는다 — release.yml 이 같은 push 로 따로 돈다(이미지 → production 승격 → Jenkins 배포).
 # 배포 길 셋(핫픽스·스펙·낱개 이슈)은 docs/ops/deploy-paths.md.
 #
-#   kind    push 를 가른다(scripts/ci/push_kind.py) — queue: 그 sha 로 merge_group 실행이 있었다(대기열이 검사한 머지 커밋이
-#           그대로 main 머리다) · hotfix: 올라온 커밋이 모두 `Hotfix:` 꼬리말 · direct: 그 밖(표식 없는 직접 push)
+#   kind    push 를 가른다(scripts/ci/push_kind.py) — merged: PR 을 squash 병합한 커밋(그 sha 가 병합된 PR 의
+#           merge_commit_sha) · hotfix: 올라온 커밋이 모두 `Hotfix:` 꼬리말 · direct: 그 밖(표식 없는 직접 push)
 #   alert   direct 면 곧바로 「표식 없는 main 직접 push — <sha>」 ci-red 이슈(검사를 기다리지 않는다)
-#   check   queue 가 아니면 pr-check.yml(workflow_call) — 대기열과 같은 묶음. queue 면 돌지 않는다(#1090: 같은 커밋을 두 번
-#           검사하지 않는다 — 대기열 커밋에서 이 워크플로가 쓰는 것은 kind·notify 두 잡 1분 남짓이다)
-#   notify  「핫픽스 뒤 검사 실패 — main 붉음」 ci-red 이슈 하나 — 실패면 열거나 댓글, 초록이면(또는 다음 대기열 커밋이면) 닫는다
+#   check   모든 kind 에서 pr-check.yml(workflow_call) — pytest 전부·guard. PR 에서는 바뀐 앱만 돌았다
+#   notify  「핫픽스 뒤 검사 실패 — main 붉음」 ci-red 이슈 하나 — 실패면 열거나 댓글, 초록이면 닫는다
 #           (scripts/ci/after-push-notify.sh). 대장 메일함으로는 work Orca 자동화가 넘긴다(scripts/ci/ci_red_relay.py).
 # 되돌리기는 하지 않는다 — 대장이 정한다.
 #
@@ -41,7 +40,7 @@ jobs:
           fetch-depth: 0 # before..after 커밋의 꼬리말을 본다
           persist-credentials: false
       - id: kind
-        name: 대기열 · 핫픽스 · 표식 없음
+        name: PR 병합 · 핫픽스 · 표식 없음
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -76,12 +75,11 @@ jobs:
 
   check:
     needs: kind
-    if: needs.kind.outputs.kind == 'hotfix' || needs.kind.outputs.kind == 'direct'
     uses: ./.github/workflows/pr-check.yml
     permissions:
       contents: read
       actions: write
-      # pr-check.yml 의 ci-deps·e2e-images 잡이 쓰는 권한 — 부르는 쪽이 줘야 한다(#1572). 이미지 태그는 내용 해시라 대기열 실행과 같은 것을 나눈다
+      # pr-check.yml 의 ci-deps·e2e-images 잡이 쓰는 권한 — 부르는 쪽이 줘야 한다(#1572). 이미지 태그는 내용 해시라 PR 실행과 같은 것을 나눈다
       packages: write
 
   notify:

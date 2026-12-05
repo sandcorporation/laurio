@@ -294,7 +294,7 @@ class FinishTest(SpecRepo):
         spec.push("x", cwd=self.w2)
         gh = self.gh()
         out = spec.finish("x", None, gh, cwd=self.a)
-        self.assertIn("enqueue.sh 20 --wait", out)
+        self.assertIn("gh pr merge 20 --squash --match-head-commit", out)
         self.assertIn("spec.py push x", out)  # 붉으면 같은 브랜치에 push → 같은 PR
         self.assertIn("spec.py blame x", out)
         create = next(c for c in gh.calls if c[:2] == ["pr", "create"])
@@ -368,16 +368,14 @@ class ReportTest(unittest.TestCase):
             (["pulls/30/commits"], json.dumps(commits)),
             (["branch=spec/x", "event=pull_request"], runs((101, "spec/x", "2026-11-22T02:00:00Z"),
                                                            (102, "spec/x", "2026-11-22T03:00:00Z"))),
-            (["event=merge_group"], runs((201, "gh-readonly-queue/main/pr-30-abc", "2026-11-22T04:00:00Z"),
-                                         (202, "gh-readonly-queue/main/pr-31-abc", "2026-11-22T04:30:00Z"))),
             (["statuses"], json.dumps([{"context": "sandcorp/deploy", "state": "pending", "created_at": "2026-11-22T05:10:00Z"},
                                        {"context": "sandcorp/deploy", "state": "success", "created_at": "2026-11-22T05:20:00Z"}])),
-            (["runs/201/jobs"], json.dumps([{"conclusion": "success"}, {"conclusion": "failure"}, {"conclusion": "skipped"}])),
+            (["runs/102/jobs"], json.dumps([{"conclusion": "success"}, {"conclusion": "failure"}, {"conclusion": "skipped"}])),
         ])
         n = spec.report_spec("x", gh)
         self.assertEqual((n.started, n.deployed), ("2026-11-21T01:00:00Z", "2026-11-22T05:20:00Z"))
-        self.assertEqual((n.tickets, n.pr_checks, n.queue_checks, n.deploys), (3, 2, 1, 1))
-        self.assertEqual((n.last_run, n.last_failures), (201, 1))
+        self.assertEqual((n.tickets, n.pr_checks, n.deploys), (3, 2, 1))
+        self.assertEqual((n.last_run, n.last_failures), (102, 1))
         self.assertEqual((n.conflicts, n.syncs), (3, 2))
         self.assertIn("1일 4시간 20분", "\n".join(n.lines()))
 
@@ -396,8 +394,6 @@ class ReportTest(unittest.TestCase):
             (["pulls/1/commits"], json.dumps([cm("2026-11-20T00:00:00Z", "a")])),
             (["pulls/2/commits"], json.dumps([cm("2026-11-19T00:00:00Z", "b")])),
             (["event=pull_request"], pr_runs),
-            (["event=merge_group"], runs((5, "gh-readonly-queue/main/pr-1-x", "2026-11-20T00:00:00Z"),
-                                         (6, "gh-readonly-queue/main/pr-2-x", "2026-11-20T01:00:00Z"))),
             (["commits/11111111111111111111/statuses"], json.dumps([{"context": "sandcorp/deploy", "state": "success",
                                                                        "created_at": "2026-11-21T00:00:00Z"}])),
             (["commits/22222222222222222222/statuses"], json.dumps([{"context": "sandcorp/deploy", "state": "success",
@@ -406,7 +402,7 @@ class ReportTest(unittest.TestCase):
         ])
         n = spec.report_prs([1, 2], gh)
         self.assertEqual((n.started, n.deployed), ("2026-11-19T00:00:00Z", "2026-11-22T00:00:00Z"))
-        self.assertEqual((n.tickets, n.pr_checks, n.queue_checks, n.deploys), (2, 2, 2, 2))
+        self.assertEqual((n.tickets, n.pr_checks, n.deploys), (2, 2, 2))
         self.assertEqual((n.last_run, n.last_failures), (20, 0))
         self.assertIsNone(n.conflicts)
 

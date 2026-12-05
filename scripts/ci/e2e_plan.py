@@ -1,7 +1,7 @@
 """e2e 를 무엇을 돌지 — 바뀐 파일 → 앱 폴더 → 프로젝트(#1089, spec #1079). 시험을 쪼개 나누지 않는다 — 앱(프로젝트)마다 잡 하나다. 단 강의실만 조각이다(쪼개기 예외, 아래).
 
     python3 scripts/ci/e2e_plan.py --base <기준 커밋>   # PR: 바뀐 앱의 시험만
-    python3 scripts/ci/e2e_plan.py --all                # 매시 main(e2e.yml): 전부 — 병합 대기열은 e2e 를 돌지 않는다(#1111)
+    python3 scripts/ci/e2e_plan.py --all                # 매시 main(e2e.yml): 전부 — main 뒤따른 검사는 e2e 를 돌지 않는다(#1111)
 
 시험 파일은 `frontend/e2e/<앱>/`(공개), `frontend/e2e/operator/<앱>/`(운영자), `frontend/e2e/classroom/`(강의실, 앱 `classroom`)에
 둔다. 폴더 이름이 앱 표시다 — `backend/app_deps.toml` 의 앱 이름이거나 `frontend`(백엔드 앱이 없는 화면·BFF 시험).

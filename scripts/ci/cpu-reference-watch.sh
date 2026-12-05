@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CPU 기준표(backend/tests/cpu_reference.json)가 낡았는지 본다(#1222) — 문서 규칙 대신 검사가 말한다.
-# 최근 초록 병합 대기열 실행 CPU_WATCH_RUNS(기본 8)번의 junit 에서 실행마다 「시험 CPU 초 / 기준」의 중앙값,
+# 최근 초록 main 뒤따른 검사 실행 CPU_WATCH_RUNS(기본 8)번의 junit 에서 실행마다 「시험 CPU 초 / 기준」의 중앙값,
 # 그 값들의 중앙값을 낸다(backend/tests/cpu_speed.py drift). 범위(0.85~1.2) 밖이면 고정 제목 ci-red 이슈를 열고,
 # 이미 열려 있으면 본문을 새 값으로 바꾼다(병합마다 댓글을 쌓지 않는다). 범위 안으로 돌아오면 「복구됨」 댓글로 닫는다.
 # 방아쇠는 main 병합마다 도는 release.yml 의 `cpu_reference_watch` 잡이다. GH_TOKEN·GH_REPO 환경, issues: write·actions: read.

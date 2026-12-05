@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """핫픽스 길(#1325) — `python3 scripts/test_hotfix_flow.py` 하나로 돈다(PR 검사의 plan 잡이 부른다).
 
-- push_kind.py: 대기열 커밋 · 표식 있는 핫픽스 · 표식 없는 직접 push 를 실제 git 으로 가른다(gh 는 가짜).
+- push_kind.py: PR 병합 커밋 · 표식 있는 핫픽스 · 표식 없는 직접 push 를 실제 git 으로 가른다(gh 는 가짜).
 - after-push-notify.sh → ci-issue.sh → ci_red_relay.py: 가짜 gh(이슈를 파일에 둔다)와 가짜 orca 로
   「실패 → 대장 메일 1통, 이어지는 실패는 같은 이슈 댓글, 다시 초록이면 복구 알림」과 표식 없는 push 알림을 보인다.
 - hotfix.py: 맨 원격 하나 + 클론으로 표식·따라잡기·push·dry-run·거절을 실제 git 으로 돌린다. 진짜 main 에는 닿지 않는다.
@@ -69,12 +69,12 @@ class PushKindTest(unittest.TestCase):
         git(self.r, "init", "-q", "-b", "main")
         self.base = commit(self.r, "a.txt", "a")
 
-    def kind(self, sha: str, before: str, queue: str = "0") -> tuple[str, list[str]]:
-        return push_kind.classify(sha, before, "o/r", cwd=self.r, gh=fake_gh({"event=merge_group": queue}))
+    def kind(self, sha: str, before: str, merged: str = "0") -> tuple[str, list[str]]:
+        return push_kind.classify(sha, before, "o/r", cwd=self.r, gh=fake_gh({"/pulls": merged}))
 
-    def test_queue_commit_is_not_checked_again(self) -> None:
+    def test_pr_merge_commit_is_not_alerted(self) -> None:
         sha = commit(self.r, "b.txt", msg="PR (#1)")
-        self.assertEqual(self.kind(sha, self.base, queue="1"), ("queue", []))
+        self.assertEqual(self.kind(sha, self.base, merged="1"), ("merged", []))
 
     def test_marked_commits_are_hotfix(self) -> None:
         commit(self.r, "b.txt", msg="고침\n\nHotfix: #1316")
@@ -90,7 +90,7 @@ class PushKindTest(unittest.TestCase):
 
     def test_lookup_failure_is_loud(self) -> None:
         sha = commit(self.r, "b.txt", msg="고침\n\nHotfix: #1")
-        self.assertEqual(self.kind(sha, self.base, queue="!")[0], "direct")
+        self.assertEqual(self.kind(sha, self.base, merged="!")[0], "direct")
 
     def test_unknown_before_looks_at_head_only(self) -> None:
         commit(self.r, "b.txt", msg="표식 없음")
@@ -230,15 +230,15 @@ class RelayChainTest(unittest.TestCase):
         self.assertIn("actions/runs/13", mail["body"])
         self.assertEqual(self.relay(), [])
 
-    def test_next_queue_commit_closes_the_red(self) -> None:
+    def test_green_merge_commit_closes_the_red(self) -> None:
         self.fail(SHA_A, 11)
         self.relay()
-        self.notify("result", KIND="queue", RESULT="skipped", SHA=SHA_B, RUN_URL="https://github.com/o/r/actions/runs/20")
+        self.notify("result", KIND="merged", RESULT="success", SHA=SHA_B, RUN_URL="https://github.com/o/r/actions/runs/20")
         [mail] = self.relay()
         self.assertIn("복구", mail["subject"])
 
-    def test_green_or_queue_without_red_opens_nothing(self) -> None:
-        self.notify("result", KIND="queue", RESULT="skipped", SHA=SHA_A)
+    def test_green_without_red_opens_nothing(self) -> None:
+        self.notify("result", KIND="merged", RESULT="success", SHA=SHA_A)
         self.notify("result", KIND="hotfix", RESULT="success", SHA=SHA_A)
         self.assertFalse((self.d / "issues.json").exists() and self.issues())
 

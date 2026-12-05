@@ -1,7 +1,7 @@
 """백엔드 pytest 를 무엇을, 몇 조각으로 돌지 — 바뀐 파일 → 앱 → 시험 파일 → 조각(#1088, spec #1079).
 
     python3 scripts/ci/pytest_plan.py --base <기준 커밋>   # PR: 바뀐 앱과 그 앱에 기대는 앱의 시험만
-    python3 scripts/ci/pytest_plan.py --all                # 병합 대기열·main: 전부
+    python3 scripts/ci/pytest_plan.py --all                # main 뒤따른 검사: 전부
 
 고르는 규칙(e2e_plan.py 와 같은 꼴, 앱은 `scripts/app_deps.py` 의 `affected` 가 고른다):
 - `backend/<앱>/…`                → affected 가 고른 앱(바뀐 앱 + 그 앱을 쓰는·읽는 앱 + 그 앱들이 꽂힌 앱)의 `<앱>/tests/`
@@ -120,7 +120,7 @@ def plan(changed: list[str] | None) -> dict[str, str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--base", help="기준 커밋 — 이 뒤로 바뀐 파일만 본다")
-    parser.add_argument("--all", action="store_true", help="전부(병합 대기열·main)")
+    parser.add_argument("--all", action="store_true", help="전부(main 뒤따른 검사)")
     args = parser.parse_args()
     changed: list[str] | None = None
     if args.base and not args.all:

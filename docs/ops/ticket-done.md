@@ -8,9 +8,8 @@ pre-push 훅이 push 할 내 커밋이 `affected` 가 시험한 내용 그대로
 [커밋 훅](commit-hooks.md)). 급하면 커밋 꼬리말 `Local-Tests-Skipped: <까닭>` — 커밋에 남아 PR 에 보인다. **전체 시험은
 브랜치 PR 의 CI 로 본다**(2026-10-02) — 브랜치를 push 하고 `main` 으로 PR 을 연다. GitHub
 Actions `PR 검사`(`pr-check.yml`)가 검사 묶음과 amd64 이미지 부팅 가드·e2e·celery 를 돈다(Jenkins PR 검사는 2026-11-09 에 꺼졌다, #932 — 「CI」 문서).
-**GitHub Actions `PR 검사` 의 「결과」 잡(`gh pr checks <PR>`·`gh run watch`)이 초록이면(2026-11-09 #930 — Jenkins PR 검사는 기다리지 않는다) 작업자가 `bash scripts/ci/enqueue.sh <PR> --wait` 로
-병합 대기열에 넣고 끝까지 기다린다**(2026-11-21 #1118 — 자동 병합이 꺼져 `gh pr merge --squash` 는 거절된다. 대기열이 머지 커밋으로 전부와 guard 를 다시 돌려 초록이면 squash 병합한다. `--wait` 는 병합(0, 병합 sha)·대기열에서 빠짐(1, 까닭·실패 잡·실행 주소)·시간 초과 40분(2)에서 끝난다 — 손으로 반복문을 짜지 않는다, #1156. 2026-11-05 #873 부터는 작업자가 바로 병합했고, 그 전에는 열차 `codemit/ci-train` 이 rebase 병합했다). **병합 하나가 곧 승격 하나·prod 배포
-하나다**(2026-11-09 #938, ADR-0077): 병합하면 Actions `release.yml` 이 이미지 → `production` 승격만 돌고(검사는 병합 대기열 한 번, #1090)(`gh run list
+**GitHub Actions `PR 검사` 의 「결과」 잡(`gh pr checks <PR>`·`gh run watch`)이 초록이면(2026-11-09 #930 — Jenkins PR 검사는 기다리지 않는다) 작업자가 바로 병합한다**(2026-12-05 #1657 — 병합 대기열을 걷었다: `H=$(gh pr view <PR> --json headRefOid --jq .headRefOid); gh pr merge <PR> --squash --match-head-commit "$H"` 뒤 `gh pr view <PR> --json state` 가 MERGED 인지 본다. 병합 뒤 전부와 guard 는 main 뒤따른 검사 `after-push.yml` 이 돈다. 2026-11-21~12-05 는 대기열, 그 전 2026-11-05 #873 부터는 작업자가 바로 병합, 그 전에는 열차 `codemit/ci-train` 이 rebase 병합했다). **병합 하나가 곧 승격 하나·prod 배포
+하나다**(2026-11-09 #938, ADR-0077): 병합하면 Actions `release.yml` 이 이미지 → `production` 승격만 돌고(검사는 PR 검사와 main 뒤따른 검사, #1657)(`gh run list
 --workflow release.yml`), `production` push 가 Jenkins 배포 잡(`codemit/deploy`)을 깨운다. 그다음
 `python3 ~/.claude/skills/issue-track/scripts/wait-deploy.py --job codemit/deploy --pr <PR>` 로 배포 잡의 GitHub 상태
 `sandcorp/deploy` 를 끝까지 기다려 결과를 보고한다(문서만이면 교체 없이 초록 — release 가 몇 분 걸리니 그만큼 늦게 시작한다).
@@ -49,13 +48,13 @@ Actions `PR 검사`(`pr-check.yml`)가 검사 묶음과 amd64 이미지 부팅 �
 - **스펙 티켓이면**(지시서가 `spec/<이름>` 을 준다, #1210·#1228) PR 을 열지 않는다. 워크트리는 `origin/spec/<이름>` 에서
   따고, 티켓 하나를 끝내면 로컬의 빠른 것(고친 곳의 시험·타입·린트·커밋 훅)만 돌려 커밋한다 — 제목에 `(#N)`, 꼬리말에
   `Spec-Ticket: #N` 과 Co-Authored-By. 그리고 `python3 scripts/spec/spec.py push <이름>` 으로 스펙 브랜치에 올린 뒤 같은
-  워크트리에서 바로 다음 티켓으로 간다. CI 대기·`enqueue.sh`·배포 대기·이슈 닫기는 없다(마지막 PR 의 `Closes` 가 닫는다).
+  워크트리에서 바로 다음 티켓으로 간다. CI 대기·병합·배포 대기·이슈 닫기는 없다(마지막 PR 의 `Closes` 가 닫는다).
   흐름 전체는 [스펙 브랜치](spec-branch.md).
 - **티켓 본문에 「건드리는 앱」 줄.** 앱 이름은 `backend/config/settings.py` 의 로컬 앱, 프런트는
   `frontend`·`operator`·`classroom`·`packages` 다. 조율자는 이 줄이 겹치지 않는 티켓만 동시에 띄우고,
   겹치면 앞 티켓이 main 에 들어간 뒤에 띄운다.
 - **작업자의 끝은 「main 에 들어감」이다.** PR 이 튕기면(충돌·검사 실패) 같은 작업자가 `git merge origin/main` 뒤 보통 push 로
-  (강제 push 금지) 다시 시도해 main 도착까지 간다. 끝 보고는 병합 sha 다. 대기열에서 빠진 PR 도
+  (강제 push 금지) 다시 시도해 main 도착까지 간다. 끝 보고는 병합 sha 다. 병합이 거절된 PR(`--match-head-commit` 불일치 등)도
   같은 길로 다룬다.
 - **워크트리와 포트.** `git worktree add ../codemit-<이름> -b <브랜치> origin/main` 으로 만들고,
   `sh docker/dev-env.sh | head -1` 이 지시서가 준 오프셋과 같은지 본다. 새 오프셋의 DB 는 `migrate` 부터.
