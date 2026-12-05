@@ -30,6 +30,16 @@ scripts/test.sh backend accounts/tests               # 한 앱 시험만(로컬�
 | 검색 엔진(`search`, dev `search` 프로필, #450) | `19200` | 9200 | `CODEMIT_SEARCH_PORT` |
 | 연결 풀러(`pgbouncer`, dev `pgbouncer` 프로필, #453/#457) | `16432` | 6432 | `CODEMIT_PGBOUNCER_PORT` |
 
+## git 컨벤션
+
+이슈·명세·브랜치·커밋·PR 규칙은 project-bootstrap `references/6-git-conventions.md` 를 따른다. PR 본문 틀은 `.github/pull_request_template.md`.
+
+**예외 (이 저장소만)**
+- 병합은 `gh pr merge` 가 아니라 `bash scripts/ci/enqueue.sh <PR>` 의 병합 대기열이다(자동 병합이 꺼졌다). 대기열이 squash 로 병합한다.
+- 스펙 티켓은 PR 없이 `spec/<이름>` 브랜치에 커밋하고 `scripts/spec/spec.py push` 로 올린다(제목 끝 `(#N)`, 꼬리말 `Spec-Ticket: #N`). 마지막 PR 의 `Closes` 가 닫는다 — [스펙 브랜치](docs/ops/spec-branch.md).
+- 핫픽스 길은 PR 이 없다(`scripts/hotfix.py`, 대장만 정한다) — [배포 길 셋](docs/ops/deploy-paths.md).
+- staging 병합 PR 의 Closes 는 이슈를 닫지 않으니 staging → main PR 본문에 Closes 를 모은다(`pr-check.yml` 은 staging 갈래 PR 에서 돌지 않는다).
+
 ## 더 읽을 곳 — `docs/ops/`
 
 이 파일은 첫머리만 둔다. 나머지는 아래 파일이고, **같은 「지금」을 말한다**(이 파일의 부록이다).
