@@ -71,7 +71,7 @@ env:
 jobs:
   plan:
     runs-on: ubuntu-slim
-    timeout-minutes: 5
+    timeout-minutes: 10
     # 이미지가 레지스트리에 있나 보려면 읽기(#1572) — 쓰기는 굽는 잡 둘(ci-deps·e2e-images)에만 있다
     permissions:
       contents: read
@@ -213,15 +213,15 @@ jobs:
   repo-checks:
     name: 저장소 검사
     runs-on: ubuntu-latest
-    # 한도 4분(대표 2026-12-04) — 평상시 실측 최댓값 40초(docs/ops/ci-speed.md 「잡 한도」)
-    timeout-minutes: 4
+    # 한도 10분(#1653) — 멈춘 잡만 끊는 안전선(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
           persist-credentials: false
       # 시험 쪼개기 금지(split-lint) — 워크플로·시험 설정의 matrix 샤드·동적 matrix(fromJSON)·pytest xdist/-n/--numprocesses·--shard 를 막는다.
-      # PR 검사 잡 하나는 4분 이하이고 그 한도는 시험을 줄여 맞춘다(docs/ops/ci-speed.md). 예외 주석(allow-split)은 쓰지 않는다.
+      # PR 검사 잡 한도는 10분이다(docs/ops/ci-speed.md). 예외 주석(allow-split)은 쓰지 않는다.
       # 검사기는 공개 저장소의 ops-shared/split-lint.py — 받는 커밋을 고정한다(판 8f7ae65: 일꾼 수 검사 포함. 올리려면 이 SHA 와 docs/ops/ci-speed.md 를 함께 고친다).
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -286,23 +286,22 @@ jobs:
           key: bk-ci-${{ hashFiles('docker/ci.Dockerfile','backend/uv.lock','vendor/SHA256SUMS','pnpm-lock.yaml') }}
           restore-keys: bk-ci-
       - name: 의존 이미지 굽기(ci-image.sh)
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: bash scripts/ci/ci-image.sh build
       - name: 레지스트리에 올리기(ci-image.sh)
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/ci-image.sh push
 
-  # 검사 묶음 셋(#932) — 묶음마다 잡 하나다(static·pytest·web). 시험 묶음을 잡 여러 개로 나누지 않는다: 잡 하나는 4분 이하여야 하고 그 한도는
-  # 시험·준비를 줄여 맞춘다(docs/ops/ci-speed.md). 어느 묶음·어느 시험을 돌지는 plan 이 바뀐 경로로 고른다(#1082·#1088).
+  # 검사 묶음 셋(#932) — 묶음마다 잡 하나다(static·pytest·web). 시험 묶음을 잡 여러 개로 나누지 않는다: 잡 한도는 10분이다(docs/ops/ci-speed.md). 어느 묶음·어느 시험을 돌지는 plan 이 바뀐 경로로 고른다(#1082·#1088).
   static:
     name: static
     needs: [plan, ci-deps]
     # ci-deps 는 의존이 레지스트리에 이미 있으면 건너뛴다 — 건너뛴 것과 성공만 통과다
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tests == '1' && contains(fromJSON('["success","skipped"]'), needs.ci-deps.result) }}
     runs-on: ubuntu-latest
-    # 한도 4분(대표 2026-12-04) — 평상시 실측 최댓값 89초(docs/ops/ci-speed.md 「잡 한도」)
-    timeout-minutes: 4
+    # 한도 10분(#1653) — 멈춘 잡만 끊는 안전선(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: read
@@ -314,7 +313,7 @@ jobs:
       # 의존 이미지를 레지스트리에서 받는다(#1572) — 굽는 잡을 기다리지 않는다. 못 받으면(포크 PR 의 새 의존) sub-checks.sh 가 처음부터 굽는다
       - id: deps
         name: CI 의존 이미지 받기(ci-image.sh)
-        timeout-minutes: 5
+        timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -338,10 +337,10 @@ jobs:
     # ci-deps 는 의존이 레지스트리에 이미 있으면 건너뛴다 — 건너뛴 것과 성공만 통과다
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tests == '1' && needs.plan.outputs.back == '1' && needs.plan.outputs.pytest == '1' && contains(fromJSON('["success","skipped"]'), needs.ci-deps.result) }}
     runs-on: ubuntu-latest
-    # 한도 4분(대표 2026-12-04) — 평상시 실측 최댓값 조각 하나 163초(docs/ops/ci-speed.md 「잡 한도」)
-    timeout-minutes: 4
-    # 쪼개기 예외 둘 중 하나(docs/ops/ci-speed.md) — pytest 한 잡이 4분을 넘어(~9분) 조각으로 맞춘다. 조각마다 일꾼 하나(xdist 없음).
-    # 조각 수는 시험 시간 기록(pytest-durations.json)으로 pytest_plan.py 가 정한다(전부면 6). #1575 가 줄여 한 잡이 4분 안에 두 run 연속 들면 걷는다.
+    # 한도 10분(#1653) — 멈춘 잡만 끊는 안전선(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 10
+    # 쪼개기 예외 둘 중 하나(docs/ops/ci-speed.md) — pytest 한 잡(~9분)이 당시 한도(4분)를 넘어 조각으로 맞췄다. 조각마다 일꾼 하나(xdist 없음).
+    # 조각 수는 시험 시간 기록(pytest-durations.json)으로 pytest_plan.py 가 정한다(전부면 6). #1575 가 줄여 한 잡이 10분 안에 두 run 연속 들면 걷는다.
     strategy:
       fail-fast: true
       matrix:
@@ -354,13 +353,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      # 시험 마감 — 잡 한도(4분)보다 30초 앞에서 pytest 가 스스로 멈춰 느린 시험 목록과 junit 을 남긴다
-      - run: echo "CODEMIT_TEST_DEADLINE=$(( $(date +%s) + 210 ))" >>"$GITHUB_ENV"
+      # 시험 마감 — 잡 한도(10분)보다 30초 앞에서 pytest 가 스스로 멈춰 느린 시험 목록과 junit 을 남긴다
+      - run: echo "CODEMIT_TEST_DEADLINE=$(( $(date +%s) + 570 ))" >>"$GITHUB_ENV"
       - run: bash scripts/ci/docker-ready.sh
       # 의존 이미지를 레지스트리에서 받는다(#1572) — 굽는 잡을 기다리지 않는다. 못 받으면(포크 PR 의 새 의존) sub-checks.sh 가 처음부터 굽는다
       - id: deps
         name: CI 의존 이미지 받기(ci-image.sh)
-        timeout-minutes: 5
+        timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -405,8 +404,8 @@ jobs:
     # ci-deps 는 의존이 레지스트리에 이미 있으면 건너뛴다 — 건너뛴 것과 성공만 통과다
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tests == '1' && needs.plan.outputs.front == '1' && contains(fromJSON('["success","skipped"]'), needs.ci-deps.result) }}
     runs-on: ubuntu-latest
-    # 한도 4분(대표 2026-12-04) — 평상시 실측 최댓값 155초(docs/ops/ci-speed.md 「잡 한도」)
-    timeout-minutes: 4
+    # 한도 10분(#1653) — 멈춘 잡만 끊는 안전선(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: read
@@ -418,7 +417,7 @@ jobs:
       # 의존 이미지를 레지스트리에서 받는다(#1572) — 굽는 잡을 기다리지 않는다. 못 받으면(포크 PR 의 새 의존) sub-checks.sh 가 처음부터 굽는다
       - id: deps
         name: CI 의존 이미지 받기(ci-image.sh)
-        timeout-minutes: 5
+        timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -440,8 +439,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.tests == '1' && needs.plan.outputs.guard == '1'
     runs-on: ubuntu-latest
-    # 한도 4분(대표 2026-12-04) — 평상시 실측 최댓값 111초(docs/ops/ci-speed.md 「잡 한도」)
-    timeout-minutes: 4
+    # 한도 10분(#1653) — 멈춘 잡만 끊는 안전선(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 10
     strategy:
       fail-fast: true
       matrix:
@@ -463,7 +462,7 @@ jobs:
           key: ${{ steps.bk-keys.outputs[matrix.app] }}
           restore-keys: bk-${{ matrix.app }}-
       - name: prod 이미지 굽기(amd64)
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: |
           target=$(python3 scripts/ci/image_context.py field "${{ matrix.app }}" target)
           docker build -q --load -f "docker/${{ matrix.app }}.Dockerfile" ${target:+--target "$target"} \
@@ -477,8 +476,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.tests == '1' && needs.plan.outputs.back == '1' && needs.plan.outputs.heavy == '1'
     runs-on: ubuntu-latest
-    # 한도 4분(대표 2026-12-04) — 평상시 실측 최댓값 84초(docs/ops/ci-speed.md 「잡 한도」)
-    timeout-minutes: 4
+    # 한도 10분(#1653) — 멈춘 잡만 끊는 안전선(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -517,7 +516,7 @@ jobs:
           key: ${{ steps.bk-keys.outputs.classroom }}
           restore-keys: bk-classroom-
       - name: celery 브로커(celery-broker.sh)
-        timeout-minutes: 8
+        timeout-minutes: 10
         run: bash scripts/ci/celery-broker.sh
 
   agent-grader:
@@ -525,8 +524,8 @@ jobs:
     if: needs.plan.outputs.tests == '1' && needs.plan.outputs.back == '1' && needs.plan.outputs.heavy == '1'
     # 운영 호스트와 같은 arm64 — Codex 의 bubblewrap 샌드박스가 이 커널·docker 에서 도는지까지 본다.
     runs-on: ubuntu-24.04-arm
-    # 한도 4분(대표 2026-12-04) — 평상시 실측 최댓값 56초(docs/ops/ci-speed.md 「잡 한도」)
-    timeout-minutes: 4
+    # 한도 10분(#1653) — 멈춘 잡만 끊는 안전선(docs/ops/ci-speed.md 「잡 한도」)
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -538,7 +537,7 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: bash scripts/ci/docker-ready.sh --no-layer-cache
       - name: agent-grader 이미지·두 CLI(agent-grader-check.sh)
-        timeout-minutes: 8
+        timeout-minutes: 10
         run: bash scripts/ci/agent-grader-check.sh
   # e2e 이미지를 서비스마다 한 번 굽는다(#1572) — 앱 잡마다 같은 Next 빌드를 되풀이하지 않는다. 태그가 그 앱의 빌드 문맥 해시라
   # 안 바뀐 앱은 plan 이 레지스트리에 이미 있다고 보고 만들지 않는다(e2e_build 에는 없는 앱만). 포크 PR 은 쓰기 토큰이 없어
@@ -591,7 +590,7 @@ jobs:
           restore-keys: bk-${{ matrix.app }}-
       - if: env.NEEDED == 'true'
         name: 굽기(e2e-images.sh)
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: bash scripts/ci/e2e-images.sh build ${{ matrix.app }}
       - if: env.NEEDED == 'true'
         name: 레지스트리에 올리기(e2e-images.sh)
@@ -611,7 +610,7 @@ jobs:
       project: public
       paths: ${{ needs.plan.outputs.e2e_public_paths }}
       prebuilt: true
-      timeout: 4
+      timeout: 10
   e2e-operator:
     needs: [plan, e2e-images]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.e2e_operator == '1' && contains(fromJSON('["success","skipped"]'), needs.e2e-images.result) }}
@@ -623,7 +622,7 @@ jobs:
       project: operator
       paths: ${{ needs.plan.outputs.e2e_operator_paths }}
       prebuilt: true
-      timeout: 4
+      timeout: 10
   e2e-classroom:
     needs: [plan, e2e-images]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.e2e_classroom == '1' && contains(fromJSON('["success","skipped"]'), needs.e2e-images.result) }}
@@ -635,7 +634,7 @@ jobs:
       project: classroom
       paths: ${{ needs.plan.outputs.e2e_classroom_paths }}
       prebuilt: true
-      timeout: 4
+      timeout: 10
       # 쪼개기 예외 둘 중 하나(docs/ops/ci-speed.md) — 강의실 한 잡이 ~410초라 조각으로 맞춘다. 조각은 e2e_plan.py 가 시험 시간 기록(e2e-classroom-durations.json)으로 나눈다(전부면 4).
       shards: ${{ needs.plan.outputs.e2e_classroom_shards }}
 
@@ -646,7 +645,7 @@ jobs:
     needs: plan
     if: ${{ always() && needs.plan.result == 'failure' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -658,7 +657,7 @@ jobs:
     needs: repo-checks
     if: ${{ always() && needs.repo-checks.result == 'failure' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -670,7 +669,7 @@ jobs:
     needs: ci-deps
     if: ${{ always() && needs.ci-deps.result == 'failure' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -682,7 +681,7 @@ jobs:
     needs: static
     if: ${{ always() && needs.static.result == 'failure' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -694,7 +693,7 @@ jobs:
     needs: pytest
     if: ${{ always() && needs.pytest.result == 'failure' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -706,7 +705,7 @@ jobs:
     needs: web
     if: ${{ always() && needs.web.result == 'failure' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -718,7 +717,7 @@ jobs:
     needs: guard
     if: ${{ always() && needs.guard.result == 'failure' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -730,7 +729,7 @@ jobs:
     needs: celery
     if: ${{ always() && needs.celery.result == 'failure' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -742,7 +741,7 @@ jobs:
     needs: agent-grader
     if: ${{ always() && needs.agent-grader.result == 'failure' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -754,7 +753,7 @@ jobs:
     needs: e2e-images
     if: ${{ always() && needs.e2e-images.result == 'failure' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -766,7 +765,7 @@ jobs:
     needs: e2e-public
     if: ${{ always() && needs.e2e-public.result == 'failure' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -778,7 +777,7 @@ jobs:
     needs: e2e-operator
     if: ${{ always() && needs.e2e-operator.result == 'failure' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -790,7 +789,7 @@ jobs:
     needs: e2e-classroom
     if: ${{ always() && needs.e2e-classroom.result == 'failure' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -807,7 +806,7 @@ jobs:
     # 취소된 실행에서 기본 조건(success())인 단계가 건너뛰어지면 잡이 초록으로 끝날 수 있다(거짓 초록).
     if: always()
     runs-on: ubuntu-slim
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read

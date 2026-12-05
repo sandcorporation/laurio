@@ -3,10 +3,10 @@
 
     e2e_classroom_shards.py update PLAYWRIGHT.json...   Playwright JSON 리포트(산출물 `e2e-timings-classroom-*`)로 기록을 다시 쓴다
 
-PR 검사의 강의실 e2e 는 한 잡이 4분(~410초)을 넘어 조각으로 돈다. 조각은 파일 단위다(Playwright `--shard` 는 시험 수로 연속 구간을 잘라
+PR 검사의 강의실 e2e 는 한 잡(~410초)이 당시 한도(4분)를 넘어 조각으로 돈다. 조각은 파일 단위다(Playwright `--shard` 는 시험 수로 연속 구간을 잘라
 무거운 `realtime-*` 가 한 조각에 몰린다). 시간이 긴 파일부터 지금까지 가장 가벼운 조각에 넣는다(같으면 앞 조각) — 같은 파일·기록이면
 어디서나 같은 조각이 나온다. 기록에 없는 파일(새 시험)은 기록된 파일의 평균으로 센다. 조각 하나는 Playwright 일꾼 하나다.
-기록은 `scripts/ci/e2e-classroom-durations.json`(frontend 기준 파일 → 초). 사람이 올리고 커밋한다 — 한 잡이 4분 안에 두 run 연속 들면 이 조각을 걷는다.
+기록은 `scripts/ci/e2e-classroom-durations.json`(frontend 기준 파일 → 초). 사람이 올리고 커밋한다 — 한 잡이 10분 안에 두 run 연속 들면 이 조각을 걷는다.
 """
 
 from __future__ import annotations
