@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""핫픽스 길(#1325) — 커밋 하나를 PR·검사·병합 대기열 없이 main 에 올린다. 대장이 지시서에 「핫픽스 길」이라 적은 일만.
+"""핫픽스 길(#1325) — 커밋 하나를 PR·검사 없이 main 에 올린다. 대장이 지시서에 「핫픽스 길」이라 적은 일만.
 
     python3 scripts/hotfix.py push --issue <N> [--dry-run]   # 워크트리에서: 표식 → 따라잡기 → main push → run 보이기
     python3 scripts/hotfix.py runs [<sha>]                   # 그 커밋의 release·뒤따른 검사 run 과 배포 상태(기본 origin/main)
@@ -34,7 +34,7 @@ TRAILER = "Hotfix"
 DEPLOY_CONTEXT = os.environ.get("ISSUE_TRACK_DEPLOY_CONTEXT", "sandcorp/deploy")
 WORKFLOWS = ("release", "main 뒤따른 검사")
 RACED = ("[rejected]", "non-fast-forward", "fetch first", "cannot lock ref", "stale info")
-RULESET = ("GH013", "GH006", "protected branch", "Repository rule violations", "merge queue")
+RULESET = ("GH013", "GH006", "protected branch", "Repository rule violations")
 
 Gh = Callable[[Sequence[str]], str]
 

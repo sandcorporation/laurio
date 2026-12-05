@@ -5,13 +5,14 @@
 **검사와 이미지는 GitHub Actions, 배포는 Jenkins 다**(2026-11-09 #938, ADR-0077 — sandcorp-metrics 와 같은 흐름).
 
 ```
-PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 → pr-check.yml(merge_group, 전부 + guard — 배포 가능 판정 한 번) → squash → main
+PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → `gh pr merge --squash --match-head-commit <sha>` → main
+   → after-push.yml(push: main): pr-check.yml 을 workflow_call 로 한 번 더 — 전부 + guard (배포와 나란히 돈다, 붉으면 ci-red 이슈)
    → release.yml(push: main): image(image.yml, ubuntu-24.04-arm 일곱) → promote(production fast-forward)
    → release-cache.yml(push: main, release 와 별개 실행): cache·pgtpl·cache-node(PR 검사의 캐시를 main 에 채운다 — 승격은 기다리지 않는다)
    → Jenkins `codemit/deploy`(*/production): 굽지도 검사하지도 않고 ghcr `codemit-<서비스>:<sha>` 를 받아 oracle 에 배포
 ```
 
-**병합 대기열에 넣고 기다리는 명령(#1156)**: `bash scripts/ci/enqueue.sh <PR> --wait`(넣고 기다림) 또는 `bash scripts/ci/wait-merged.sh <PR>`(이미 넣은 PR). 병합(0, 병합 sha)·대기열에서 빠짐(1, `RemovedFromMergeQueueEvent.reason`·실패 잡·실행 주소, CPU 한도 시험이면 한 줄 더)·시간 초과(2, 기본 40분, `WAIT_MERGED_TIMEOUT` 초)에서 끝난다. 시험은 `wait-merged_test.sh`(gh 흉내).
+**병합(#1657 — 병합 대기열은 2026-12-05 에 걷었다)**: 「결과」 초록이면 `H=$(gh pr view <PR> --json headRefOid --jq .headRefOid); gh pr merge <PR> --squash --match-head-commit "$H"` 뒤 `state` 가 MERGED 인지 본다. main 룰셋의 필수 검사는 「결과」 하나(그대로)이고 `merge_queue` 규칙은 없다.
 
 - **PR 검사**는 `.github/workflows/pr-check.yml` 하나다(#930·#932, ADR-0076 — Jenkins PR 검사 `codemit/ci-pr` 는 꺼졌다).
   `pull_request` 마다 호스팅 실행기에서 같은 스크립트를 잡으로 나눠 부른다 — `plan`(`changed.sh`, 문서만이면 ADR 검사만·프런트만·백엔드만이면 해당 잡만, 공개 위생
@@ -19,16 +20,16 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
   amd64 로 굽고 `deploy-guard.sh`, `CODEMIT_GUARD_IMAGE`)·`celery`(`celery-broker.sh`)·`agent-grader`(`agent-grader-check.sh` — `ubuntu-24.04-arm`
   에서 에이전트 채점 실행기 이미지를 굽고 운영과 같은 격리 설정(seccomp 프로필 포함)으로 Codex 샌드박스 한 줄과 가짜 벤더에 두 CLI 를 돌린다. 실행기의 AppArmor 사용자 네임스페이스 제한은 끄고 돈다 — 운영 호스트에는 AppArmor 가 없다, #999) →
   `결과`(모두 초록이면 초록 — 필수 검사로 걸 이름). **병합 기준은 「결과」 잡이다** — `gh pr checks <PR>`·`gh run watch` 로 본다.
-  **PR 에서는 `guard` 를 건너뛴다**(#1015, 줄 서기 단축). **`e2e` 는 PR 에서만 바뀐 앱의 시험을 앱마다 잡으로(강의실만 조각) 돌고 「결과」에 필수다. 병합 대기열(`merge_group`)은 e2e 를 돌지 않고, 전부는 main 병합 사건이 부르는(예약은 보조) `e2e.yml` 이 돈다**(#1089·#1111·#1154).
+  **PR 에서는 `guard` 를 건너뛴다**(#1015, 줄 서기 단축). **`e2e` 는 PR 에서만 바뀐 앱의 시험을 앱마다 잡으로(강의실만 조각) 돌고 「결과」에 필수다. main 뒤따른 검사(`after-push.yml`)는 e2e 를 돌지 않고, 전부는 main 병합 사건이 부르는(예약은 보조) `e2e.yml` 이 돈다**(#1089·#1111·#1154).
   `guard` 는 `plan` 잡 출력 `guard`(PR 이벤트면 빔)를 `if` 가 본다. 잡 이름·`결과` 는 그대로다.
-  - **초안 PR 은 가벼운 칸만(#1636)**: 저장소 검사(린트·구조)·static·pytest(바뀐 앱, `pytest_plan.py`)·web(타입·단위 시험)만 돌고 celery·agent-grader·e2e(와 e2e 이미지)를 뺀다(plan 출력 `heavy`). 집계 잡 이름이 **「결과(초안)」** 이라 필수 검사 「결과」를 채우지 않는다 — 같은 sha 의 가벼운 초록으로 대기열(e2e 없음, #1111)에 들어가지 못한다. `gh pr ready`(`ready_for_review`)가 전체를 다시 돈다. `.github/`·`scripts/` 처럼 공통 경로를 바꾼 PR 은 초안이어도 pytest 전부·web 이 돈다.
+  - **초안 PR 은 가벼운 칸만(#1636)**: 저장소 검사(린트·구조)·static·pytest(바뀐 앱, `pytest_plan.py`)·web(타입·단위 시험)만 돌고 celery·agent-grader·e2e(와 e2e 이미지)를 뺀다(plan 출력 `heavy`). 집계 잡 이름이 **「결과(초안)」** 이라 필수 검사 「결과」를 채우지 않는다 — 같은 sha 의 가벼운 초록으로 병합하지 못한다(e2e 없음, #1111). `gh pr ready`(`ready_for_review`)가 전체를 다시 돈다. `.github/`·`scripts/` 처럼 공통 경로를 바꾼 PR 은 초안이어도 pytest 전부·web 이 돈다.
   - **`결과` 는 skipped 를 통과로 세지 않는다**: plan 이 시험 없음(문서만)이면 나머지가 skipped, 아니면 checks·celery 는 success, guard 는 PR 이 아닐 때 success(PR 에서만 skipped)여야 통과다. 조건을 잘못 걸어 필수 잡이 통째로 건너뛰어도 초록이던 구멍을 막는다.
-  - **`exp/` 갈래의 PR 은 「결과」가 실패한다 — 실험 갈래는 병합하지 않는다(#1361)**: 「결과」의 단계 「실험 갈래가 아닌가」가 `pull_request` 사건에서 `head_ref` 가 `exp/` 로 시작하면 실패한다(대기열·main 뒤따른 검사에서는 보지 않는다). 운영에 들이기로 정해지면 평소 갈래에서 PR 을 다시 낸다.
-  - **잡 하나가 실패하면 실행을 바로 멈춘다(#1139, 방식은 #1638)**: matrix(`pytest`·`guard`·`e2e`)는 `fail-fast: true` 로 같은 matrix 안을, 잡 사이는 **잡마다 뒤따르는 작은 취소 잡** `cancel-<잡>`(`needs: <잡>`, 그 잡이 failure 일 때만, 체크아웃 없이 `gh run cancel ${{ github.run_id }}`)이 그 실행 하나를 취소해 멈춘다(대기열의 merge_group 실행은 저마다 따로). **첫 실패 취소는 감시 잡도, 잡 안의 `if: failure()` 단계도 아닌 뒤따르는 취소 잡으로, `actions: write` 는 그 잡에만** — 감시 잡은 실행 내내 실행기 하나를 쥐고, 잡 안의 단계로 넣으면 실패한 잡 자신도 실행 중이라 `failure` 가 아니라 `cancelled` 로 닫혀 `gh run view --log-failed` 와 「처음 실패」 요약이 그 잡을 놓친다(run 47248828274). 성공한 실행에서 취소 잡은 모두 skipped 라 실행기를 쓰지 않는다. 취소 잡은 `ubuntu-slim`(표준 실행기와 슬롯 풀이 따로)에서 돌고, 취소가 시작된 뒤에도 끝까지 가게 조건에 `always()` 를 둔다. PR 검사에 잡을 더하면 취소 잡도 단다(`scripts/test_release_flow.py` 가 본다). 잡 한도(`timeout-minutes`)에 걸려 끊긴 잡이 취소 잡을 깨우는지는 확인하지 않았다. **포크 PR** 은 토큰이 읽기 전용이라 취소가 403 — 경고만 남고 끝까지 돈다. **배포·알림이 있는 워크플로에는 넣지 않는다**: `e2e.yml`·`release.yml` 은 스스로 취소하면 실패 알림 잡(`!cancelled()`)이 건너뛰어지고, `release.yml` 은 측정 잡의 실패가 승격(prod 배포)까지 취소하며 run 결론 cancelled 가 `wait-deploy` 거짓 실패가 된다. `image.yml` 은 matrix `fail-fast: false` 가 의도이고 `release-cache.yml` 은 서로 독립인 캐시 저장이다.
+  - **`exp/` 갈래의 PR 은 「결과」가 실패한다 — 실험 갈래는 병합하지 않는다(#1361)**: 「결과」의 단계 「실험 갈래가 아닌가」가 `pull_request` 사건에서 `head_ref` 가 `exp/` 로 시작하면 실패한다(main 뒤따른 검사에서는 보지 않는다). 운영에 들이기로 정해지면 평소 갈래에서 PR 을 다시 낸다.
+  - **잡 하나가 실패하면 실행을 바로 멈춘다(#1139, 방식은 #1638)**: matrix(`pytest`·`guard`·`e2e`)는 `fail-fast: true` 로 같은 matrix 안을, 잡 사이는 **잡마다 뒤따르는 작은 취소 잡** `cancel-<잡>`(`needs: <잡>`, 그 잡이 failure 일 때만, 체크아웃 없이 `gh run cancel ${{ github.run_id }}`)이 그 실행 하나를 취소해 멈춘다(실행마다 저마다 따로). **첫 실패 취소는 감시 잡도, 잡 안의 `if: failure()` 단계도 아닌 뒤따르는 취소 잡으로, `actions: write` 는 그 잡에만** — 감시 잡은 실행 내내 실행기 하나를 쥐고, 잡 안의 단계로 넣으면 실패한 잡 자신도 실행 중이라 `failure` 가 아니라 `cancelled` 로 닫혀 `gh run view --log-failed` 와 「처음 실패」 요약이 그 잡을 놓친다(run 47248828274). 성공한 실행에서 취소 잡은 모두 skipped 라 실행기를 쓰지 않는다. 취소 잡은 `ubuntu-slim`(표준 실행기와 슬롯 풀이 따로)에서 돌고, 취소가 시작된 뒤에도 끝까지 가게 조건에 `always()` 를 둔다. PR 검사에 잡을 더하면 취소 잡도 단다(`scripts/test_release_flow.py` 가 본다). 잡 한도(`timeout-minutes`)에 걸려 끊긴 잡이 취소 잡을 깨우는지는 확인하지 않았다. **포크 PR** 은 토큰이 읽기 전용이라 취소가 403 — 경고만 남고 끝까지 돈다. **배포·알림이 있는 워크플로에는 넣지 않는다**: `e2e.yml`·`release.yml` 은 스스로 취소하면 실패 알림 잡(`!cancelled()`)이 건너뛰어지고, `release.yml` 은 측정 잡의 실패가 승격(prod 배포)까지 취소하며 run 결론 cancelled 가 `wait-deploy` 거짓 실패가 된다. `image.yml` 은 matrix `fail-fast: false` 가 의도이고 `release-cache.yml` 은 서로 독립인 캐시 저장이다.
     「결과」는 잡·단계 모두 `if: always()` 라 취소돼도 돌고(필수 검사가 「기다리는 중」으로 남지 않는다), 취소된 잡은 기대(success)와 달라 실패다 — 경로 필터로 건너뛴 잡(skipped 기대)과 갈린다. 요약·주석 첫 줄이 **처음 실패한 잡**이다(`fail_fast.py summary`, `actions: read`): `처음 실패: e2e web-2 (failure, …)`, 그 아래 취소된 잡 목록.
     **헛실패 다시 돌리기**: 「Re-run failed jobs」(`gh run rerun <run> --failed`)가 실패·취소된 잡과 그 뒤 잡(「결과」)을 다시 돈다 — 멈추기 전에 이미 초록으로 끝난 잡은 그대로다. 그래서 다시 도는 양은 「실패한 잡 하나」에서 「끝나지 못한 잡 전부」로 커졌지만, 실패를 아는 시각이 가장 긴 잡을 기다리지 않아 초록까지 걸리는 시간은 늘지 않는다. 잡 하나만 다시(「Re-run job」)는 취소된 잡이 남아 「결과」가 또 실패하니 쓰지 않는다. GitHub 문서는 「실패한 잡」에 취소된 잡이 드는지 적지 않는다 — 다시 돈 실행에 취소된 잡이 그대로 남아 있으면 「Re-run all jobs」. 맞바꿈: 실패가 둘인 PR 은 첫째를 고쳐 다시 돌려야 둘째가 보인다. 매시 `e2e.yml`·release 에는 넣지 않았다(실패 전체를 한 번에 보는 쪽이 낫다).
   - **PR 검사 잡**: plan · static · pytest(조각) · web · celery · agent-grader · 결과(guard 는 skipped). 어느 잡이 도는지는 `changed.sh` 가 바뀐 경로로 고른다(#1082).
-    바뀐 경로의 **기준은 PR 이 가는 브랜치와의 merge-base** 다(`scripts/ci/pr-base.sh`, #1210 — plan 이 `pull_request.base.sha`·대기열의 `merge_group.base_sha` 를 준다). main 으로 가는 PR 은 예전(`merge-base origin/main HEAD`)과 같다 — `pytest_plan.py`·`e2e_plan.py` 도 같은 기준을 받는다. `spec/*` 으로 가는 티켓 PR 은 #1228 부터 열지 않는다(티켓은 `spec.py push` 로 올리고, 이 검사는 스펙 브랜치 push 로 돌지 않는다 — `pull_request`·`merge_group` 만 듣는다). 그 갈래는 남아 있지만 쓰이지 않는다. base 커밋이 클론에 없으면 origin/main 으로 돌아간다(넓게 고를 뿐). [스펙 브랜치](spec-branch.md), 시험 `scripts/test_spec_flow.py`:
+    바뀐 경로의 **기준은 PR 이 가는 브랜치와의 merge-base** 다(`scripts/ci/pr-base.sh`, #1210 — plan 이 `pull_request.base.sha` 를 준다). main 으로 가는 PR 은 예전(`merge-base origin/main HEAD`)과 같다 — `pytest_plan.py`·`e2e_plan.py` 도 같은 기준을 받는다. `spec/*` 으로 가는 티켓 PR 은 #1228 부터 열지 않는다(티켓은 `spec.py push` 로 올리고, 이 검사는 스펙 브랜치 push 로 돌지 않는다 — `pull_request` 만 듣는다). 그 갈래는 남아 있지만 쓰이지 않는다. base 커밋이 클론에 없으면 origin/main 으로 돌아간다(넓게 고를 뿐). [스펙 브랜치](spec-branch.md), 시험 `scripts/test_spec_flow.py`:
 
     | 바뀐 경로 | 도는 잡 | 건너뛰는 잡 |
     | --- | --- | --- |
@@ -39,10 +40,10 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
 
     `결과` 는 위 표대로 돌아야 할 잡이 success, 건너뛰어야 할 잡이 skipped 일 때만 초록이다.
     경로 표는 `scripts/ci/paths.py` 하나다 — `changed.sh`·`e2e_plan.py`·`pytest_plan.py` 가 모두 이것을 읽는다. `scripts/test_changed_paths.py` 가 고정한다.
-  - **병합 대기열 잡**(`merge_group`): 경로와 상관없이 전부(pytest 전부 — 잡 하나, e2e 는 빼고, #1111) 돌고 위에 **guard(frontend·operator·classroom)** 가 더해진다 — 배포 가능 판정은 여기 한 번이다(#1090).
+  - **main 뒤따른 검사**(`after-push.yml` → `pr-check.yml` workflow_call, push 사건): 경로와 상관없이 전부(pytest 전부, e2e 는 빼고, #1111) 돌고 위에 **guard(frontend·operator·classroom)** 가 더해진다(#1657 — 병합 대기열이 하던 판정을 병합 뒤로 옮겼다. 배포를 막지 않는다).
   - **e2e 는 PR 검사의 앱별 잡(`e2e-public`·`e2e-operator`·`e2e-classroom`, 바뀐 앱, 필수)과 main 병합 사건이 부르는 `e2e.yml`(전부, 예약은 보조)이다**(#1089·#1111·#1154). 시험은 `frontend/e2e/<앱>/`(공개)·`frontend/e2e/operator/<앱>/`·`frontend/e2e/classroom/` 에 두고 **폴더 이름이 앱 표시다** — `backend/app_deps.toml` 의 앱 이름이거나 `frontend`(백엔드 앱이 없는 화면·BFF 시험). `plan` 잡이 `scripts/ci/e2e_plan.py` 로 어느 프로젝트를 돌지 정한다: PR 은 바뀐 백엔드 앱(`app_deps.py affected`)의 폴더, 앞단이 바뀌면 그 앱 시험 전부, 시험 폴더만 바뀌면 그 폴더만, 공유 도우미·설정·워크플로·그 밖은 전부. 매시 `e2e.yml` 은 늘 전부(`--all`). **프로젝트마다 잡 하나다(`e2e-app.yml` 재사용 워크플로, PR 검사와 매시 e2e 가 같이 부른다) — 같은 프로젝트의 시험을 잡 여러 개로 나누지 않는다**(조각·`--shard`·시간 기록으로 나누기는 모두 걷었다, #1572). 서로 다른 앱의 시험이라 앱별 잡은 쪼개기가 아니다. 병합 기준 `결과` 가 앱 잡 셋을 본다(plan 이 고른 것만 success, 나머지는 skipped). 이미지 층 캐시는 release 의 `cache` 잡이 저장하고 PR 검사의 잡은 모두 복원만 한다(#1090). 시험 시간 리포트(`test-results/timings/`, 산출물 `e2e-timings-<앱>`)는 느린 시험 상위를 가려 줄일 몫을 정하는 데만 쓴다.
-  - **대기열에서 e2e 를 뺀 까닭(#1111, 대표 결정 2026-11-20)**: 대기열 시간의 대부분이 e2e 조각(4:20~9:29)이었는데, CI 의 e2e 가 11일 동안
-    막은 실제 버그는 0, 헛실패는 5였다. 대가: 각자 초록인 두 PR 이 함께 깨뜨린 화면은 대기열이 못 잡고 최대 한 시간 뒤 매시 e2e 가 잡는다.
+  - **main 뒤따른 검사에서 e2e 를 뺀 까닭(#1111, 대표 결정 2026-11-20)**: 병합 대기열 시간의 대부분이 e2e 조각(4:20~9:29)이었는데, CI 의 e2e 가 11일 동안
+    막은 실제 버그는 0, 헛실패는 5였다. 대가: 각자 초록인 두 PR 이 함께 깨뜨린 화면은 병합 때 못 잡고 최대 한 시간 뒤 매시 e2e 가 잡는다.
   - **main 의 전체 e2e `e2e.yml` — 방아쇠는 main 병합 사건이다(#1154), 예약(매시)은 보조다**: 본 저장소의 것(#1015·#1020)을 되살린 꼴 — 앱(프로젝트)마다 잡 하나(`e2e-app.yml`), Playwright 는 공식 이미지(#1109).
     main 에서 붉거나 잡이 한도에 끊기면(잡 timeout 의 결과는 `failure` 가 아니라 `cancelled`, 사람이 run 을 취소한 것은 빼고) 고정 제목 이슈 「e2e 실패 — main 의 화면이 깨졌을 수 있다」(라벨 `ci-red`, `scripts/ci/ci-issue.sh`)를 열거나 댓글을 달고, 초록이면 「복구됨」 댓글을 달고 닫는다.
     **제목을 바꾸지 않는다** — 조율자 점검(`stall-check.sh`)이 이 제목으로 찾는다. 실제 실패 이슈는 이 저장소에서만 만든다(notify 잡의 `github.repository` 조건).
@@ -60,41 +61,38 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
     병합이 없는 동안은 감시도 없다 — 그때는 병합도 없으니 새 위험이 없다. 시험: `scripts/ci/e2e_stale_test.sh`·`scripts/ci/e2e_gate_test.sh`(PR 검사가 돈다)·`scripts/test_release_flow.py`.
     같은 꼴로 `release.yml` 의 `cpu_reference_watch` 잡(main 병합마다, `scripts/ci/cpu-reference-watch.sh`, #1222)이 시험 CPU 기준표가 낡았는지 보고 고정 제목 이슈 「CPU 기준표가 낡았다 — cpu-reference-update.sh」(`ci-red`)를 열거나 갱신·닫는다 — 기준은 `docs/ops/testing.md` 「실행기 속도만큼」. 시험: `scripts/ci/cpu_reference_watch_test.sh`.
     알림 시험: `gh workflow run e2e.yml --ref main -f simulate=fail`(새 이슈, 한 번 더면 댓글)·`-f simulate=ok`(복구·닫기) — 제목에 「(알림 시험)」.
-  - **필수 검사 이름은 그대로 「결과」 하나다** — e2e 는 「결과」가 PR 에서 집계하고, 대기열에서는 plan 이 조각을 내지 않아 `skipped` 를 기대한다.
-  - **pytest 는 PR 에서는 바뀐 앱과 그 앱에 기대는 앱의 시험만, 병합 대기열에서는 전부를 돈다**(#1088 — xdist 로 나누지 않는다 #1572, 조각만 예외: 아래 「쪼개기 예외」). `plan` 잡이 `scripts/ci/pytest_plan.py` 로 고른다:
+  - **필수 검사 이름은 그대로 「결과」 하나다** — e2e 는 「결과」가 PR 에서 집계하고, main 뒤따른 검사에서는 plan 이 조각을 내지 않아 `skipped` 를 기대한다.
+  - **pytest 는 PR 에서는 바뀐 앱과 그 앱에 기대는 앱의 시험만, main 뒤따른 검사에서는 전부를 돈다**(#1088 — xdist 로 나누지 않는다 #1572, 조각만 예외: 아래 「쪼개기 예외」). `plan` 잡이 `scripts/ci/pytest_plan.py` 로 고른다:
     `backend/<앱>/…` → `app_deps.py affected` 가 고른 앱(바뀐 앱·그 앱을 쓰는·읽는 앱·그 앱들이 꽂힌 앱)의 `<앱>/tests/`, `backend/tests/**/test_*.py` 만 바뀌면 그 파일만,
     그 밖의 backend(`config/`·`conftest.py`·시험 도우미·`pyproject.toml`·`uv.lock`)·`docker/`·`scripts/`·`.github/`·`vendor/`(공용 키트 휠, #1553 — 휠 하나와 `SHA256SUMS`·사용권·변경 기록만 둔다. 키트 전체 소스·sdist·npm 묶음은 사용권 ④(소스를 누구나 받을 수 있는 곳에 공개 금지) 때문에 공개 저장소에 두지 않는다. 판을 올릴 때는 `kit-vendor build` 뒤 `src/`·`npm/`·sdist 를 지우고 합계를 다시 쓴다)·루트는 전부. 앱 사이 시험(`tests/integration/`)은
     **닿는 앱**(import·주소 — `tests_layout.py` 의 `touched()`)이 고른 앱과 겹칠 때만 돌고, 다 안 보이는 파일(전체 주소·`OVERRIDES`)은 늘 돈다.
     구조·전체 주소 시험(`tests/` 바로 아래, 경계 시험 포함)은 pytest 가 돌면 늘 돈다. 고른 파일은 `CODEMIT_PYTEST_FILES` 로 pytest 잡에 가고 그 파일만 돈다(없으면 전부). 규칙은 `scripts/test_pytest_plan.py` 가 고정한다. `--durations=10` 이 느린 시험 상위 10 을 로그에 남긴다.
-    전부는 병합 대기열이 돈다 — 배포 판정은 그 한 번이다(#1090).
+    전부는 main 뒤따른 검사가 돈다(#1657).
   - **release 를 끈 뒤 켜면**(그동안 병합된 main 머리는 다음 push 까지 안 나간다) `gh workflow run release.yml --ref main` 으로 한 번 돌린다(`workflow_dispatch`, #1018). main 이 아닌 ref 는 `main_only` 잡이 실패시켜 뒤 잡(승격 포함)이 모두 멈춘다.
   - **celery 잡**(#1020)은 `celery-worker` 와 그 의존(db·redis·minio·backend)만 띄운다 — Next 앱 셋·events·grader 는 굽지 않는다. beat 간격은 `compose.ci.yaml` 의 `CODEMIT_CI_BEAT_INTERVAL_SECONDS=10`(`config/celery.py` 가 주기 스캔에만 적용, 운영·dev 는 그대로 60초).
   - **빨강 알림 = 라벨 `ci-red` 이슈**(`scripts/ci/ci-issue.sh`, release `notify`·e2e `notify`·after-push `alert`·`notify` 잡, `issues: write` 하나): 종류(「release 이미지 실패」·「e2e 실패」)마다 열린 이슈는 하나, 이미 있으면 댓글. 본문에 실패 sha·run 링크·실패한 잡·직전 초록…이번 sha compare 링크. 다시 초록이면 「복구됨 <sha>」 댓글 후 닫는다 — **열린 `ci-red` 이슈 = 지금 빨강**이다. 라벨이 없으면 workflow 가 만든다. **담당**: 저장소 변수 `CI_RED_ASSIGNEE`(GitHub 계정, 설정은 대장 몫)가 있으면 이슈를 연 뒤 따로 담당으로 지정하고(실패는 경고, 이슈는 열린다), 담당 없는 열린 이슈에 댓글을 달 때도 지정한다 — GitHub 가 담당자에게 알린다. 비어 있으면 잡 요약에 경고만 남는다.
   - **release 에서 image 가 실패하면**(arm64 굽기·arm64 부팅 가드): `promote` 가 돌지 않는다 → production 이 승격되지 않는다 → **배포가 없다**.
     PR 은 이미 병합됐으니 main 만 앞서 있다. 아는 쪽은 `ci-red` 이슈(제목 「release 이미지 실패 — production 승격·배포 멈춤」)를 보는 조율자·대표다. 고쳐서 main 에 새 커밋(또는 revert PR)이 병합되면 다음 승격이 이어 간다.
-- **release 는 검사하지 않는다 — 이미지와 승격만**(#1090). `pr-check.yml` 은 `pull_request`·`merge_group` 으로 돌고 `push: main` 트리거가 없다
-  (같은 커밋을 PR·release 에서 두 번 검사하던 것을 걷었다). 예외 하나: 대기열을 거치지 않고 main 에 오른 커밋(핫픽스 길·표식 없는 직접 push)은
-  `after-push.yml` 이 `workflow_call` 로 뒤따라 돌리고, 대기열 커밋은 그 `kind` 잡이 가려 다시 돌지 않는다(#1325) — [배포 길 셋](deploy-paths.md). release 는 image(`image.yml`)가 일곱 arm64 이미지를 굽고(문맥 해시 건너뛰기·부팅 가드·ctx 태그 — 「배포」 문서)
+- **release 는 검사하지 않는다 — 이미지와 승격만**(#1090). `pr-check.yml` 은 `pull_request` 로 돌고 `push: main` 트리거가 없다
+  (같은 커밋을 PR·release 에서 두 번 검사하던 것을 걷었다). main 에 오른 커밋마다(PR 병합·핫픽스 길·표식 없는 직접 push)
+  `after-push.yml` 이 `workflow_call` 로 뒤따라 돌린다(#1325·#1657) — [배포 길 셋](deploy-paths.md). release 는 image(`image.yml`)가 일곱 arm64 이미지를 굽고(문맥 해시 건너뛰기·부팅 가드·ctx 태그 — 「배포」 문서)
   초록이면 promote 가 `production` 을 그 sha 로 앞당긴다(`scripts/ci/promote.sh ff`). 실행은 `gh run list --workflow release.yml`.
 - 보안(공개 저장소, `scripts/test_public_repo.py`): `pull_request_target`·self-hosted 없음, secrets 없음(`github.token` 하나), 워크플로
   기본 권한 `contents: read`, **쓰기는 정해진 자리에만** — `packages: write` 는 image(image.yml·release.yml 의 image 잡), `contents: write`
   는 release.yml 의 promote 잡, `actions: write` 는 release-cache.yml 의 cache 잡(앞 세대 캐시 지우기). 액션은 SHA 로 고정한다. PR 검사가 굽는 amd64 이미지는 올리지 않는다.
 - **e2e 대조·e2e 태그는 없다**(#938에서 걷었다) — Actions PR 검사가 이미지를 올리지 않아 태그를 붙일 쪽이 없다.
-- **production 승격 전에 그 커밋을 보증하는 것: main 은 병합 대기열로만 움직인다**(#1090 — #959 의 트리 비교 `verified_tree.py` 를 대신한다).
-  - ruleset `main-merge-queue`(기본 브랜치, `enforcement: active`, **bypass_actors 없음** — 관리자도 넘지 못한다): `merge_queue`(squash, `ALLGREEN`)와
-    필수 검사 「결과」. 대기열을 거치지 않은 push 는 거절되고, 대기열은 main 머리 위에 PR 을 얹은 머지 커밋으로 `pr-check.yml` 을 전부 돌려
-    「결과」가 초록일 때 그 커밋을 그대로 main 에 올린다. 그래서 **main 의 모든 커밋 = 대기열이 초록으로 돈 트리**이고, release 가 그것을
-    다시 증명(옛 verify)하거나 다시 돌(옛 check) 까닭이 없다. 두 PR 의 조합도 대기열이 main 머리 위에서 돈다(옛 「ruleset strict 꺼짐」 구멍이 없다).
-  - amd64 부팅 가드(guard)는 대기열에서, arm64 부팅 가드는 release 의 `image.yml` 에서 그대로 돈다.
-  - **이 보증은 대기열에 기댄다** — 대기열이 없는 저장소(본 저장소, 2026-11-20 지금)로 이 꼴을 옮기면 main 의 커밋이 아무 검사 없이 승격된다.
-    대기열을 먼저 걸거나 release 에 check 를 되살린다(되돌리기: `release.yml` 에 `check: uses: ./.github/workflows/pr-check.yml` 과
-    `pr-check.yml` 의 `workflow_call` 트리거를 되살리고 promote 를 `needs: [main_only, check, image]` 로).
+- **production 승격 전에 그 커밋을 보증하는 것(#1657, 병합 대기열을 걷은 뒤)**: 병합 전에는 PR 의 「결과」뿐이고, 전부·guard 는 병합 뒤 `after-push.yml` 이 돈다.
+  - 룰셋 `main: PR 검사 통과 필수`(`enforcement: active`)의 규칙은 `required_status_checks` 「결과」 하나(`strict_required_status_checks_policy: false`)다.
+    `merge_queue` 규칙은 없다. 저장소 관리자 역할은 우회할 수 있다(핫픽스 길, [배포 길 셋](deploy-paths.md)).
+  - **옛 보증(main 의 모든 커밋 = 대기열이 초록으로 돈 트리)은 없다.** 두 PR 의 조합이나 바뀐 앱 밖의 깨짐은 병합 뒤 `after-push.yml` 이 잡고,
+    그 검사는 배포를 막지 않는다 — 붉으면 `ci-red` 이슈(「핫픽스 뒤 검사 실패 — main 붉음」)이고 고치는 커밋이 다음 배포가 된다.
+  - amd64 부팅 가드(guard)는 main 뒤따른 검사에서, arm64 부팅 가드는 release 의 `image.yml` 에서 돈다.
   - 배선은 `scripts/test_release_flow.py` 가 고정한다 — release 가 `pr-check.yml` 을 부르지 않는다, 잡 집합, promote 가 image 만 기다린다,
     cache 잡 키 = pr-check.yml 의 복원 키.
 - **워크플로 문법 검사(#1105)**: `workflow-lint.yml`(별도 파일 — pr-check.yml 자체가 파싱 안 되면 그 안의 어떤 잡도 안 뜨기 때문)이 `.github/workflows/**` 가 바뀐 PR 에서만 `scripts/ci/actionlint.sh --all` 로 actionlint(1.7.12, linux amd64 tarball 을 sha256 고정으로 내려받음)를 돌린다. 필수 검사(「결과」·ruleset)에는 넣지 않는다 — PR 에 빨강으로 보이는 것이 목적이다. `.githooks/pre-commit` 도 워크플로가 staged 일 때 같은 스크립트를 건다(로컬에 actionlint 가 있을 때). 로컬: `scripts/ci/actionlint.sh --all`.
 - **아래에서 「PR 검사(Jenkins)」·macos·e2e 태그를 말하는 표와 글은 꺼진 검사의 기록이다.** Jenkins 이미지 빌드 비상 길도 제거했다. 검사와 이미지 빌드는 GitHub Actions만 수행한다.
 
-### Actions 의 캐시 — main(release-cache.yml 의 cache 잡)이 저장하고 PR·대기열은 복원만 한다(#932·#1090)
+### Actions 의 캐시 — main(release-cache.yml 의 cache 잡)이 저장하고 PR 은 복원만 한다(#932·#1090)
 
 처음에는 캐시가 없어 PR 하나가 11분(646~665초)쯤 걸렸다. 잡 안쪽을 재 보니 시간은 **이미지 굽기**(`checks` 의 CI 이미지 약 107초,
 `guard` 92~112초, `e2e`·`celery` 의 스택 굽기 e2e 약 6분·celery 약 6분)와 **backend pytest 435초**에 몰려 있다. 앞의 것만 캐시로 줄인다 —
@@ -113,7 +111,7 @@ PR → pr-check.yml(바뀐 앱만, 「결과」 초록) → 병합 대기열 →
 - **CI 이미지의 node_modules 층도 캐시에서 온다(#1081)**: `ci.Dockerfile` 은 워크스페이스 매니페스트만 먼저 넣고 `pnpm install` 한 뒤
   소스를 넣는다 — 의존이 같으면 설치 층이 캐시 적중이다. 워크스페이스 패키지를 더하면 그 `package.json` COPY 도 더한다
   (`scripts/test_ci_images.py` 가 어긋나면 막는다). 이미지를 한 번 굽어 잡들이 나눠 받는 길은 재 보니 걸림 경로가 늘어 접었다(#1081 댓글).
-- **저장은 main 에서만, release-cache.yml 의 `cache`·`pgtpl`·`cache-node` 잡이 한다**(#1090, #1151 에서 release.yml 에서 떼어 냈다) — PR·대기열(`gh-readonly-queue/…` ref)에서 만든 캐시는 그 ref
+- **저장은 main 에서만, release-cache.yml 의 `cache`·`pgtpl`·`cache-node` 잡이 한다**(#1090, #1151 에서 release.yml 에서 떼어 냈다) — PR ref 에서 만든 캐시는 그 ref
   안에서만 쓰여 다른 PR 에 소용이 없고 10GB 만 먹는다. 잡은 이름마다(ci·backend·frontend·operator·classroom) 정확한 키를 `lookup-only` 로 보고
   **이미 있으면 받지도 굽지도 않는다** — ci·backend 는 키 파일(`docker/*.Dockerfile`·`backend/uv.lock`·`vendor/SHA256SUMS`·`pnpm-lock.yaml`)이, 세 앱은 그 앱의
   빌드 문맥이 바뀐 병합에서만 굽는다.
@@ -366,12 +364,11 @@ result.ts` 의 `normalizeDetail`)라 첫 스텝이 볼 수 없던 표면이다. 
 `scripts/test_check_screen_language.py` 가 「남은 자리가 없습니다」 같은 정상
 문구가 통과하는 것까지 고정한다.
 
-### 병합은 대기열로 — `bash scripts/ci/enqueue.sh <N>` 이 대기열에 넣는다(#1090·#1118)
+### 병합은 바로 — `gh pr merge --squash --match-head-commit`(#1657)
 
-`main` 은 ruleset 의 병합 대기열(squash)과 필수 검사 「결과」로만 들어간다. PR 의 「결과」가 초록이면
-`bash scripts/ci/enqueue.sh <N>` 으로 대기열에 넣는다(graphql `enqueuePullRequest`, 저장소는 `gh repo view` 로 읽는다). 저장소의 자동 병합이
-꺼져 있어 `gh pr merge <N> --squash` 는 「Auto merge is not allowed」로 거절된다 — 저장소 설정은 바꾸지 않는다. 대기열이 머지 커밋으로 `pr-check.yml`(`merge_group`, 전부 + guard)을 다시 돌려 「결과」가 초록이면
-squash 병합한다 — 이것이 배포 가능 판정 한 번이다. 대기열에서 빠진 PR 은 `git merge origin/main` 뒤 보통 push 로 따라잡고 다시 넣는다(강제 push 금지).
+`main` 은 룰셋의 필수 검사 「결과」로만 들어간다(병합 대기열은 2026-12-05 에 걷었다). PR 의 「결과」가 초록이면
+`H=$(gh pr view <N> --json headRefOid --jq .headRefOid); gh pr merge <N> --squash --match-head-commit "$H"` 로 병합하고 `state=MERGED` 를 확인한다.
+병합이 거절되면(헤드 불일치·충돌) `git merge origin/main` 뒤 보통 push 로 따라잡고 다시 시도한다(강제 push 금지). 병합 뒤 전부·guard 는 `after-push.yml` 이 돈다.
 release 는 검사하지 않고 이미지·승격만 한다. 운영에 닿는 잡(`release.yml` 의 image·promote·notify, `image.yml` 의 build, 매시
 e2e 의 실패 이슈)은 `github.repository == 'sandcorporation/laurio'` 조건을 단다 — `scripts/test_release_flow.py` 가 이 조건과
-`merge_group` 트리거를 고정한다.
+`pr-check.yml` 의 트리거(`pull_request`·`workflow_call`)를 고정한다.

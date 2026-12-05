@@ -4,9 +4,9 @@
 #   plan    문서(.md·docs/)만 바뀌었나(`changed.sh`) — 그러면 ADR 상태 검사만
 #   static·pytest·web  `sub-checks.sh <묶음>` — Django check·check --deploy·마이그레이션 호환(#1091)·생성물·문서 검사(static) · pytest · 단위 시험·타입 검사(web)
 #           묶음마다 잡 하나다 — 단 pytest 만 조각이다(쪼개기 예외 둘 중 하나, docs/ops/ci-speed.md). pytest(#1088)는 PR 이면 바뀐 앱과 그 앱에 기대는 앱의 시험만,
-#           병합 대기열은 전부를(`pytest_plan.py`). 어느 쪽이든 시험 시간 기록으로 고른 수의 조각에 나눠 돈다
-#   guard   (PR 에서는 건너뜀, 병합 대기열에서만 — #1015·#1090) 세 앱 prod 이미지(amd64)를 여기서 굽고 `deploy-guard.sh` — 설정 없이는 죽고, 완전한 설정으로는 뜬다
-#   e2e     (#1089) PR 에서만 — 바뀐 앱의 시험을 앱마다 잡으로(`e2e_plan.py`, 강의실만 조각 — 쪼개기 예외 둘 중 하나), 「결과」 필수. 병합 대기열은 돌지 않는다(#1111) —
+#           main 뒤따른 검사는 전부를(`pytest_plan.py`). 어느 쪽이든 시험 시간 기록으로 고른 수의 조각에 나눠 돈다
+#   guard   (PR 에서는 건너뜀, main 뒤따른 검사에서만 — #1015·#1090) 세 앱 prod 이미지(amd64)를 여기서 굽고 `deploy-guard.sh` — 설정 없이는 죽고, 완전한 설정으로는 뜬다
+#   e2e     (#1089) PR 에서만 — 바뀐 앱의 시험을 앱마다 잡으로(`e2e_plan.py`, 강의실만 조각 — 쪼개기 예외 둘 중 하나), 「결과」 필수. main 뒤따른 검사는 돌지 않는다(#1111) —
 #           e2e 전부는 매시 main 의 `e2e.yml` 이 돈다
 #   celery  `celery-broker.sh` — 실제 Redis 브로커로 beat → worker
 #   agent-grader  `agent-grader-check.sh` — 에이전트 채점 실행기 이미지를 arm64 실행기에서 굽고, 운영과 같은 격리 설정으로
@@ -18,16 +18,14 @@
 #   결과    위가 모두 초록(또는 문서만이라 건너뜀)이면 초록 — 브랜치 보호의 필수 검사로 걸 이름 하나.
 #           취소돼도 돈다(`if: always()`). 취소·실패를 통과로 읽지 않고, 요약 첫 줄에 처음 실패한 잡을 쓴다(`fail_fast.py summary`)
 #
-# 배포 가능 판정은 병합 대기열의 이 검사 한 번이다(#1090) — release.yml 은 검사하지 않고 이미지·승격만 한다. 그래서 이
-# 워크플로는 main push 로 돌지 않는다. 예외 하나(#1325): 대기열을 거치지 않고 main 에 오른 커밋(핫픽스 길·표식 없는 직접 push)은
-# after-push.yml 이 workflow_call 로 이 검사를 뒤따라 돌린다. 대기열 커밋은 after-push.yml 의 kind 잡이 가려 다시 돌지 않는다 —
-# 같은 커밋을 두 번 검사하지 않는다는 #1090 의 결정은 그대로다. workflow_call 안에서 event_name 은 push 라 대기열과 같은 묶음이
-# 돈다(pytest 전부·guard, e2e 없음 — 전부는 매시 e2e.yml).
+# release.yml 은 검사하지 않고 이미지·승격만 한다. 이 워크플로는 main push 로 직접 돌지 않는다(병합 대기열은 걷었다, #1657) —
+# main 에 오른 커밋마다(PR 로 병합된 것·핫픽스 길·표식 없는 직접 push) after-push.yml 이 workflow_call 로 이 검사를 뒤따라 돌린다.
+# workflow_call 안에서 event_name 은 push 라 PR 과 다른 묶음이 돈다(pytest 전부·guard, e2e 없음 — 전부는 매시 e2e.yml).
 #
 # 바깥 이미지(#1615): docker 를 쓰는 잡은 `docker-ready.sh` 를 먼저 부른다(Docker Hub 거울, 컨테이너 빌더 없음), 받기는 `pull.sh`(60초 + 한 번 더).
 #
 # 캐시(#932): 이미지 층은 buildx `type=local` 캐시를 actions/cache 로 옮긴다(키 = ci·backend 는 Dockerfile·lockfile 해시,
-# 세 앱은 앱 빌드 문맥 해시 — `scripts/ci/bk-keys.sh`, #1137). 여기서는 복원만(`actions/cache/restore`) 한다 — PR·대기열
+# 세 앱은 앱 빌드 문맥 해시 — `scripts/ci/bk-keys.sh`, #1137). 여기서는 복원만(`actions/cache/restore`) 한다 — PR
 # ref 에서 저장한 캐시는 다른 PR 이 못 읽는다. 저장은 release-cache.yml 의 cache 잡이 main 에서 한다(키가 없을 때만 굽는다).
 # 별도 권한(`actions: write`)이 필요 없다 — GHA 캐시 백엔드(type=gha) 대신 actions/cache 를 쓰는 까닭이다.
 #
@@ -49,9 +47,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches-ignore: [staging]
-  # 병합 대기열(#1084) — 대기열이 만든 머지 커밋을 같은 검사로 판정한다. 필수 검사 「결과」가 여기서도 나온다.
-  merge_group:
-  # main 뒤따른 검사(#1325) — after-push.yml 만 부른다(대기열 밖 main 커밋)
+  # main 뒤따른 검사(#1325) — after-push.yml 만 부른다(main 에 오른 커밋마다)
   workflow_call:
 
 permissions:
@@ -85,11 +81,11 @@ jobs:
       pytest: ${{ steps.plan.outputs.pytest }}
       pytest_matrix: ${{ steps.plan.outputs.pytest_matrix }}
       pytest_files: ${{ steps.plan.outputs.pytest_files }}
-      # PR 에서 뺄 잡을 고르는 한 곳(#1015) — PR 이 아닐 때만 '1', 곧 병합 대기열에서 돈다(#1090: 배포 전 amd64 부팅 가드는 대기열 몫).
+      # PR 에서 뺄 잡을 고르는 한 곳(#1015) — PR 이 아닐 때만 '1', 곧 main 뒤따른 검사에서 돈다(#1090: amd64 부팅 가드는 이쪽 몫).
       guard: ${{ github.event_name != 'pull_request' && '1' || '' }}
       # 초안 PR 이 아니면 '1'(#1636) — 초안은 저장소 검사·static·pytest(바뀐 앱)·web(타입·단위 시험)만 돌고 celery·agent-grader·e2e 를 뺀다
       heavy: ${{ github.event.pull_request.draft != true && '1' || '' }}
-      # e2e(#1089) — PR 에서만 바뀐 앱의 시험을, 앱(프로젝트)마다 잡으로(e2e_plan.py). 강의실만 조각(e2e_classroom_shards — 쪼개기 예외 둘 중 하나)이고 나머지는 한 잡이다. 대기열은 돌지 않는다(#1111).
+      # e2e(#1089) — PR 에서만 바뀐 앱의 시험을, 앱(프로젝트)마다 잡으로(e2e_plan.py). 강의실만 조각(e2e_classroom_shards — 쪼개기 예외 둘 중 하나)이고 나머지는 한 잡이다. main 뒤따른 검사는 돌지 않는다(#1111).
       e2e: ${{ steps.plan.outputs.e2e }}
       e2e_public: ${{ steps.plan.outputs.e2e_public }}
       e2e_public_paths: ${{ steps.plan.outputs.e2e_public_paths }}
@@ -111,7 +107,7 @@ jobs:
       - id: plan
         name: 무엇을 돌릴지
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
           DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           # 기준은 PR 이 가는 브랜치와의 merge-base(#1210, pr-base.sh) — main 이면 예전과 같고, spec/* 로 가는 티켓 PR 은 그 PR 의 차이만.
@@ -121,7 +117,7 @@ jobs:
           echo "돌릴 것: $plan (기준 ${base:0:12})"
           tests=$(sed -n 's/^TESTS=//p' <<<"$plan"); back=$(sed -n 's/^BACK=//p' <<<"$plan"); front=$(sed -n 's/^FRONT=//p' <<<"$plan")
           # static 은 시험이 있으면 늘 돈다(schema.gen.ts 최신성 포함). pytest 는 백엔드, web 은 프런트가 바뀌었을 때만.
-          # pytest(#1088): PR 은 바뀐 앱의 시험만, 대기열은 전부 — 조각 수는 시험 시간 기록으로 pytest_plan.py 가 정한다(쪼개기 예외, docs/ops/ci-speed.md)
+          # pytest(#1088): PR 은 바뀐 앱의 시험만, main 뒤따른 검사는 전부 — 조각 수는 시험 시간 기록으로 pytest_plan.py 가 정한다(쪼개기 예외, docs/ops/ci-speed.md)
           pytest=0; pytest_files=''; pytest_matrix='{"include":[]}'
           if [ "$back" = 1 ]; then
             if [ "${{ github.event_name }}" = pull_request ]; then
@@ -137,7 +133,7 @@ jobs:
           if [ "$tests" = 1 ]; then
             case "${{ github.event_name }}" in
               pull_request) e2e_plan=$(python3 scripts/ci/e2e_plan.py --base "$base") ;;
-              # 병합 대기열은 e2e 를 돌지 않는다(#1111, 대표 결정 2026-11-20) — PR 에서 바뀐 앱의 것을 돌았고, 전부는 매시 e2e.yml
+              # main 뒤따른 검사는 e2e 를 돌지 않는다(#1111, 대표 결정 2026-11-20) — PR 에서 바뀐 앱의 것을 돌았고, 전부는 매시 e2e.yml
               *) e2e_plan="" ;;
             esac
             # 초안은 e2e 도 e2e 이미지도 없다(#1636)
@@ -239,7 +235,7 @@ jobs:
       - name: 승격 흐름(워크플로 셋·Jenkinsfile 이미지 목록·promote.sh)
         env:
           # test_e2e_plan.py 의 씨앗 문턱이 이 PR 이 더한 시험을 빼고 센다(#1251, 기준은 pr-base.sh)
-          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           python3 scripts/test_release_flow.py
           python3 scripts/test_changed_paths.py
@@ -254,7 +250,6 @@ jobs:
           python3 scripts/test_automation_run.py
           python3 scripts/test_hotfix_flow.py
           bash scripts/ci/promote_test.sh
-          bash scripts/ci/wait-merged_test.sh
           bash scripts/ci/e2e_stale_test.sh
           bash scripts/ci/cpu_reference_watch_test.sh
           bash scripts/ci/e2e_gate_test.sh
@@ -320,8 +315,8 @@ jobs:
           if bash scripts/ci/ci-image.sh get; then echo "deps=codemit-ci-deps:shared" >>"$GITHUB_OUTPUT"; else echo "::warning::CI 의존 이미지를 못 받았다 — 처음부터 굽는다"; fi
       - name: 검사 묶음(sub-checks.sh static)
         env:
-          # 마이그레이션 호환 검사(#1091)의 base — PR 은 병합 대상, 대기열은 그 머지 커밋의 base, main 뒤따른 검사(#1325)는 push 전 main
-          CODEMIT_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          # 마이그레이션 호환 검사(#1091)의 base — PR 은 병합 대상, main 뒤따른 검사(#1325)는 push 전 main
+          CODEMIT_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           CODEMIT_CI_DEPS: ${{ steps.deps.outputs.deps }}
         run: bash scripts/ci/sub-checks.sh static
       - if: failure()
@@ -375,8 +370,8 @@ jobs:
       - name: 검사 묶음(sub-checks.sh ${{ matrix.args }})
         env:
           CODEMIT_PGTPL_CACHE: /tmp/bk/pgtpl
-          # 마이그레이션 호환 검사(#1091)의 base — PR 은 병합 대상, 대기열은 그 머지 커밋의 base, main 뒤따른 검사(#1325)는 push 전 main
-          CODEMIT_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          # 마이그레이션 호환 검사(#1091)의 base — PR 은 병합 대상, main 뒤따른 검사(#1325)는 push 전 main
+          CODEMIT_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           # PR 의 선택 실행이 고른 시험 파일(#1088) — 빈 값이면 전부
           CODEMIT_PYTEST_FILES: ${{ needs.plan.outputs.pytest_files }}
           CODEMIT_CI_DEPS: ${{ steps.deps.outputs.deps }}
@@ -424,8 +419,8 @@ jobs:
           if bash scripts/ci/ci-image.sh get; then echo "deps=codemit-ci-deps:shared" >>"$GITHUB_OUTPUT"; else echo "::warning::CI 의존 이미지를 못 받았다 — 처음부터 굽는다"; fi
       - name: 검사 묶음(sub-checks.sh web)
         env:
-          # 마이그레이션 호환 검사(#1091)의 base — PR 은 병합 대상, 대기열은 그 머지 커밋의 base, main 뒤따른 검사(#1325)는 push 전 main
-          CODEMIT_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          # 마이그레이션 호환 검사(#1091)의 base — PR 은 병합 대상, main 뒤따른 검사(#1325)는 push 전 main
+          CODEMIT_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           CODEMIT_CI_DEPS: ${{ steps.deps.outputs.deps }}
         run: bash scripts/ci/sub-checks.sh web
       - if: failure()
@@ -799,7 +794,7 @@ jobs:
 
   result:
     # 초안 실행은 필수 검사 「결과」를 채우지 않는다(#1636) — 같은 sha 의 가벼운 초록이 남아 있으면 `gh pr ready` 직후
-    # 전체 검사(e2e)가 끝나기 전에 대기열에 들어갈 수 있고, 대기열은 e2e 를 돌지 않는다(#1111).
+    # 전체 검사(e2e)가 끝나기 전에 병합할 수 있고, main 뒤따른 검사는 e2e 를 돌지 않는다(#1111).
     name: ${{ github.event.pull_request.draft == true && '결과(초안)' || '결과' }}
     needs: [plan, repo-checks, static, pytest, web, guard, celery, agent-grader, e2e-public, e2e-operator, e2e-classroom]
     # 실행이 취소돼도(첫 실패 취소·새 push) 돈다 — 필수 검사가 「기다리는 중」으로 남지 않는다. 단계도 always() 다:
@@ -882,7 +877,7 @@ jobs:
             [ "$got" = "$want" ] || { echo "$name: $got (기대 $want)"; bad=1; }
           done
           exit $bad
-      # exp/ 갈래는 실험용이라 병합하지 않는다(#1361). PR 일 때만 본다 — merge_group·workflow_call(push)에서는
+      # exp/ 갈래는 실험용이라 병합하지 않는다(#1361). PR 일 때만 본다 — workflow_call(push)에서는
       # head_ref 가 비거나 다르다. 갈래 이름은 PR 을 낸 쪽이 정하는 값이라 run 에 바로 넣지 않고 env 로 넘긴다.
       # 조건을 if 가 아니라 셸에 둔다 — 단계 if 는 always() 하나로 둔다(위 거짓 초록 주석).
       - name: 실험 갈래가 아닌가

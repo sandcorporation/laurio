@@ -2,11 +2,11 @@
 
     python3 scripts/test_release_flow.py
 
-PR → 병합 대기열(pr-check.yml, 배포 가능 판정 한 번) → main push → release.yml: image(image.yml) → promote(promote.sh) →
+PR(pr-check.yml) → main push → release.yml: image(image.yml) → promote(promote.sh) →
 production. Jenkins 는 production 머리의 이미지를 받아 배포한다(Jenkinsfile 의 `deployFrom`). 셋이 어긋나면 조용히 깨진다:
 - 이미지 목록이 다르면 Jenkins 가 오지 않을 이미지를 기다리거나(배포 실패), 굽지 않은 이미지를 compose 가 찾는다.
-- pr-check.yml 이 main push 나 release 에서도 돌면 같은 커밋을 두 번 검사한다(#1090). 대기열 밖 main 커밋(핫픽스 길,
-  #1325)만 after-push.yml 이 workflow_call 로 뒤따라 돌리고, 대기열 커밋은 kind 잡이 가려 다시 돌지 않는다.
+- pr-check.yml 이 main push 나 release 에서도 돌면 같은 커밋을 두 번 검사한다(#1090). main 에 오른 커밋의 검사는
+  after-push.yml 이 workflow_call 로 한 번만 뒤따라 돌린다(#1325·#1657).
 - promote 가 image 를 기다리지 않으면 production 이 이미지보다 먼저 움직인다.
 - release 의 cache 잡 키가 pr-check.yml 의 복원 키와 다르면 PR 이 늘 차가운 캐시로 굽는다.
 """
@@ -73,16 +73,16 @@ class ReleaseFlowTest(unittest.TestCase):
         self.assertEqual(sorted(in_matrix), sorted(SERVICES))
         self.assertEqual(sorted(jenkins), sorted(SERVICES))
 
-    def test_pr_check_runs_on_pr_queue_and_after_push_only(self) -> None:
+    def test_pr_check_runs_on_pr_and_after_push_only(self) -> None:
         on = re.search(r"(?ms)^on:\n(.*?)(?=^\S)", read(WORKFLOWS / "pr-check.yml"))
         assert on
-        self.assertEqual(sorted(re.findall(r"(?m)^  ([\w-]+):", on.group(1))), ["merge_group", "pull_request", "workflow_call"])
+        self.assertEqual(sorted(re.findall(r"(?m)^  ([\w-]+):", on.group(1))), ["pull_request", "workflow_call"])
         # workflow_call 을 부르는 곳은 after-push.yml 하나다(#1325) — release 등에서 다시 돌면 같은 커밋을 두 번 검사한다(#1090)
         callers = sorted(w.name for w in WORKFLOWS.glob("*.yml") if "./.github/workflows/pr-check.yml" in read(w))
         self.assertEqual(callers, ["after-push.yml"])
 
-    def test_after_push_skips_queue_commits(self) -> None:
-        """main push 뒤따른 검사(#1325) — 대기열 커밋에는 pr-check 를 다시 돌리지 않고, 그 밖이면 돌리고 알린다."""
+    def test_after_push_checks_every_main_push(self) -> None:
+        """main push 뒤따른 검사(#1325) — main 에 오른 커밋마다 pr-check 를 돌리고(병합 대기열을 걷었다, #1657) 실패·표식 없는 push 를 알린다."""
         code = read(WORKFLOWS / "after-push.yml")
         on = re.search(r"(?ms)^on:\n(.*?)(?=^\S)", code)
         assert on
@@ -90,8 +90,7 @@ class ReleaseFlowTest(unittest.TestCase):
         self.assertIn("scripts/ci/push_kind.py", job_block(code, "kind"))
         check = job_block(code, "check")
         self.assertIn("uses: ./.github/workflows/pr-check.yml", check)
-        self.assertIn("needs.kind.outputs.kind == 'hotfix' || needs.kind.outputs.kind == 'direct'", check)
-        self.assertNotIn("queue", check)
+        self.assertNotIn("if:", check)
         self.assertIn("after-push-notify.sh direct", job_block(code, "alert"))
         notify = job_block(code, "notify")
         self.assertIn("after-push-notify.sh result", notify)
@@ -102,7 +101,7 @@ class ReleaseFlowTest(unittest.TestCase):
         on = re.search(r"(?ms)^on:\n(.*?)(?=^\S)", code)
         assert on
         self.assertEqual(re.sub(r"\s+", " ", on.group(1)).strip(), "push: branches: [main] workflow_dispatch:")
-        # 판정은 대기열 한 번(#1090) — release 는 PR 검사를 부르지도, 이미 검사했는지 따지지도 않는다
+        # 판정은 main 뒤따른 검사(after-push.yml) — release 는 PR 검사를 부르지도, 이미 검사했는지 따지지도 않는다
         self.assertNotIn("pr-check.yml", code)
         self.assertNotIn("verified_tree", code)
         jobs = re.findall(r"(?m)^  ([\w-]+):\n", code.split("\njobs:\n", 1)[1])
@@ -152,7 +151,7 @@ class ReleaseFlowTest(unittest.TestCase):
 
     def test_release_saves_the_cache_keys_pr_check_restores(self) -> None:
         pr = read(WORKFLOWS / "pr-check.yml")
-        self.assertNotIn("actions/cache/save", pr, "PR·대기열 ref 에서 저장한 캐시는 다른 PR 이 못 읽는다 — 저장은 release 에서만")
+        self.assertNotIn("actions/cache/save", pr, "PR ref 에서 저장한 캐시는 다른 PR 이 못 읽는다 — 저장은 release 에서만")
         restored = set(re.findall(r"(?m)^          key: (bk-.+)$", pr))
         release = read(WORKFLOWS / "release-cache.yml")
         cache = job_block(release, "cache")
@@ -251,8 +250,8 @@ class ReleaseFlowTest(unittest.TestCase):
         # 매시 e2e(#1111): 실제 실패 이슈는 본 저장소에서만 — 포크는 알림 시험만
         self.assertIn("github.repository == 'sandcorporation/laurio'", job_block(read(WORKFLOWS / "e2e.yml"), "notify"))
 
-    def test_e2e_runs_on_prs_and_hourly_on_main_not_in_the_merge_queue(self) -> None:
-        # 대표 결정(#1111): PR 은 바뀐 앱의 e2e 가 「결과」 필수, 대기열은 e2e 없음, 전부는 매시 main
+    def test_e2e_runs_on_prs_and_hourly_on_main_not_after_push(self) -> None:
+        # 대표 결정(#1111): PR 은 바뀐 앱의 e2e 가 「결과」 필수, main 뒤따른 검사는 e2e 없음, 전부는 매시 main
         pr = read(WORKFLOWS / "pr-check.yml")
         plan = job_block(pr, "plan")
         self.assertIn("pull_request) e2e_plan=$(python3 scripts/ci/e2e_plan.py --base", plan)
@@ -307,7 +306,7 @@ class ReleaseFlowTest(unittest.TestCase):
         self.assertIn("E2E_WINDOW_MINUTES:-50", gate_sh)
 
     def test_draft_pr_runs_light_cells_and_never_satisfies_the_required_check(self) -> None:
-        # #1636: 초안은 가벼운 칸만. 집계 잡 이름이 달라 필수 검사 「결과」를 채우지 않는다(대기열은 e2e 를 안 돌아 새면 안 된다)
+        # #1636: 초안은 가벼운 칸만. 집계 잡 이름이 달라 필수 검사 「결과」를 채우지 않는다(main 뒤따른 검사는 e2e 를 안 돌아 새면 안 된다)
         pr = read(WORKFLOWS / "pr-check.yml")
         self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", pr)
         plan = job_block(pr, "plan")
@@ -319,18 +318,13 @@ class ReleaseFlowTest(unittest.TestCase):
             self.assertNotIn("heavy", job_block(pr, job))
         self.assertIn("name: ${{ github.event.pull_request.draft == true && '결과(초안)' || '결과' }}", job_block(pr, "result"))
 
-    def test_pr_check_also_judges_the_merge_queue(self) -> None:
-        on = re.search(r"(?ms)^on:\n(.*?)(?=^\S)", read(WORKFLOWS / "pr-check.yml"))
-        assert on
-        self.assertRegex(on.group(1), r"(?m)^  merge_group:")
-
     def test_one_failed_job_stops_the_run_and_result_still_judges(self) -> None:
         """잡 하나가 실패하면 실행을 멈추고 「결과」가 곧바로 실패로 난다(#1139, 방식은 #1638).
 
         - matrix 안은 GitHub 의 fail-fast, 잡 사이는 잡마다 뒤따르는 작은 취소 잡이 이 실행을 취소한다 — 감시 잡은 없다.
         - 취소를 실패한 잡 안의 단계로 넣지 않는다: 그 잡 자신이 cancelled 로 닫혀 `--log-failed`·실패 요약이 그 잡을 놓친다(run 47248828274).
         - 「결과」는 취소돼도 돈다(잡·단계 모두 always()) — 필수 검사가 기다리는 중으로 남지 않고 거짓 초록도 없다.
-        - merge_group 실행마다 따로: 취소 대상은 github.run_id 하나다.
+        - 실행마다 따로: 취소 대상은 github.run_id 하나다.
         """
         pr = read(WORKFLOWS / "pr-check.yml")
         code = "\n".join(re.sub(r"(^|\s)#.*", "", line) for line in pr.splitlines())
@@ -368,7 +362,7 @@ class ReleaseFlowTest(unittest.TestCase):
         """exp/ 갈래에서 온 PR 은 「결과」가 실패한다(#1361) — 실험 갈래는 병합하지 않는다.
 
         - 갈래 이름은 PR 을 낸 쪽이 정하는 값이라 run 에 `${{ }}` 로 넣지 않고 env 로 넘긴다.
-        - merge_group·workflow_call(after-push 의 push)에서는 head_ref 가 비거나 다르다 — PR 일 때만 본다.
+        - workflow_call(after-push 의 push)에서는 head_ref 가 비거나 다르다 — PR 일 때만 본다.
         """
         result = job_block(read(WORKFLOWS / "pr-check.yml"), "result")
         step = re.search(r"(?ms)^      - name: 실험 갈래가 아닌가\n(.*?)(?=^      - |\Z)", result)
@@ -386,8 +380,6 @@ class ReleaseFlowTest(unittest.TestCase):
             ("pull_request", "t1361", 0),
             ("pull_request", "spec/exp/x", 0),
             ("pull_request", "dependabot/pip/exp/x", 0),
-            ("merge_group", "", 0),
-            ("merge_group", "exp/x", 0),
             ("push", "", 0),
         ]
         for event, ref, want in cases:
@@ -637,7 +629,7 @@ class JobTimeoutTest(unittest.TestCase):
 
 
 class OutsideImagesTest(unittest.TestCase):
-    """시험 잡이 run 마다 Docker Hub 에 기대지 않는다(#1615) — auth.docker.io 의 TLS 멈춤 하나가 대기열 검사를 통째로 취소시켰다."""
+    """시험 잡이 run 마다 Docker Hub 에 기대지 않는다(#1615) — auth.docker.io 의 TLS 멈춤 하나가 PR 검사를 통째로 취소시켰다."""
 
     def test_no_buildkit_container_builder(self) -> None:
         # setup-buildx-action 의 기본 드라이버(docker-container)는 run 마다 moby/buildkit 을 Docker Hub 에서 받는다

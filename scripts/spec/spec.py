@@ -4,7 +4,7 @@
     python3 scripts/spec/spec.py start <이름>            # origin/main 위에 spec/<이름> 을 만들어 push(착수 표지 커밋 하나)
     python3 scripts/spec/spec.py push <이름>             # 작업자 워크트리에서: fetch → merge origin/spec/<이름> → 보통 push(티켓 사이 PR·CI 없음)
     python3 scripts/spec/spec.py sync <이름>             # spec/<이름> 워크트리에서: git merge origin/main → 보통 push
-    python3 scripts/spec/spec.py finish <이름> [--title] # spec/<이름> → main PR 하나(티켓별 커밋·Closes). 그 뒤는 enqueue.sh
+    python3 scripts/spec/spec.py finish <이름> [--title] # spec/<이름> → main PR 하나(티켓별 커밋·Closes). 그 뒤는 gh pr merge
     python3 scripts/spec/spec.py blame <이름> <실행 번호|시험 경로>  # 붉은 PR — 실패 파일을 마지막으로 바꾼 티켓 커밋
     python3 scripts/spec/spec.py report <이름>           # 착수→배포 시각·티켓·전체 검사·배포·마지막 검사 실패·충돌
     python3 scripts/spec/spec.py report --prs 1179,1180  # 「티켓마다 main PR」 방식의 같은 숫자(비교용)
@@ -223,7 +223,7 @@ def finish_body(name: str, commits: Sequence[TicketCommit]) -> str:
     for c in commits:
         for n in c.tickets:
             by.setdefault(n, []).append(c)
-    lines = [f"스펙 `{br}` → main. 병합은 `bash scripts/ci/enqueue.sh <이 PR>` — 전체 검사 한 번, 병합 하나 = 배포 하나.", "",
+    lines = [f"스펙 `{br}` → main. 병합은 「결과」 초록 뒤 `gh pr merge <이 PR> --squash --match-head-commit <sha>` — 병합 하나 = 배포 하나.", "",
              "## 티켓별 커밋", ""]
     for n in sorted(by):
         lines.append(f"- #{n}")
@@ -248,7 +248,7 @@ def finish(name: str, title: str | None, gh: Gh = _gh, cwd: Path | None = None) 
         url = gh(["pr", "create", "--base", "main", "--head", br, "--title", title or f"스펙 {name}", "--body", body]).strip()
         said = "열었다"
     pr = url.rsplit("/", 1)[-1]
-    return "\n".join([f"{said}: {url}", f"초록이면: bash scripts/ci/enqueue.sh {pr} --wait", *red_path(name)])
+    return "\n".join([f"{said}: {url}", f"초록이면: H=$(gh pr view {pr} --json headRefOid --jq .headRefOid); gh pr merge {pr} --squash --match-head-commit \"$H\"", *red_path(name)])
 
 
 # ── blame ────────────────────────────────────────────────────────────────────────────────
@@ -322,7 +322,6 @@ class Numbers:
     deployed: str | None
     tickets: int
     pr_checks: int
-    queue_checks: int
     deploys: int
     last_run: int | None
     last_failures: int | None
@@ -339,7 +338,7 @@ class Numbers:
         return [
             self.label,
             f"착수 {self.started or '?'} → 배포 {self.deployed or '아직'}{took}",
-            f"티켓 {self.tickets} · 전체 검사 {self.pr_checks + self.queue_checks} (PR {self.pr_checks} · 대기열 {self.queue_checks}) · 배포 {self.deploys}",
+            f"티켓 {self.tickets} · PR 검사 {self.pr_checks} · 배포 {self.deploys}",
             f"마지막 전체 검사 실패 잡 {last}",
             f"main 충돌 {conf}",
         ]
@@ -367,13 +366,6 @@ def _runs(gh: Gh, branch_name: str, event: str) -> list[Run]:
                                       "-q", ".workflow_runs"]))
 
 
-def _queue_runs(gh: Gh, pr: int) -> list[Run]:
-    # 대기열 실행의 head_branch 는 gh-readonly-queue/main/pr-<N>-<sha> — branch 필터로는 못 고른다
-    runs = cast(list[Run], _json(gh, ["api", "-X", "GET", f"repos/{{owner}}/{{repo}}/actions/workflows/{WORKFLOW}/runs",
-                                      "-f", "event=merge_group", "-f", "per_page=100", "-q", ".workflow_runs"]))
-    return [r for r in runs if f"/pr-{pr}-" in r["head_branch"]]
-
-
 def _deployed(gh: Gh, sha: str) -> str | None:
     statuses = cast(list[Status], _json(gh, ["api", f"repos/{{owner}}/{{repo}}/commits/{sha}/statuses", "-q", "."]))
     ok = [s["created_at"] for s in statuses if s["context"] == DEPLOY_CONTEXT and s["state"] == "success"]
@@ -389,11 +381,9 @@ def _failures(gh: Gh, run_id: int) -> int:
 def measure(gh: Gh, label: str, main_prs: Sequence[MainPr], tickets: int, commits: Sequence[Commit],
             spec: bool) -> Numbers:
     pr_runs: list[Run] = []
-    queue_runs: list[Run] = []
     deployed: list[str] = []
     for p in main_prs:
         pr_runs += _runs(gh, p["headRefName"], "pull_request")
-        queue_runs += _queue_runs(gh, p["number"])
         if p["mergeCommit"]:
             at = _deployed(gh, p["mergeCommit"]["oid"])
             if at:
@@ -404,7 +394,7 @@ def measure(gh: Gh, label: str, main_prs: Sequence[MainPr], tickets: int, commit
     if dates:
         started = min(dates)
     syncs = [int(m) for c in commits for m in re.findall(rf"^{SYNC_TRAILER}:\s*(\d+)", _message(c), re.MULTILINE)]
-    every = pr_runs + queue_runs
+    every = pr_runs
     last = max(every, key=lambda r: (r["created_at"], r["id"])) if every else None
     return Numbers(
         label=label,
@@ -412,7 +402,6 @@ def measure(gh: Gh, label: str, main_prs: Sequence[MainPr], tickets: int, commit
         deployed=max(deployed) if deployed else None,
         tickets=tickets,
         pr_checks=len(pr_runs),
-        queue_checks=len(queue_runs),
         deploys=len(deployed),
         last_run=last["id"] if last else None,
         last_failures=_failures(gh, last["id"]) if last else None,

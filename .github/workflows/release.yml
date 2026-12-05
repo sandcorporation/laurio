@@ -2,10 +2,8 @@
 # Jenkins `codemit/deploy` 는 production push 만 보고, 굽지도 검사하지도 않고 그 sha 의 이미지를 받아 oracle 에 배포한다
 # (Jenkinsfile → jenkins-shared sandcorpDeploy deployFrom: 'production').
 #
-# 배포 가능 판정은 병합 대기열 한 번이다(#1090) — release 는 검사하지 않는다. main 은 대기열로만 움직이고(ruleset: 대기열·
-# 필수 검사 「결과」, bypass 없음), 대기열이 돈 머지 커밋이 그대로 main 머리가 된다. 그래서 main 의 트리 = 대기열이 초록으로
-# 돈 트리이고, 그걸 다시 증명하던 verify(verified_tree.py, #959)와 다시 돌던 check(pr-check.yml)를 뺐다.
-# amd64 부팅 가드(guard)는 대기열의 PR 검사가 돈다. arm64 부팅 가드는 image.yml 이 그대로 돈다.
+# release 는 검사하지 않는다 — 이미지·승격만 한다. 검사는 PR 검사(「결과」, ruleset 필수)와 main 뒤따른 검사(after-push.yml — pytest 전부·
+# amd64 부팅 가드)가 하고, 뒤따른 검사는 배포를 막지 않는다(붉으면 ci-red 이슈, #1657 — 병합 대기열을 걷었다). arm64 부팅 가드는 image.yml 이 돈다.
 #
 #   image   image.yml(workflow_call) — 여섯 이미지마다 matrix 잡 하나, ghcr codemit-<서비스>:<sha>-arm64(+ :<sha>), 부팅 가드(arm64).
 #   (cache·cache-node 는 release-cache.yml — 이름별 concurrency 대기열에서 밀려 취소돼도 이 실행의 결론이 cancelled 가 되지 않게 떼어 냈다, #1151)
@@ -143,7 +141,7 @@ jobs:
           CI_RED_ASSIGNEE: ${{ vars.CI_RED_ASSIGNEE }}
         run: bash scripts/ci/e2e-stale.sh
 
-  # CPU 기준표(backend/tests/cpu_reference.json)가 낡았는지 — 최근 초록 병합 대기열 실행들의 junit 으로 잰다(#1222).
+  # CPU 기준표(backend/tests/cpu_reference.json)가 낡았는지 — 최근 초록 main 뒤따른 검사 실행들의 junit 으로 잰다(#1222).
   # 범위 밖이면 ci-red 고정 이슈를 열거나 본문을 갱신하고, 돌아오면 닫는다. 승격과 무관하다(실패해도 배포를 막지 않는다).
   cpu_reference_watch:
     needs: main_only

@@ -287,12 +287,12 @@ Contest 전이 그래프를 한 곳에 선언하고 선언 밖을 정적으로 �
 PR 검사의 호스티드 실행기는 같은 일에 드는 CPU 초가 세 무리(시험별 중앙값 대비 약 0.62·0.95·1.22배,
 2026-11-19~21 실행 85회)로 갈리고, 한도에 걸린 시험은 그 배율을 따라 움직였다(상관 0.87~0.98).
 속도는 **그 프로세스가 앞서 돈 시험들**로 잰다 — 시험마다 「쓴 CPU 초 / 기준 CPU 초」를 모아 두고,
-넘은 시험이 나오면 그 중앙값을 한도에 곱한다. 기준은 최근 초록 병합 대기열 8번의 junit 에서 낸
+넘은 시험이 나오면 그 중앙값을 한도에 곱한다. 기준은 최근 초록 main 뒤따른 검사 8번의 junit 에서 낸
 시험별 중앙값(`backend/tests/cpu_reference.json`, 0.2초 이상만)이고 `scripts/ci/cpu-reference-update.sh`
 가 다시 쓴다. 앞서 비교한 시험이 10개가 안 되면 1.0 이다. 배율은 1.0 아래로 내려가지 않고(빠른
 실행기·개발 머신에서 지금보다 조이지 않는다) 1.5 를 넘지 않는다. 실패 문구가 그 배율을, junit 이
 `cpu_scale`·`cpu_scale_samples` 로 남긴다. **기준이 낡았는지는 검사가 말한다**(#1222) — main 병합마다
-`release.yml` 의 `cpu_reference_watch` 잡(`scripts/ci/cpu-reference-watch.sh`)이 최근 초록 병합 대기열 8번의
+`release.yml` 의 `cpu_reference_watch` 잡(`scripts/ci/cpu-reference-watch.sh`)이 최근 초록 main 뒤따른 검사 8번의
 junit 에서 실행마다 「시험 CPU 초 / 기준」의 중앙값을, 그 값들의 중앙값을 내고, 0.85~1.2 밖이면 고정 제목
 `ci-red` 이슈 「CPU 기준표가 낡았다 — cpu-reference-update.sh」를 연다(열려 있으면 본문을 새 값으로 바꾼다).
 범위 안으로 돌아오면 닫힌다. 그 이슈가 열리면 `cpu-reference-update.sh` 로 다시 쓰고 PR 로 올린다
@@ -346,7 +346,7 @@ DATABASE … TEMPLATE` 로 복제한다 — **워커당 첫 시험의 setup 은 
 `actions/cache`(키 = 마이그레이션·모델·앱 설정·`db_template.py`·`uv.lock` 해시)로 `pgtpl-…` 폴더를 복원하면 `scripts/ci/pgtpl.sh restore` 가
 `pg_restore` 로 템플릿 DB 를 되살리고(약 1초, 덤프 0.5MB), 시험 뒤 `save` 가 덤프를 남긴다(복원한 덤프가 있으면 다시 쓰지 않는다).
 맞는지는 덤프가 아니라 DB COMMENT 의 표가 가른다 — 낡은 덤프는 `ensure_template` 이 지우고 다시 migrate 하니 느려질 뿐 틀리지 않는다.
-캐시는 main 에서 채운다(`release-cache.yml` 의 `pgtpl` 잡, #1575 — PR·병합 대기열 ref 에서 저장한 캐시는 다른 PR 이 못 읽는다). 새 마이그레이션이 든 PR 은 같은 ref 의 다음 실행(재 push)이 받는다. 그 잡은 시험을 돌리지 않고 `scripts/ci/pgtpl_build.py` 로 템플릿을 직접 만든다(#1609). `-n` 으로 띄운 실행은 DB 를 안 쓰는 시험만 골라도 템플릿 값을 치른다(처음 한 번 약 9초, 재사용이면
+캐시는 main 에서 채운다(`release-cache.yml` 의 `pgtpl` 잡, #1575 — PR ref 에서 저장한 캐시는 다른 PR 이 못 읽는다). 새 마이그레이션이 든 PR 은 같은 ref 의 다음 실행(재 push)이 받는다. 그 잡은 시험을 돌리지 않고 `scripts/ci/pgtpl_build.py` 로 템플릿을 직접 만든다(#1609). `-n` 으로 띄운 실행은 DB 를 안 쓰는 시험만 골라도 템플릿 값을 치른다(처음 한 번 약 9초, 재사용이면
 복제 몫) — 컨트롤러는 어느 시험이 DB 를 쓰는지 모른다.
 
 **`transaction=True` 시험의 뒷정리는 쓴 표만 비운다**(#1575, `tests/fast_flush.py`). pytest-django 의 정리는 Django `flush` — 표 145개를 TRUNCATE(0.15초)하고
@@ -355,7 +355,7 @@ DATABASE … TEMPLATE` 로 복제한다 — **워커당 첫 시험의 setup 은 
 원래의 `flush` 로 돌아가 그 뒤 상태를 새 기준으로 삼는다(`tests/test_fast_flush.py`). `reset_sequences`·`available_apps`·`serialized_rollback`·`default` 가 아닌 DB 는 원래 길이다.
 junit 에는 `setup_seconds`·`teardown_seconds` 속성이 시험마다 남는다(`time` 은 setup·call·teardown 의 합이라 고정 비용을 가를 수 없었다).
 
-**고정 비용을 쟀다**(#1575 넷째, 병합 대기열 junit 6조각 5,163건): `time` 합 726초 가운데 call 본문 CPU 합이 423초(58%)이고 건당 중앙 0.037초·평균 0.082초다.
+**고정 비용을 쟀다**(#1575 넷째, main 뒤따른 검사 junit 6조각 5,163건): `time` 합 726초 가운데 call 본문 CPU 합이 423초(58%)이고 건당 중앙 0.037초·평균 0.082초다.
 모든 시험에 붙는 autouse 픽스처는 건당 0.3ms(합 1.6초) — 줄일 몫이 아니다. 가장 큰 몫은 본문 CPU 이고 그 1위가 `test_deployment_config.py`(부팅 서브프로세스, 건당 `django.setup()` 0.36초 —
 `ready()` 가 ninja 스키마를 만든다)다. 배포 구성 시험은 설정마다 부팅하던 것을 **부팅 하나에서 설정마다 자기 오류 줄이 있는지** 보는 것으로 줄였다(시스템 검사는 오류를 모아서 낸다
 — 어긋난 어댑터 값 13→1, 알리고 자격증명 9→3, 채널 불일치 3→1).
