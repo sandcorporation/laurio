@@ -28,7 +28,7 @@ jobs:
     # 포크에서는 돌지 않는다(release.yml main_only 와 같은 까닭)
     if: github.repository == 'sandcorporation/laurio'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
@@ -56,7 +56,7 @@ jobs:
     needs: kind
     if: needs.kind.outputs.kind == 'direct'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: write
@@ -89,7 +89,7 @@ jobs:
     # 검사가 실패·취소돼도 돈다. kind 가 실패하면 가를 수 없으니 돌지 않는다(이 실행이 빨갛게 남는다)
     if: ${{ always() && needs.kind.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: write

@@ -606,24 +606,23 @@ class EveryJobHasTimeoutTest(unittest.TestCase):
 
 # 잡의 마지막 단계 — 첫 실패면 이 실행의 나머지를 멈춘다(#1638)
 class JobTimeoutTest(unittest.TestCase):
-    """PR 검사의 시험 잡 한도는 4분이다(대표 2026-12-04, #1638). main 전체 e2e(`e2e.yml`)는 PR 검사가 아니라 그 규칙 대상이 아니다 —
-    잡 안에서 이미지를 굽는 식은 캐시 실행까지 들어가게 public 7 · operator 5 · classroom 11."""
+    """PR 검사의 시험 잡 한도는 10분이다(대표 2026-12-05, #1653). main 전체 e2e(`e2e.yml`)의 강의실은 조각 없는 한 잡이라 11분이다."""
 
     PR_TEST_JOBS = ("repo-checks", "static", "pytest", "web", "guard", "celery", "agent-grader")
 
-    def test_pr_check_test_jobs_are_limited_to_four_minutes(self) -> None:
+    def test_pr_check_test_jobs_are_limited_to_ten_minutes(self) -> None:
         jobs = jobs_of("pr-check.yml")
         for name in self.PR_TEST_JOBS:
             with self.subTest(job=name):
-                self.assertRegex(jobs[name], r"(?m)^    timeout-minutes: 4$")
+                self.assertRegex(jobs[name], r"(?m)^    timeout-minutes: 10$")
         for app in ("public", "operator", "classroom"):
             with self.subTest(job=f"e2e-{app}"):
-                self.assertRegex(jobs[f"e2e-{app}"], r"(?m)^      timeout: 4$")
+                self.assertRegex(jobs[f"e2e-{app}"], r"(?m)^      timeout: 10$")
 
     def test_main_e2e_limits_leave_room_for_building_images_in_the_job(self) -> None:
         self.assertIn("timeout-minutes: ${{ inputs.timeout }}", read(WORKFLOWS / "e2e-app.yml"))
         jobs = jobs_of("e2e.yml")
-        for app, limit in (("public", 7), ("operator", 5), ("classroom", 11)):
+        for app, limit in (("public", 10), ("operator", 10), ("classroom", 11)):
             with self.subTest(app=app):
                 self.assertRegex(jobs[f"e2e-{app}"], rf"(?m)^      timeout: {limit}$")
 

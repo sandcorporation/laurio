@@ -1,8 +1,8 @@
 # e2e 한 앱(프로젝트) — public·operator·classroom 중 하나의 시험을 한 잡으로 돈다(#1572). 부르는 곳: PR 검사(pr-check.yml, 바뀐 앱만, 이미지는 레지스트리에서 받는다)와
 # 매시 main 전체 e2e(e2e.yml, 이미지를 직접 굽는다). 시험을 쪼개 나누지 않는다 — 앱마다 잡 하나다. 앱이 다르면 서로 다른 시험이다.
 #
-# PR 검사 잡 하나는 4분 이하여야 하고 그 한도는 시험을 줄여 맞춘다(docs/ops/ci-speed.md). 쪼개기 검사(split-lint)가 이 파일에도 돈다.
-# **예외 하나**: 강의실만 PR 검사에서 조각으로 돈다(`shards` — 한 잡이 ~410초라, #1584 가 줄이면 걷는다). 조각마다 Playwright 일꾼은 하나다.
+# PR 검사 잡 한도는 10분이다(docs/ops/ci-speed.md). 쪼개기 검사(split-lint)가 이 파일에도 돈다.
+# **예외 하나**: 강의실만 PR 검사에서 조각으로 돈다(`shards` — 한 잡이 ~410초로 당시 한도 4분을 넘어, #1584 가 줄이면 걷는다). 조각마다 Playwright 일꾼은 하나다.
 #
 # 보안(공개 저장소): secrets 없음, 호스팅 실행기, 액션 SHA 고정, 권한 contents: read(+이미지를 받는 길은 packages: read).
 name: e2e 앱
@@ -72,7 +72,7 @@ jobs:
       # classroom→backend·frontend·classroom. 못 받으면(포크 PR 의 새 이미지) e2e.sh 가 직접 굽는다.
       - id: imgs
         name: 이미지 받기(e2e-images.sh)
-        timeout-minutes: 5
+        timeout-minutes: 10
         if: inputs.prebuilt
         env:
           GH_TOKEN: ${{ github.token }}

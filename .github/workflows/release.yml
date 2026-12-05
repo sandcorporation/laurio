@@ -40,7 +40,7 @@ jobs:
     # 포크(#1084)에서는 돌지 않는다 — 운영 이미지 저장소·production 을 건드리지 않게. 본 저장소에서는 늘 참이라 무해하다.
     if: github.repository == 'sandcorporation/laurio'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: main 인가
         env:
@@ -60,7 +60,7 @@ jobs:
     needs: [main_only, image]
     if: ${{ !cancelled() && needs.main_only.result == 'success' && (needs.image.result == 'failure' || needs.image.result == 'success') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: write
@@ -99,7 +99,7 @@ jobs:
     needs: main_only
     if: ${{ !cancelled() && needs.main_only.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: write
@@ -127,7 +127,7 @@ jobs:
     needs: [main_only, e2e_dispatch]
     if: ${{ !cancelled() && needs.main_only.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: write
@@ -168,7 +168,7 @@ jobs:
     needs: [main_only, image]
     if: ${{ !cancelled() && needs.main_only.result == 'success' && needs.image.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
     # 승격이 겹치지 않게 저장소 전체에서 하나씩. 끊지 않고 줄 세운다 —

@@ -37,7 +37,7 @@ export default defineConfig({
   // 한 번 발급한다(코드리뷰 지적, #70 — e2e/lib/run-id.ts 상단 주석 참고).
   globalSetup: require.resolve("./e2e/global-setup.ts"),
   fullyParallel: true,
-  // **일꾼 하나다** — 시험을 일꾼으로 갈라 돌리지 않는다(PR 검사 잡 하나는 3분 이하이고 그 한도는 시험·준비를 줄여 맞춘다, docs/ops/ci-speed.md).
+  // **일꾼 하나다** — 시험을 일꾼으로 갈라 돌리지 않는다(쪼개기 금지, docs/ops/ci-speed.md).
   // 환경변수로 늘리는 길도 없다. 예전(#104)에는 워커 여럿으로 돌았고 `@exclusive` 둘째 패스(scripts/e2e-two-pass.sh)가 전역 상태를 건드리는 스펙을
   // 하나만 돌리는 보장을 졌다 — 그 두 패스는 그대로다. 시드 충돌을 막던 워커별 네임스페이스(e2e/lib/seed.ts 의 workerNamespace)도 남는다(일꾼 하나면 하나뿐).
   workers: 1,

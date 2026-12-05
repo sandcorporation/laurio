@@ -207,14 +207,14 @@ cd backend && CODEMIT_DB_PORT=55432 uv run python manage.py prune_e2e_junk
 **Contest 를 먼저 걷어야 기준데이터가 풀린다** — `Contest.category` 가 PROTECT 라서다.
 `global-setup.ts` 의 순서가 그래서 그 순서다.
 
-**pytest 는 프로세스를 가르지 않는다**(#1572). pytest-xdist·`-n`·`--numprocesses` 를 걷었다. PR 검사의 pytest 잡 하나는 4분 이하여야 하고 그 한도는
-시험·준비를 줄여 맞춘다([PR 검사 시간](ci-speed.md)) — 병렬로 갈라 시간이 줄어 보이게 하지 않는다(split-lint 가 막는다). 로컬 `scripts/test.sh backend` 도 한 프로세스다(칸의 코어에 고정).
-**예외 하나**: PR 검사의 `pytest` 잡만 한 잡이 4분을 넘어 matrix 조각으로 돈다 — 시험 시간 기록(`scripts/ci/pytest-durations.json`)으로 파일을 고르게 나눈 조각마다 프로세스 하나다
-([PR 검사 시간](ci-speed.md) 「쪼개기 예외」, 줄이기 #1575 가 끝나 한 잡이 4분 안에 두 run 연속 들면 걷는다). 기록은 `scripts/ci/pytest-durations-update.sh` 로 사람이 올린다.
+**pytest 는 프로세스를 가르지 않는다**(#1572). pytest-xdist·`-n`·`--numprocesses` 를 걷었다. PR 검사의 pytest 잡 한도는 10분이다
+([PR 검사 시간](ci-speed.md)) — 병렬로 갈라 시간이 줄어 보이게 하지 않는다(split-lint 가 막는다). 로컬 `scripts/test.sh backend` 도 한 프로세스다(칸의 코어에 고정).
+**예외 하나**: PR 검사의 `pytest` 잡만 한 잡이 당시 한도(4분)를 넘어 matrix 조각으로 돈다 — 시험 시간 기록(`scripts/ci/pytest-durations.json`)으로 파일을 고르게 나눈 조각마다 프로세스 하나다
+([PR 검사 시간](ci-speed.md) 「쪼개기 예외」, 줄이기 #1575 가 끝나 한 잡이 10분 안에 두 run 연속 들면 걷는다). 기록은 `scripts/ci/pytest-durations-update.sh` 로 사람이 올린다.
 CI 의 `--durations=10` 이 느린 시험 상위 10 을 로그에 남기고, pytest·e2e 잡은 느린 시험 상위와 실패를 잡 요약에 적는다(`scripts/ci/test_summary.py`).
 
 - **벽시계 한도**: 시험 본문 하나 10초(`pytest-timeout`, 준비는 재지 않는다 — `backend/pyproject.toml`). 멈춘 시험을 잡는 것이고 느린 시험은 CPU 한도가 잡는다.
-- **시험 마감**: `CODEMIT_TEST_DEADLINE`(유닉스 초)을 넘으면 지금 시험을 마치고 멈춘다. PR 검사의 pytest 잡이 잡 시작 210초 뒤를 준다.
+- **시험 마감**: `CODEMIT_TEST_DEADLINE`(유닉스 초)을 넘으면 지금 시험을 마치고 멈춘다. PR 검사의 pytest 잡이 잡 시작 570초 뒤를 준다.
 - **CI 의 pytest 는 `--assert=plain`** — 실패 문구에 값 비교가 풀려 나오지 않는다. 값은 로컬에서 같은 시험을 `scripts/test.sh backend` 로 돌려 본다.
 - **바깥 주소는 풀리지 않는다**: 점이 든 호스트 이름의 `getaddrinfo` 가 실패한다(`backend/conftest.py`).
 - **좁은 폭 되풀이는 `@nightly`**: 같은 e2e 를 폭만 바꿔 도는 항목의 390px 은 PR 검사에서 빠지고(`E2E_SKIP_NIGHTLY`) 매시 main 전체가 돈다. 로컬은 전부 돈다.
