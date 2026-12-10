@@ -1008,6 +1008,11 @@ CALLS_PER_MINUTE`)을 넘으면 429 와 JSON-RPC 오류로 몇 초 뒤에 다시
 은 그대로 두고 확인 시각만 올린다 — GitHub 은 인증한 조건부 요청의 304 를 한도에 세지 않는다.
 채점 시점의 재확인(#219)과 강의실 채점의 `check_public` 은 조건 없이 간다.
 
+**GitHub 일시 실패(404 가 아닌 `GitHubAdapterError` — 5xx·순단·rate limit)는 경고로만 남는다(#1662).** 행은
+다음 스캔이 다시 본다. 같은 행이 첫 실패로부터 30분(`_TRANSIENT_ESCALATE_AFTER_SECONDS`) 지나도 낫지
+않으면 그때부터 예외가 실행기로 올라가 오류로 남는다. 첫 실패 시각은 `rate_limits` 캐시에 둔다. 404 와
+다른 예외, 다른 스캔의 동작은 그대로다.
+
 **같은 스캔이 브랜치·커밋으로 낸 저장소의 ref 도 본다(#777, ADR-0065).** 저장소 제출은 세 모양 —
 저장소 · `…/tree/<브랜치>`(뒤 전체가 브랜치 이름, 슬래시 포함) · `…/commit/<sha>`(7~40자) — 을
 받고, `SubmissionAsset.value` 는 저장소 URL 그대로, 브랜치 이름과 고정 커밋은 `repository_ref`·

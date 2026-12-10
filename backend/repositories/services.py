@@ -22,15 +22,18 @@ clone 여부 판정) 전체를 놓치지 않는다. Score가 있으면 그 채�
 
 from __future__ import annotations
 
+import logging
+import time
 from datetime import timedelta
 
+from django.core.cache import caches
 from django.db.models import Q
 
 from core.scans import ScanSpec
 from submissions.models import Submission, SubmissionAsset
 from submissions.repository_pins import is_pinned, requested_ref, resolve_pinned_commit
 
-from .adapters import GitHubRefNotFoundError, get_github_adapter
+from .adapters import GitHubAdapterError, GitHubRefNotFoundError, GitHubRepositoryNotFoundError, get_github_adapter
 from .ports import STILL_TO_SCORE  # scoring.apps 가 올린다(#1102)
 
 # 마감 전 화면 배지가 참고할 값이라 아주 자주 다시 볼 필요는 없다 — 참가자가
@@ -43,6 +46,19 @@ _STALE_AFTER = timedelta(hours=1)
 # 화면 배지뿐이다. 다만 마감까지 이 값보다 적게 남았으면 그 사이 비공개로 바뀐 것을
 # 마감 전에 한 번도 못 보므로, 그때부터는 `_STALE_AFTER` 로 돌아간다.
 _STALE_AFTER_PUBLIC = timedelta(hours=12)
+
+logger = logging.getLogger(__name__)
+
+# GitHub 일시 실패(5xx·순단·rate limit, #1662)는 행이 스스로 회복되니 경고로만 남긴다. 같은 행이
+# 처음 실패한 때부터 이만큼 지나도 낫지 않으면(GitHub 장기 장애·우리 쪽 고장) 그때부터 오류로 올린다.
+# 스캔은 분 단위로 도니 30분이면 서른 번가량 연달아 실패한 뒤다.
+_TRANSIENT_ESCALATE_AFTER_SECONDS = 30 * 60
+# 첫 실패 시각을 들고 있는 시간 — 행이 후보에서 빠지면(채점·삭제) 알아서 사라진다.
+_TRANSIENT_STATE_TTL_SECONDS = 6 * 60 * 60
+
+
+def _transient_key(asset_id: int) -> str:
+    return f"repository-visibility:transient-since:{asset_id}"
 
 
 def _pending_repository_assets(as_of, ctx):
@@ -84,7 +100,13 @@ def _check_repository_visibility(asset, as_of, ctx):
     """
 
     adapter = get_github_adapter()
-    result = adapter.check_visibility(asset.value, etag=asset.is_public_etag or None)
+    try:
+        result = adapter.check_visibility(asset.value, etag=asset.is_public_etag or None)
+    except GitHubRepositoryNotFoundError:
+        raise
+    except GitHubAdapterError as exc:
+        return _on_transient_failure(asset, exc)
+    _forget_transient(asset.id)
     is_public = asset.is_public if result.unchanged else result.is_public
     SubmissionAsset.objects.filter(pk=asset.pk).update(
         is_public=is_public, is_public_checked_at=as_of, is_public_etag=result.etag
@@ -93,6 +115,38 @@ def _check_repository_visibility(asset, as_of, ctx):
     if is_public and requested_ref(asset):
         row["ref_found"] = _check_repository_ref(asset, adapter, unchanged=result.unchanged)
     return row
+
+
+def _on_transient_failure(asset, exc: GitHubAdapterError) -> dict:
+    """일시 실패 — 경고만 남기고 행은 다음 스캔에 맡긴다. 오래 계속되면 예외를 그대로 올려
+    실행기가 오류(`logger.exception`)로 남기게 한다. 이 스캔의 일시 실패에만 적용한다 —
+    실행기 전체의 오류 수준은 낮추지 않는다. 첫 실패 시각은 공용 캐시에 둔다(마이그레이션 없이,
+    캐시가 비면 시간이 다시 센다 = 오류로 올리는 것이 늦어질 뿐)."""
+
+    now = time.time()
+    try:
+        cache = caches["rate_limits"]
+        key = _transient_key(asset.id)
+        cache.add(key, now, timeout=_TRANSIENT_STATE_TTL_SECONDS)
+        since = cache.get(key, now)
+    except Exception:  # noqa: BLE001 - 캐시 장애가 스캔을 막으면 안 된다; 그때는 일시 실패로만 본다.
+        since = now
+    if now - since >= _TRANSIENT_ESCALATE_AFTER_SECONDS:
+        raise exc
+    logger.warning(
+        "저장소 공개 여부 확인이 일시적으로 실패했다(asset=%s, %.0f분째) — 다음 스캔이 다시 본다: %s",
+        asset.id,
+        (now - since) / 60,
+        exc,
+    )
+    return {"asset_id": asset.id, "transient_failure": True}
+
+
+def _forget_transient(asset_id: int) -> None:
+    try:
+        caches["rate_limits"].delete(_transient_key(asset_id))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _check_repository_ref(asset, adapter, *, unchanged: bool) -> bool:
