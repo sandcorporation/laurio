@@ -142,6 +142,22 @@ export function scrubSensitiveRequestData<T extends ScrubbableEvent>(event: T): 
   return event;
 }
 
+/**
+ * 스캐너의 가짜 Server Action 요청이 남기는 Next 의 해석 오류 문장(#1660). 손으로 만든
+ * `next-router-state-tree` 헤더에서만 난다 — 앱 결함이 아니라 소음이다. 문장 전체가
+ * 정확히 같을 때만 버린다(부분 일치로 넓히지 않는다).
+ */
+const SCANNER_ROUTER_STATE_ERROR = "The router state header was sent but could not be parsed.";
+
+/** 예외 값이 스캐너 요청의 router state 해석 오류 하나뿐인가. */
+export function isScannerRouterStateError(event: ScrubbableEvent): boolean {
+  const values = (event as { exception?: { values?: unknown } }).exception?.values;
+  if (!Array.isArray(values) || values.length === 0) return false;
+  return values.every(
+    (value) => (value as { value?: unknown } | null)?.value === SCANNER_ROUTER_STATE_ERROR,
+  );
+}
+
 /** SDK 를 켤 때 쓸 설정. DSN 이 비어 있으면 null — 그러면 켜지 않는다. */
 export function buildSentryOptions(
   env: Record<string, string | undefined>,
@@ -174,6 +190,7 @@ export function buildSentryOptions(
       // 곳(`.next/server`·`node_modules`)에 있어서, 여기서 함께 보면 우리 서버 오류가
       // 통째로 버려진다.
       if (runtime === "browser" && isThirdPartyBrowserError(scrubbed)) return null;
+      if (runtime === "server" && isScannerRouterStateError(scrubbed)) return null;
       return scrubbed as unknown as ErrorEvent;
     },
   };

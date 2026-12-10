@@ -161,3 +161,29 @@ describe("남의 코드가 던진 브라우저 오류", () => {
     expect(sent).not.toBeNull();
   });
 });
+
+// #1660 — 스캐너의 가짜 Server Action 요청(`next-action: x`, `next-router-state-tree: [""]`)이
+// Next 서버에서 던지게 한 해석 오류가 GlitchTip 알림을 울렸다. 그 문장 하나만 버린다.
+describe("스캐너 요청의 router state 해석 오류", () => {
+  const dsn = { CODEMIT_PUBLIC_SENTRY_DSN: "https://key@glitchtip.example/2" };
+  const exceptionEvent = (value: string) => ({
+    exception: { values: [{ type: "Error", value }] },
+  });
+  const message = "The router state header was sent but could not be parsed.";
+
+  it("서버에서 그 문장이면 버린다", () => {
+    expect(buildSentryOptions(dsn, "server")?.beforeSend(exceptionEvent(message) as never)).toBeNull();
+  });
+
+  it("다른 서버 오류는 보낸다", () => {
+    const server = buildSentryOptions(dsn, "server");
+    expect(server?.beforeSend(exceptionEvent("boom") as never)).not.toBeNull();
+    // 부분 일치로 넓히지 않는다.
+    expect(server?.beforeSend(exceptionEvent(`${message} extra`) as never)).not.toBeNull();
+    expect(server?.beforeSend({ message } as never)).not.toBeNull();
+  });
+
+  it("브라우저에서는 이 규칙을 적용하지 않는다", () => {
+    expect(buildSentryOptions(dsn, "browser")?.beforeSend(exceptionEvent(message) as never)).not.toBeNull();
+  });
+});
