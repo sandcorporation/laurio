@@ -515,7 +515,9 @@ def test_visibility_check_transient_failure_leaves_is_public_null_not_false(
     )
 
     result = _run_visibility_scan(client)
-    assert result["failed"], "일시적 실패가 성공으로 조용히 넘어갔다"
+    # 일시 실패는 `failed`(오류)가 아니라 경고로 남고 행은 다음 스캔이 다시 본다(#1662).
+    assert not result["failed"]
+    assert [r.get("transient_failure") for r in result["rows"]] == [True], "일시적 실패가 성공으로 조용히 넘어갔다"
 
     detail = client.get(
         f"/api/submissions/{submission['id']}", **_auth_header(dev["access"])
