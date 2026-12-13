@@ -47,8 +47,8 @@ Actions `PR 검사`(`pr-check.yml`)가 검사 묶음과 amd64 이미지 부팅 �
   실패하면 ci-red 이슈가 대장 메일함으로 간다 — 고치는 커밋을 같은 길로 다시 보낸다. [배포 길 셋](deploy-paths.md).
 - **스펙 티켓이면**(지시서가 `spec/<이름>` 을 준다, #1210·#1228) PR 을 열지 않는다. 워크트리는 `origin/spec/<이름>` 에서
   따고, 티켓 하나를 끝내면 로컬의 빠른 것(고친 곳의 시험·타입·린트·커밋 훅)만 돌려 커밋한다 — 제목에 `(#N)`, 꼬리말에
-  `Spec-Ticket: #N` 과 Co-Authored-By. 그리고 `python3 scripts/spec/spec.py push <이름>` 으로 스펙 브랜치에 올린 뒤 같은
-  워크트리에서 바로 다음 티켓으로 간다. CI 대기·병합·배포 대기·이슈 닫기는 없다(마지막 PR 의 `Closes` 가 닫는다).
+  `Spec-Ticket: #N` 과 Co-Authored-By. 그리고 `python3 scripts/spec/spec.py push <이름>` 으로 스펙 브랜치에 올린 뒤 티켓
+  하나를 올리면 그 작업자는 끝난다. 다음 티켓은 새 작업자가 같은 워크트리에서 잇는다. CI 대기·병합·배포 대기·이슈 닫기는 없다(마지막 PR 의 `Closes` 가 닫는다).
   흐름 전체는 [스펙 브랜치](spec-branch.md).
 - **티켓 본문에 「건드리는 앱」 줄.** 앱 이름은 `backend/config/settings.py` 의 로컬 앱, 프런트는
   `frontend`·`operator`·`classroom`·`packages` 다. 조율자는 이 줄이 겹치지 않는 티켓만 동시에 띄우고,
@@ -65,12 +65,11 @@ Actions `PR 검사`(`pr-check.yml`)가 검사 묶음과 amd64 이미지 부팅 �
   어댑터나 로컬 흉내 서버로 한다. 풀러·Redis·OpenSearch 실물 시험(`live_infra`)은 dev 프로필을 띄워 돌려도 된다.
 - **시임은 마운트된 HTTP API** (`backend/tests/classroom_scenarios.py` 빌더 — 시험이 검사하는 요청이 시임이고, 클래스·문제·참여의 준비는 서비스 함수로 짓는다, #1575)와 앱별
   e2e 다. 시험 한도는 `testing.md`(CPU 1초)·`frontend.md`(e2e 3초) — 넘으면 한도를 늘리지 말고 원인을 줄인다.
-- **병합 = 승격 = prod 배포다**(ADR-0068·ADR-0077). release 가 빨가면 production 이 움직이지 않는다 — 그 실행의 실패 줄을 보고 고친다. 문서만 바뀐 병합은 `codemit/deploy` 가 교체 없이 표식만 옮긴다. 배포가 돌았다면 prod
-  `/api/health` 200 과 콘솔의 「디스코드 알림 실패」 0건을 확인한다(읽기만 — Jenkins 자격증명은 셸 env 의
-  `JENKINS_URL`·`JENKINS_USER`·`JENKINS_API_TOKEN`, 값은 출력하지 않는다).
+- **병합 = 승격 = prod 배포다**(ADR-0068·ADR-0077). release 가 빨가면 production 이 움직이지 않는다 — 그 실행의 실패 줄을 보고 고친다. 문서만 바뀐 병합은 `codemit/deploy` 가 교체 없이 표식만 옮긴다. 배포가 돌았다면 결과는 위쪽의 `wait-deploy.py` 로 보고, prod
+  `/api/health` 200 을 확인한다.
 - **끝나면** 이슈가 닫혔는지 보고, `scripts/worktree-rm.sh <워크트리> <브랜치>`(main 체크아웃이 묵어 없으면 그 워크트리 안의 사본으로, 그 안에 선 채로 불러도 된다) 한 번으로 그 워크트리의 스택(`-e2e`
   포함)·dev 서버를 내리고 워크트리·로컬 브랜치를 지운 뒤 원격 브랜치를 지운다(#1192 — `git worktree remove` 만 하면
-  스택이 고아로 남아 mac 의 docker 가 스왑에 빠진 적이 있다).
+  스택이 고아로 남아 mac 의 docker 가 스왑에 빠진 적이 있다). 규칙 예외: 스택이 고아로 남는 것을 막는다(#1192).
 
 | 언제 | 무엇 | 실측 (이 머신, 2026-09-04) |
 | --- | --- | --- |
