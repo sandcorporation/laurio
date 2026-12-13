@@ -7,7 +7,7 @@ Python + uv, Django + django-ninja, PostgreSQL. 백엔드는 `backend/`, 컨테�
 ```bash
 docker compose -f docker/compose.dev.yaml up          # 전체 스택
 docker compose -f docker/compose.dev.yaml up -d db redis   # 테스트용 인프라
-scripts/test.sh backend accounts/tests               # 한 앱 시험만(로컬은 400개까지, 전체는 PR CI) — 한 파일은 accounts/tests/test_x.py
+scripts/test.sh backend accounts/tests/test_accounts_phone.py   # 바꾼 코드의 시험 파일 하나(전체는 PR CI)
 ```
 
 새 시험은 test-speed-budget 스킬 「시험 짜는 법」을 따른다: 단위는 DB·네트워크·sleep 없이, DB 는 꼭 필요한 시험만, 공용 데이터는 한 번만 만든다, e2e 는 핵심 흐름만.
@@ -44,8 +44,8 @@ scripts/test.sh backend accounts/tests               # 한 앱 시험만(로컬�
 이 파일은 첫머리만 둔다. 나머지는 아래 파일이고, **같은 「지금」을 말한다**(이 파일의 부록이다).
 작업이 닿는 곳의 파일을 먼저 읽는다.
 
-- [티켓을 닫는 기준](docs/ops/ticket-done.md) — 로컬 게이트 셋, 브랜치 → PR → Jenkins 자동 병합, 「지금」 문서를 같은 커밋에서 고친다. **모든 작업 전에.**
-- [물어볼 때는 AskUserQuestion 으로](docs/ops/asking-questions.md) — 권장안을 첫째에, 선택지마다 대가를.
+- [티켓을 닫는 기준](docs/ops/ticket-done.md) — 로컬 게이트 셋, 브랜치 → PR → PR 검사 초록이면 작업자가 squash 병합, 「지금」 문서를 같은 커밋에서 고친다. **모든 작업 전에.**
+- [물어보는 길](docs/ops/asking-questions.md) — 사람과 직접 대화하는 세션만 질문 도구로, 작업자는 지시를 준 쪽에 올린다. 선택지는 권장안을 첫째에, 대가와 함께.
 - [어느 문서가 「지금」을 말하는가](docs/ops/which-docs-are-current.md) — ADR·이슈·스펙은 그 시점의 판단이다.
 - [개발 환경](docs/ops/dev-environment.md) — 이벤트 서비스·워크트리별 스택·dev 프로필(celery·search·pgbouncer)·마이그레이션.
 - [테스트](docs/ops/testing.md) — 호스트에서 돈다, `scripts/test.sh`, push 전엔 `scripts/test.sh affected`(바뀐 파일이 고른 백엔드·vitest·e2e, pre-push 훅이 기록을 본다), 앱 경계·금칙어 구조 테스트, 시드.
