@@ -331,7 +331,7 @@ prod 는 `core.json_logging.JsonFormatter`(`time`·`level`·`logger`·`message`�
          labels: { severity: warning }
          annotations: { summary: "LLM 채점 호출의 20% 이상이 타임아웃 (15분)" }
        - alert: LLMQuotaExhausted
-         expr: sum(increase(codemit_llm_calls_total{result="quota_exhausted"}[10m])) > 0
+         expr: sum(increase(codemit_llm_calls_total{result="quota_exhausted"}[15m])) > 0
          labels: { severity: warning }
          annotations: { summary: "채점 키의 크레딧이 소진된 호출이 있다 — 강사가 충전해야 풀린다" }
        - alert: LLMRateLimited
@@ -400,7 +400,7 @@ prod 는 `core.json_logging.JsonFormatter`(`time`·`level`·`logger`·`message`�
   | 규칙 | 조건 | 지속 |
   | --- | --- | --- |
   | `LLMTimeoutRatioHigh` | 15분 timeout 2건 이상 그리고 timeout ÷ 전체 > 20% | 5회 |
-  | `LLMQuotaExhausted` | 10분 `quota_exhausted` > 0 | 1회 |
+  | `LLMQuotaExhausted` | 15분 `quota_exhausted` > 0 | 1회 |
   | `LLMRateLimited` | 10분 `rate_limited` ≥ 5 | 1회 |
   | `LLMAuthRejected` | 30분 `auth` > 0 | 1회 |
   | `ClassroomScoringQueueSlow` | 10분 강의실 큐 대기 p95 > 300초(대기가 있을 때) | 10회 |
