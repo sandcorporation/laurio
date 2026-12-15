@@ -313,7 +313,13 @@ function KeyForm({
   const [error, setError] = useState<string | null>(null);
   // 저장 전에 브라우저가 직접 벤더에게 물어 미리 말한다(#357) — 문이 아니라 안내다, 저장 버튼은
   // 이 값과 무관하게 항상 눌린다. 입력이 멎은 뒤 한 번만 친다.
-  const [liveCheck, setLiveCheck] = useState<OpenAIKeyCheckResult | "checking" | "idle">("idle");
+  // 결과는 어느 키에 대한 것인지와 함께 든다 — 「확인 중」·「안내 없음」은 상태로 두지 않고 지금 칸의 값과
+  // 결과가 가리킨 키를 견주어 그릴 때 정한다. effect 안에서 글자마다 상태를 바꾸면 빠른 입력에서 겹친 갱신이
+  // 쌓여 React #185 가 난다(#1668).
+  const [checked, setChecked] = useState<{ key: string; result: OpenAIKeyCheckResult } | null>(null);
+  const trimmedKey = apiKey.trim();
+  const liveCheck: OpenAIKeyCheckResult | "checking" | "idle" =
+    anthropic || trimmedKey === "" ? "idle" : checked?.key === trimmedKey ? checked.result : "checking";
   const liveId = `${provider}-key-live-check`;
   const errorId = `${provider}-key-error`;
   // 확정된 오류만 aria-invalid — 저장이 거절됐거나 벤더가 키를 거부했다. 확인 중·확인 못 함은 오류가 아니다.
@@ -321,24 +327,19 @@ function KeyForm({
   const describedBy = [liveCheck !== "idle" ? liveId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
 
   useEffect(() => {
-    const trimmed = apiKey.trim();
     // 브라우저에서 벤더에 바로 묻는 것은 OpenAI 만이다 — Claude 키는 저장 때 서버가 확인한다.
-    if (anthropic || trimmed === "") {
-      setLiveCheck("idle");
-      return;
-    }
-    setLiveCheck("checking");
+    if (anthropic || trimmedKey === "") return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      checkOpenAIKeyFromBrowser(trimmed).then((result) => {
-        if (!cancelled) setLiveCheck(result);
+      checkOpenAIKeyFromBrowser(trimmedKey).then((result) => {
+        if (!cancelled) setChecked({ key: trimmedKey, result });
       });
     }, 600);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [apiKey, anthropic]);
+  }, [trimmedKey, anthropic]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
