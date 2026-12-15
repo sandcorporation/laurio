@@ -4,7 +4,7 @@
 # 앱도 공개 앱·운영자 앱과 같은 @codemit/bff-client를 쓴다(#462) — 손으로 쓴
 # 클라이언트(lib/backend/client.ts)는 걷어냈다.
 
-FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS base
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS base
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     NEXT_TELEMETRY_DISABLED=1
@@ -60,7 +60,7 @@ WORKDIR /app/classroom
 RUN pnpm build
 
 # ---- runner: staging/prod가 실제로 쓰는 얇은 이미지. ----
-FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS runner
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS runner
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \
