@@ -137,6 +137,29 @@ describe("채점 키 입력칸", () => {
   });
 });
 
+describe("채점 키 입력칸 — 빠른 입력", () => {
+  it("긴 키를 지연 없이 한 글자씩 넣어도 오류 없이 칸에 끝까지 남는다(#1668)", async () => {
+    const user = userEvent.setup({ delay: null });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { bff } = openSettings();
+    const vendor = vi.fn(() => new Response("{}", { status: 200 }));
+    bff.external("get", "https://api.openai.com/v1/models", vendor);
+
+    await user.click(await screen.findByTestId("vendor-key-openai-change"));
+    const input = screen.getByTestId("openai-key-input") as HTMLInputElement;
+    const key = `sk-proj-${"a1B2c3D4e5".repeat(15)}`;
+    await user.type(input, key);
+
+    expect(errors).not.toHaveBeenCalled();
+    expect(input.value).toBe(key);
+    expect(screen.getByTestId("openai-key-live-check")).toHaveTextContent("확인하는 중");
+    // 멎은 뒤 한 번만 묻는다.
+    await waitFor(() => expect(statusContaining("이 키를 쓸 수 있습니다")).toBeVisible());
+    expect(vendor).toHaveBeenCalledTimes(1);
+    errors.mockRestore();
+  });
+});
+
 describe("호환 서버", () => {
   async function chooseCompatible(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await screen.findByTestId("scoring-connection-kind-compatible_server"));

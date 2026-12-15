@@ -40,6 +40,31 @@ test("채점 연결은 「연결 없음」에서 시작해 OpenAI 키를 넣으�
   await expect(page.getByTestId("openai-key-input")).toBeVisible();
 });
 
+test("긴 채점 키를 지연 없이 한 글자씩 넣어도 오류 없이 칸에 끝까지 남고, 벤더 확인은 멎은 뒤 한 번이다(#1668)", async ({
+  page,
+}) => {
+  const { classId } = await newClass(page, "fast-typing");
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  // 브라우저가 벤더를 직접 치는 확인은 밖으로 보내지 않고 여기서 받는다.
+  let vendorChecks = 0;
+  await page.route("https://api.openai.com/**", (route) => {
+    vendorChecks += 1;
+    return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+  });
+  await page.goto(`/classes/${classId}/settings#scoring-key`);
+  await page.getByTestId("vendor-key-openai-change").click();
+
+  const key = `sk-proj-${"a1B2c3D4e5".repeat(15)}`;
+  const input = page.getByTestId("openai-key-input");
+  await input.pressSequentially(key);
+
+  await expect(input).toHaveValue(key);
+  await expect(page.getByTestId("openai-key-live-check")).toContainText("이 키를 쓸 수 있습니다");
+  expect(vendorChecks).toBe(1);
+  expect(pageErrors).toEqual([]);
+});
+
 test("OpenAI·Claude 키를 둘 다 넣어 두고 스위치로 채점 벤더를 바꾸면 상태 줄과 모델 표가 따라가고, 새로고침해도 남는다", async ({
   page,
 }) => {
