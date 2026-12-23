@@ -13,7 +13,7 @@
 # 이 파일이나 docker/pgbouncer/ 를 바꾸면 배포가 풀러를 갈아 끼우고, 그 전에
 # backend·celery-worker·celery-beat·events 를 먼저 내린다(deploy.sh 의 cmd_up,
 # #481~#484) — 몇 초의 502 가 그 대가다.
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 # netcat-openbsd 는 compose 헬스체크(`nc -z`)용이다 — pgbouncer 자신은 ping
 # 명령을 주지 않는다.
